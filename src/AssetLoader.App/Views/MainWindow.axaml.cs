@@ -15,11 +15,13 @@ public partial class MainWindow : Window, IShell
     private object? _menuTarget;
     private bool _enterDown;
     private readonly CategoryDrag _categoryDrag;
+    private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(6) };
 
     public MainWindow()
     {
         InitializeComponent();
-        _categoryDrag = new CategoryDrag(CategoryList);
+        _categoryDrag = new CategoryDrag(CategoryTree);
+        _statusTimer.Tick += (_, _) => { if (DataContext is MainViewModel vm) vm.Status = ""; };
         AddHandler(KeyDownEvent, IgnoreRepeatedEnter, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel);
         Deactivated += (_, _) => _enterDown = false; // 別のアプリの上で離すと、離したことが届かない
@@ -54,6 +56,12 @@ public partial class MainWindow : Window, IShell
             if (args.PropertyName == nameof(vm.Editor) && vm.Editor is not null) FocusDialog(EditorView);
             else if (args.PropertyName == nameof(vm.Manage) && vm.Manage is not null) FocusDialog(ManageView);
             else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is not null) FocusDialog(StorageView);
+            else if (args.PropertyName == nameof(vm.Settings) && vm.Settings is not null) FocusDialog(SettingsView);
+            else if (args.PropertyName == nameof(vm.Status))
+            {
+                _statusTimer.Stop();
+                if (vm.Status.Length > 0) _statusTimer.Start();
+            }
             else if (args.PropertyName == nameof(vm.DeleteTarget) && vm.DeleteTarget is not null) FocusDialog(DeleteView);
         };
         vm.Import.PropertyChanged += (_, args) =>
@@ -91,7 +99,7 @@ public partial class MainWindow : Window, IShell
     /// <summary>右クリックしたカテゴリか対応アバターのメニューを開く。</summary>
     private void OnManageRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } item || !MainViewModel.CanPin(item.DataContext) || _categoryDrag.IsDragging) return;
+        if ((e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem) is not { } item || !MainViewModel.CanPin(item.DataContext) || _categoryDrag.IsDragging) return;
         _menuTarget = item.DataContext;
         var menu = (MenuFlyout)Resources["ManageMenu"]!;
         var items = menu.Items.OfType<MenuItem>().ToList();

@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AssetLoader.ViewModels"
+             x:Class="AssetLoader.Views.SettingsDialog"
+             x:DataType="vm:SettingsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.group">
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+      <Setter Property="Padding" Value="0,14" />
+    </Style>
+  </UserControl.Styles>
+  <Border Classes="dialog" Width="620">
+    <StackPanel>
+      <TextBlock Classes="title" Text="設定" Margin="0,0,0,14" />
+      <Border Classes="group">
+        <StackPanel>
+          <TextBlock Classes="section" Text="テーマ色" />
+            <ItemsControl ItemsSource="{Binding Theme.Colors}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ThemeColor">
+                  <Button Background="Transparent" Padding="8,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CommandParameter="{Binding}"
+                          Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).Theme.SelectCommand}">
+                    <StackPanel Spacing="4">
+                      <Panel Width="30" Height="30">
+                        <Ellipse Fill="{Binding Swatch}" Width="22" Height="22" />
+                        <Ellipse Stroke="{DynamicResource Ink}" StrokeThickness="2" IsVisible="{Binding IsSelected}" />
+                      </Panel>
+                      <TextBlock Text="{Binding Name}" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Classes="group">
+        <StackPanel>
+          <TextBlock Classes="section" Text="表示" />
+          <StackPanel Orientation="Horizontal" Spacing="24">
+            <RadioButton GroupName="Mode" Content="Windowsに合わせる" IsChecked="{Binding IsSystem}" />
+            <RadioButton GroupName="Mode" Content="明るい" IsChecked="{Binding IsLight}" />
+            <RadioButton GroupName="Mode" Content="暗い" IsChecked="{Binding IsDark}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <Border Classes="group">
+        <StackPanel>
+          <TextBlock Classes="section" Text="ファイルの保存場所" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <SelectableTextBlock Text="{Binding StorageFolder}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="場所を変更" Command="{Binding OpenStorageCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+      <Border Classes="group">
+        <StackPanel>
+          <TextBlock Classes="section" Text="その他" />
+          <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="外すと、BOOTHとの通信と、検索結果を自動で開く動作を止めます。" IsChecked="{Binding UseBooth}" />
+          <CheckBox Content="連携スクリプトは確認せずに追加・更新する" IsChecked="{Binding Import.AutoInstall}" />
+          <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+        </StackPanel>
+      </Border>
+      <Border Classes="group" Padding="0,14,0,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="muted" Text="{Binding Version}" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="initial" Content="閉じる" Command="{Binding CloseCommand}" />
+        </Grid>
+      </Border>
+    </StackPanel>
+  </Border>
+</UserControl>

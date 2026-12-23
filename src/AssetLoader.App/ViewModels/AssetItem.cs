@@ -6,11 +6,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace AssetLoader.ViewModels;
 
 /// <summary>左の欄に出すカテゴリ。</summary>
-public sealed partial class CategoryItem(string name, int count, bool isPinned = false) : ObservableObject
+/// <param name="assets">開いたときに下へ並べるアセット。「すべて」は重複するため空にする。</param>
+public sealed partial class CategoryItem(string name, int count, bool isPinned = false, IReadOnlyList<AssetItem>? assets = null) : ObservableObject
 {
     public string Name { get; } = name;
     public int Count { get; } = count;
     public bool IsPinned { get; } = isPinned;
+    public IReadOnlyList<AssetItem> Assets { get; } = assets ?? [];
+
+    [ObservableProperty] private bool _isExpanded;
 
     /// <summary>並べ替えのためにつかんでいるか。</summary>
     [ObservableProperty] private bool _isDragging;
