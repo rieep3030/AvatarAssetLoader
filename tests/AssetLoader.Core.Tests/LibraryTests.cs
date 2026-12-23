@@ -74,6 +74,20 @@ public class LibraryTests : TempFolder
     }
 
     [Fact]
+    public async Task 名前だけ登録済みのアバターへ改名すると衣装の対応も引き継ぐ()
+    {
+        var (a, _) = await Library.RegisterAsync(Write("a.png"), StorageMode.Copy, Info("服A") with { Avatars = ["ミナト"] });
+        await Library.RegisterAsync(Write("b.png"), StorageMode.Copy, Info("服B") with { Avatars = ["ミナト改"] });
+        await Library.RegisterAsync(Write("c.png"), StorageMode.Copy, Info("服C") with { Avatars = ["ミナト", "ミナト改"] });
+        var (avatar, _) = await Library.RegisterAsync(Write("d.png"), StorageMode.Copy, Info("体", "アバター") with { AvatarName = "ミナト" });
+
+        Library.Store.Update(avatar.Id, avatar.Info with { AvatarName = "ミナト改" });
+
+        Assert.All(Library.Store.GetAssets().Where(x => x.Id != avatar.Id), x => Assert.Equal(["ミナト改"], x.Info.Avatars));
+        Assert.Equal(avatar.Id, Assert.Single(Library.Store.GetAvatars()).AssetId);
+    }
+
+    [Fact]
     public async Task 登録済みのアバター名は使えず取り込んだファイルも残さない()
     {
         await Library.RegisterAsync(Write("a.png"), StorageMode.Copy, Info("1", "アバター") with { AvatarName = "ミナト" });
