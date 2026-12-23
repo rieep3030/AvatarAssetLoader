@@ -98,6 +98,70 @@ public sealed class LibraryStore : IDisposable
         transaction.Commit();
     }
 
+    public void RenameCategory(string name, string newName)
+    {
+        newName = newName.Trim();
+        CheckCategoryChange(name);
+        if (newName.Length == 0) throw new LibraryException("新しい名前を入力してください。");
+        if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」は既にあります。まとめる場合は、「{name}」を削除して移動先に選んでください。");
+
+        using var transaction = _db.BeginTransaction();
+        Command("INSERT INTO categories SELECT $new, sort_order FROM categories WHERE name = $name", transaction, ("$new", newName), ("$name", name)).ExecuteNonQuery();
+        MoveAndDeleteCategory(name, newName, transaction);
+        transaction.Commit();
+    }
+
+    /// <param name="moveTo">入っているアセットの移動先。空のカテゴリならnullでよい。</param>
+    public void DeleteCategory(string name, string? moveTo)
+    {
+        CheckCategoryChange(name);
+        if (moveTo == name || moveTo == AvatarCategory) throw new LibraryException("別の移動先を選んでください。");
+        if (moveTo is null && GetAssets().Any(a => a.Info.Category == name)) throw new LibraryException("入っているアセットの移動先を選んでください。");
+
+        using var transaction = _db.BeginTransaction();
+        MoveAndDeleteCategory(name, moveTo, transaction);
+        transaction.Commit();
+    }
+
+    private static void CheckCategoryChange(string name)
+    {
+        if (name == AvatarCategory) throw new LibraryException($"カテゴリ「{AvatarCategory}」は変更できません。");
+    }
+
+    private void MoveAndDeleteCategory(string name, string? moveTo, SqliteTransaction transaction)
+    {
+        if (moveTo is not null) Command("UPDATE assets SET category = $to WHERE category = $name", transaction, ("$to", moveTo), ("$name", name)).ExecuteNonQuery();
+        Command("DELETE FROM categories WHERE name = $name", transaction, ("$name", name)).ExecuteNonQuery();
+    }
+
+    /// <summary>改名する。同じ名前のアバターが別にあれば、対応する衣装と本体を引き継いで1つにまとめる。</summary>
+    public void RenameAvatar(Guid id, string newName)
+    {
+        newName = newName.Trim();
+        if (newName.Length == 0) throw new LibraryException("新しい名前を入力してください。");
+
+        using var transaction = _db.BeginTransaction();
+        (string, object?)[] parameters = [("$id", id.ToString()), ("$name", newName)];
+        if (Convert.ToInt32(Command("SELECT COUNT(*) FROM avatars WHERE asset_id IS NOT NULL AND (id = $id OR name = $name)", transaction, parameters).ExecuteScalar(), CultureInfo.InvariantCulture) > 1)
+            throw new LibraryException($"「{newName}」には別のアバター本体が登録されているため、まとめられません。");
+
+        Command("""
+            INSERT OR IGNORE INTO asset_avatars
+                SELECT x.asset_id, $id FROM asset_avatars x JOIN avatars a ON a.id = x.avatar_id WHERE a.name = $name AND a.id <> $id;
+            UPDATE avatars SET asset_id = COALESCE(asset_id, (SELECT asset_id FROM avatars WHERE name = $name AND id <> $id)) WHERE id = $id;
+            DELETE FROM avatars WHERE name = $name AND id <> $id;
+            UPDATE avatars SET name = $name WHERE id = $id;
+            """, transaction, parameters).ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>名前だけのアバターを消す。衣装の登録は残り、対応アバターから外れる。</summary>
+    public void DeleteAvatar(Guid id)
+    {
+        if (GetAvatars().Any(a => a.Id == id && a.AssetId is not null)) throw new LibraryException("アバター本体が登録されているため、削除できません。先に本体のアセットを削除してください。");
+        Command("DELETE FROM avatars WHERE id = $id", null, ("$id", id.ToString())).ExecuteNonQuery();
+    }
+
     public void Add(Asset asset)
     {
         using var transaction = _db.BeginTransaction();
