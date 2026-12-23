@@ -20,6 +20,9 @@ public partial class MainWindow : Window, IShell
     {
         InitializeComponent();
         _categoryDrag = new CategoryDrag(CategoryList);
+        AddHandler(KeyDownEvent, IgnoreRepeatedEnter, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => _enterDown = false; // 別のアプリの上で離すと、離したことが届かない
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragOverHandler(this, (_, e) =>
             e.DragEffects = !_draggingOut && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
@@ -72,15 +75,17 @@ public partial class MainWindow : Window, IShell
         base.OnKeyDown(e);
         if (e.Handled || DataContext is not MainViewModel vm) return;
         if (e.Key == Key.Escape) e.Handled = _categoryDrag.Cancel() || vm.CancelTop();
-        if (e.Key != Key.Enter || _enterDown) return;
-        _enterDown = true; // 押し続けたときに、次に開いた画面まで確定しないようにする
-        e.Handled = vm.ConfirmTop();
+        if (e.Key != Key.Enter) return;
+        // Enterに専用の動作がある欄では、それができないときも画面全体は確定しない
+        e.Handled = e.Source is InputElement { KeyBindings.Count: > 0 } || vm.ConfirmTop();
     }
 
-    protected override void OnKeyUp(KeyEventArgs e)
+    /// <summary>Enterを押し続けたときに、次に開いた画面のボタンまで押さないようにする。複数行の欄の改行は続けられる。</summary>
+    private void IgnoreRepeatedEnter(object? sender, KeyEventArgs e)
     {
-        base.OnKeyUp(e);
-        if (e.Key == Key.Enter) _enterDown = false;
+        if (e.Key != Key.Enter) return;
+        if (_enterDown && e.Source is not TextBox { AcceptsReturn: true }) e.Handled = true;
+        _enterDown = true;
     }
 
     /// <summary>右クリックしたカテゴリか対応アバターのメニューを開く。</summary>
