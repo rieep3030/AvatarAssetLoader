@@ -30,13 +30,13 @@
       </StackPanel>
 
       <ScrollViewer>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="24" IsEnabled="{Binding !IsBusy}">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="24" Margin="0,0,18,0" IsEnabled="{Binding !IsBusy}">
           <StackPanel Spacing="8">
             <TextBlock Classes="section" Text="名前" Margin="0" />
-            <TextBox Text="{Binding Title}" />
+            <TextBox Classes="initial" Text="{Binding Title}" />
             <TextBlock Classes="section" Text="BOOTHの商品IDか商品ページのURL" Margin="0" />
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-              <TextBox Text="{Binding BoothId}" PlaceholderText="URLは貼り付けると取得します" />
+              <TextBox Text="{Binding BoothId}" PlaceholderText="URLは貼り付けると取得します"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
               <Button Grid.Column="1" Content="取得" Command="{Binding FetchCommand}" />
               <Button Grid.Column="2" Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" />
             </Grid>
@@ -63,7 +63,7 @@
             <TextBlock Classes="section" Text="カテゴリ" Margin="0" />
             <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" PlaceholderText="選択してください" HorizontalAlignment="Stretch" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Text="{Binding NewCategory}" PlaceholderText="新しいカテゴリの名前" />
+              <TextBox Text="{Binding NewCategory}" PlaceholderText="新しいカテゴリの名前"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddCategoryCommand}" /></TextBox.KeyBindings></TextBox>
               <Button Grid.Column="1" Content="カテゴリを追加" Command="{Binding AddCategoryCommand}" />
             </Grid>
             <TextBlock Classes="section" Text="タグ" Margin="0" />
@@ -86,7 +86,7 @@
                 </ItemsControl>
               </ScrollViewer>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Text="{Binding NewAvatar}" PlaceholderText="一覧にないアバターの名前" />
+                <TextBox Text="{Binding NewAvatar}" PlaceholderText="一覧にないアバターの名前"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddAvatarCommand}" /></TextBox.KeyBindings></TextBox>
                 <Button Grid.Column="1" Content="アバターを追加" Command="{Binding AddAvatarCommand}" />
               </Grid>
             </StackPanel>

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 using AssetLoader.Core.Booth;
 using AssetLoader.Core.Library;
 using Avalonia.Media.Imaging;
@@ -51,7 +52,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public ImportViewModel Import { get; }
     public ObservableCollection<CategoryItem> Categories { get; } = [];
-    public ObservableCollection<string> AvatarFilters { get; } = [];
+    public ObservableCollection<AvatarItem> AvatarFilters { get; } = [];
     public ObservableCollection<AssetItem> VisibleAssets { get; } = [];
     public ObservableCollection<FileItem> Files { get; } = [];
 
@@ -75,18 +76,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var category = newCategory ?? SelectedCategory?.Name;
         var avatar = newAvatar ?? SelectedAvatar;
 
-        var names = _library.Store.GetCategories();
-        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, names.ToList().IndexOf(a.Info.Category))).ToList();
+        var categories = _library.Store.GetCategoryDetails();
+        var colors = categories.ToDictionary(c => c.Name, c => c.Color);
+        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, colors.GetValueOrDefault(a.Info.Category))).ToList();
 
         Categories.Clear();
         Categories.Add(new CategoryItem(All, _assets.Count));
-        foreach (var name in names) Categories.Add(new CategoryItem(name, _assets.Count(a => a.Info.Category == name)));
+        foreach (var c in categories) Categories.Add(new CategoryItem(c.Name, _assets.Count(a => a.Info.Category == c.Name), c.IsPinned));
         SelectedCategory = Categories.FirstOrDefault(c => c.Name == category) ?? Categories[0];
 
         AvatarFilters.Clear();
-        AvatarFilters.Add(All);
-        foreach (var a in _library.Store.GetAvatars()) AvatarFilters.Add(a.Name);
-        SelectedAvatar = AvatarFilters.Contains(avatar ?? All) ? avatar ?? All : All;
+        AvatarFilters.Add(new AvatarItem(All));
+        foreach (var a in _library.Store.GetAvatars()) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned));
+        SelectedAvatar = AvatarFilters.FirstOrDefault(a => a.Name == avatar)?.Name ?? All;
 
         _reloading = false;
         Filter(select ?? SelectedAsset?.Asset.Id);
@@ -224,7 +226,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public static bool CanManage(object? item) => item switch
     {
         CategoryItem c => c.Name is not (All or LibraryStore.AvatarCategory),
-        string avatar => avatar != All,
+        AvatarItem a => a.Name != All,
         _ => false,
     };
 
@@ -232,8 +234,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!CanManage(item)) return;
         Status = "";
-        var name = (item as CategoryItem)?.Name ?? (string)item;
-        Run(() => Manage = new ManageViewModel(_library.Store, name, item is string, isDelete, (message, next) => OnManageClosed(item, message, next)));
+        var name = (item as CategoryItem)?.Name ?? ((AvatarItem)item).Name;
+        Run(() => Manage = new ManageViewModel(_library.Store, name, item is AvatarItem, isDelete, (message, next) => OnManageClosed(item, message, next)));
     }
 
     private void OnManageClosed(object item, string? message, string? next)
@@ -243,9 +245,51 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         // 変更した項目で絞り込んでいたら、改名後の名前か、削除時の移動先に合わせる
         var category = item is CategoryItem c && SelectedCategory?.Name == c.Name ? next : null;
-        var avatar = item is string name && SelectedAvatar == name ? next : null;
+        var avatar = item is AvatarItem a && SelectedAvatar == a.Name ? next : null;
         Run(() => Reload(null, category, avatar));
         Status = message;
+    }
+
+    /// <summary>ピン止めと並べ替えができる項目か。「すべて」はいつも先頭に置く。</summary>
+    public static bool CanPin(object? item) => item is CategoryItem { Name: not All } or AvatarItem { Name: not All };
+
+    public void TogglePin(object item)
+    {
+        if (!CanPin(item)) return;
+        Run(() =>
+        {
+            if (item is CategoryItem c) _library.Store.PinCategory(c.Name, !c.IsPinned);
+            else if (item is AvatarItem a) _library.Store.PinAvatar(a.Name, !a.IsPinned);
+            Reload(null);
+        });
+    }
+
+    /// <summary>カテゴリを動かす。ピン止めしたものと、していないものの境目は越えない。</summary>
+    public void MoveCategory(CategoryItem item, int index)
+    {
+        var pinned = Categories.Count(c => c.IsPinned);
+        index = item.IsPinned ? Math.Clamp(index, 1, pinned) : Math.Clamp(index, pinned + 1, Categories.Count - 1);
+        var from = Categories.IndexOf(item);
+        if (from < 0 || from == index) return;
+
+        // 項目を動かすと一覧の選択が外れるため、戻す
+        _reloading = true;
+        var selected = SelectedCategory;
+        Categories.Move(from, index);
+        SelectedCategory = selected;
+        _reloading = false;
+    }
+
+    /// <summary>動かした順番を保存する。やめた場合と保存できなかった場合は、元の順番に戻す。</summary>
+    public void FinishMove(bool commit)
+    {
+        var saved = false;
+        if (commit) Run(() =>
+        {
+            _library.Store.SetCategoryOrder(Categories.Skip(1).Select(c => c.Name).ToList());
+            saved = true;
+        });
+        if (!saved) Run(() => Reload(null));
     }
 
     // ---- 保存場所
@@ -326,6 +370,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Reload(null);
             Status = $"「{item.Info.Title}」を削除しました。";
         });
+    }
+
+    // ---- キー操作
+
+    /// <summary>Escで、いちばん手前の画面を取り消す。</summary>
+    public bool CancelTop()
+    {
+        if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? Import.AnswerInstallCommand : Import.CloseCommand, false);
+        if (DeleteTarget is not null) return Execute(CancelDeleteCommand);
+        if (Storage is not null) return Execute(Storage.IsAskingDelete ? null : Storage.CancelCommand);
+        if (Manage is not null) return Execute(Manage.CancelCommand);
+        return Editor is not null && Execute(Editor.CancelCommand);
+    }
+
+    /// <summary>Enterで、いちばん手前の画面を確定する。削除と、プロジェクトへの追加は、誤操作を防ぐため行わない。</summary>
+    public bool ConfirmTop()
+    {
+        if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? null : Import.ImportCommand);
+        if (DeleteTarget is not null || Storage is not null) return false;
+        if (Manage is not null) return Execute(Manage.IsRename ? Manage.RenameCommand : null);
+        return Editor is not null && Execute(Editor.SaveCommand);
+    }
+
+    private static bool Execute(ICommand? command, object? parameter = null)
+    {
+        if (command?.CanExecute(parameter) != true) return false;
+        command.Execute(parameter);
+        return true;
     }
 
     private void Run(Action action)

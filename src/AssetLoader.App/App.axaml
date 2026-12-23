@@ -59,6 +59,18 @@
       <Setter Property="FontSize" Value="19" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="#B3261E" />
+      <Setter Property="Foreground" Value="White" />
+      <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="#8F1D17" />
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+      <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="#741611" />
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+    </Style>
     <Style Selector="Border.chip">
       <Setter Property="Background" Value="{DynamicResource Base}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Line}" />

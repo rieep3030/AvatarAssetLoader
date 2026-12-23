@@ -5,16 +5,28 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AssetLoader.ViewModels;
 
-public sealed record CategoryItem(string Name, int Count);
+/// <summary>左の欄に出すカテゴリ。</summary>
+public sealed partial class CategoryItem(string name, int count, bool isPinned = false) : ObservableObject
+{
+    public string Name { get; } = name;
+    public int Count { get; } = count;
+    public bool IsPinned { get; } = isPinned;
+
+    /// <summary>並べ替えのためにつかんでいるか。</summary>
+    [ObservableProperty] private bool _isDragging;
+}
+
+/// <summary>左の欄に出す対応アバター。</summary>
+public sealed record AvatarItem(string Name, bool IsPinned = false);
 
 /// <summary>一覧と詳細に表示するアセット。</summary>
-public sealed partial class AssetItem(Asset asset, int categoryIndex) : ObservableObject
+public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
 {
     private static readonly IBrush[] Tints = [.. new[] { "#4F7CAC", "#2F8F83", "#7A6BA8", "#A4574F", "#B5772E", "#5E6B73", "#3D7FA6", "#6B7F3A" }.Select(Brush.Parse)];
 
     public Asset Asset { get; } = asset;
     public AssetInfo Info => Asset.Info;
-    public IBrush Thumbnail { get; } = Tints[Math.Max(0, categoryIndex) % Tints.Length];
+    public IBrush Thumbnail { get; } = Tints[Math.Max(0, color) % Tints.Length];
 
     /// <summary>BOOTHの代表画像。なければカテゴリの色を出す。</summary>
     [ObservableProperty] private Bitmap? _image;
@@ -55,7 +67,7 @@ public sealed partial class FileItem(AssetFile file) : ObservableObject
 {
     public AssetFile File { get; } = file;
     public string Name => File.Name;
-    public string Detail => $"{(File.Length < 1024 * 1024 ? $"{File.Length / 1024d:0.0} KB" : $"{File.Length / 1024d / 1024d:0.0} MB")}　{Path.GetDirectoryName(File.RelativePath)}";
+    public string Detail => $"{FileSize.Format(File.Length)}　{Path.GetDirectoryName(File.RelativePath)}";
 
     /// <summary>インポートリストに入っているか。</summary>
     [ObservableProperty] private bool _isQueued;
