@@ -1,5 +1,6 @@
 using AssetLoader.Core.Library;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AssetLoader.ViewModels;
@@ -7,19 +8,38 @@ namespace AssetLoader.ViewModels;
 public sealed record CategoryItem(string Name, int Count);
 
 /// <summary>一覧と詳細に表示するアセット。</summary>
-public sealed class AssetItem(Asset asset, int categoryIndex)
+public sealed partial class AssetItem(Asset asset, int categoryIndex) : ObservableObject
 {
     private static readonly IBrush[] Tints = [.. new[] { "#4F7CAC", "#2F8F83", "#7A6BA8", "#A4574F", "#B5772E", "#5E6B73", "#3D7FA6", "#6B7F3A" }.Select(Brush.Parse)];
 
     public Asset Asset { get; } = asset;
     public AssetInfo Info => Asset.Info;
     public IBrush Thumbnail { get; } = Tints[Math.Max(0, categoryIndex) % Tints.Length];
+
+    /// <summary>BOOTHの代表画像。なければカテゴリの色を出す。</summary>
+    [ObservableProperty] private Bitmap? _image;
+
+    public bool HasBooth => Info.BoothId is not null;
     public string BoothLabel => Info.BoothId is { } id ? $"BOOTH {id}" : "BOOTH情報なし";
     public string StorageLabel => Asset.Storage == StorageMode.Copy ? "管理フォルダに保存" : $"元の場所を参照: {Asset.ReferencePath}";
     public bool IsReference => Asset.Storage == StorageMode.Reference;
     public bool HasShop => Info.Shop.Length > 0;
     public bool HasAvatars => Info.Avatars.Count > 0;
     public bool HasMemo => Info.Memo.Length > 0;
+
+    /// <returns>読めない画像ならnull。</returns>
+    public static Bitmap? LoadImage(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(stream, 292); // 表示幅146の2倍
+        }
+        catch (Exception)
+        {
+            return null; // 画像の破損は種類ごとに例外が異なる。画像がなくても使えるため表示だけ諦める
+        }
+    }
 
     /// <summary>検索語がすべて、いずれかの項目に含まれるか。</summary>
     public bool Matches(IEnumerable<string> words)

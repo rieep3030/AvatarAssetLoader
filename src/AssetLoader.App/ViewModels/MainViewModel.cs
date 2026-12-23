@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using AssetLoader.Core.Booth;
 using AssetLoader.Core.Library;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Data.Sqlite;
@@ -13,6 +15,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly IShell _shell;
     private readonly AssetLibrary _library;
+    private readonly BoothClient _booth;
+    private readonly string _boothSettingsPath;
+    private readonly Dictionary<int, Bitmap> _images = [];
     private readonly Queue<string> _pending = new();
     private List<AssetItem> _assets = [];
     private bool _reloading;
@@ -35,6 +40,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _shell = shell;
         _library = new AssetLibrary(dataFolder);
+        _booth = new BoothClient(Path.Combine(dataFolder, "booth"));
+        _boothSettingsPath = Path.Combine(dataFolder, "booth.json");
         Import = new ImportViewModel(shell, dataFolder);
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
         Reload(null);
@@ -52,7 +59,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ? "AssetLoaderの登録だけを消します。元の場所にあるファイルは残ります。"
         : "登録と、管理フォルダにコピーしたファイルを完全に削除します。元に戻せません。登録に使った元のファイルには触れません。";
 
-    public void Dispose() => _library.Dispose();
+    public void Dispose()
+    {
+        _booth.Dispose();
+        _library.Dispose();
+    }
 
     // ---- 一覧
 
@@ -77,6 +88,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _reloading = false;
         Filter(select ?? SelectedAsset?.Asset.Id);
+        _ = LoadImagesAsync(_assets);
+    }
+
+    private async Task LoadImagesAsync(List<AssetItem> assets)
+    {
+        foreach (var asset in assets)
+        {
+            if (asset.Info.BoothId is not { } id) continue;
+            if (!_images.TryGetValue(id, out var image))
+            {
+                if (_booth.FindImage(id) is not { } path) continue;
+                image = await Task.Run(() => AssetItem.LoadImage(path));
+                if (image is null) continue;
+                if (!_images.TryAdd(id, image)) image = _images[id];
+            }
+            if (_assets != assets) return; // 読んでいる間に一覧が作り直された
+            asset.Image = image;
+        }
     }
 
     partial void OnSearchTextChanged(string value) => Filter(SelectedAsset?.Asset.Id);
@@ -154,6 +183,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private async Task OpenBoothPage()
+    {
+        if (SelectedAsset?.Info.BoothId is { } id && !await _shell.OpenUrlAsync(BoothLink.ItemPage(id))) Status = "ブラウザを開けませんでした。";
+    }
+
+    [RelayCommand]
     private async Task RelocateToFolder()
     {
         if (SelectedAsset is { IsReference: true } item) SetLocation(item, await _shell.PickFolderAsync($"「{item.Info.Title}」の移動先を選ぶ"));
@@ -208,7 +243,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OpenEditor(Asset? asset)
     {
         Status = "";
-        Run(() => Editor = new EditorViewModel(_library, _shell, asset, OnEditorClosed));
+        Run(() => Editor = new EditorViewModel(_library, _booth, _boothSettingsPath, _shell, asset, OnEditorClosed));
     }
 
     private void OnEditorClosed(Guid? saved, string message)

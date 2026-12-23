@@ -8,4 +8,5 @@ public interface IShell
     Task<string?> PickFolderAsync(string title);
     Task<bool> LaunchFileAsync(string path);
     Task<bool> OpenFolderAsync(string path);
+    Task<bool> OpenUrlAsync(Uri url);
 }

@@ -76,6 +76,7 @@ public partial class MainWindow : Window, IShell
 
     public Task<bool> LaunchFileAsync(string path) => Launcher.LaunchFileInfoAsync(new FileInfo(path));
     public Task<bool> OpenFolderAsync(string path) => Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
+    public Task<bool> OpenUrlAsync(Uri url) => Launcher.LaunchUriAsync(url);
 
     private static List<string> LocalPaths(IEnumerable<IStorageItem> items) => items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
 }
