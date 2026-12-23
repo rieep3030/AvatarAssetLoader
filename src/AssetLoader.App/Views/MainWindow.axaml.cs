@@ -1,13 +1,17 @@
 using AssetLoader.ViewModels;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 
 namespace AssetLoader.Views;
 
 public partial class MainWindow : Window, IShell
 {
     private bool _draggingOut;
+    private object? _menuTarget;
 
     public MainWindow()
     {
@@ -32,6 +36,23 @@ public partial class MainWindow : Window, IShell
             vm.StartRegister(paths.Skip(1));
         }
         else vm.StartRegister(paths);
+    }
+
+    /// <summary>右クリックしたカテゴリか対応アバターのメニューを開く。</summary>
+    private void OnManageRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } item || !MainViewModel.CanManage(item.DataContext)) return;
+        _menuTarget = item.DataContext;
+        ((MenuFlyout)Resources["ManageMenu"]!).ShowAt(item, showAtPointer: e.TryGetPosition(item, out _));
+        e.Handled = true;
+    }
+
+    private void OnRenameClick(object? sender, RoutedEventArgs e) => OpenManage(isDelete: false);
+    private void OnDeleteClick(object? sender, RoutedEventArgs e) => OpenManage(isDelete: true);
+
+    private void OpenManage(bool isDelete)
+    {
+        if (_menuTarget is { } target) (DataContext as MainViewModel)?.OpenManage(target, isDelete);
     }
 
     private async void OnFilePressed(object? sender, PointerPressedEventArgs e)

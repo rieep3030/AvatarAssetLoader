@@ -5,6 +5,24 @@
         x:Class="AssetLoader.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="AssetLoader" Width="1240" Height="780" MinWidth="980" MinHeight="600">
+  <Window.Resources>
+    <MenuFlyout x:Key="ManageMenu">
+      <MenuItem Header="名前を変更" Click="OnRenameClick" />
+      <MenuItem Header="削除" Classes="danger" Click="OnDeleteClick" />
+    </MenuFlyout>
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="MenuItem.danger">
+      <Setter Property="Background" Value="#FBE3E1" />
+      <Setter Property="Foreground" Value="#B3261E" />
+      <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+        <Setter Property="Background" Value="#B3261E" />
+      </Style>
+      <Style Selector="^:selected /template/ ContentPresenter#PART_HeaderPresenter">
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+    </Style>
+  </Window.Styles>
   <Panel>
     <Grid ColumnDefinitions="200,*,330" RowDefinitions="*,Auto">
 
@@ -13,12 +31,22 @@
         <DockPanel>
           <Button DockPanel.Dock="Top" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                   Content="アセットを登録" Command="{Binding OpenRegisterCommand}" Margin="0,0,0,18" />
-          <StackPanel DockPanel.Dock="Bottom" Spacing="6">
-            <TextBlock Classes="section" Text="対応アバター" Margin="4,0,0,0" />
-            <ComboBox ItemsSource="{Binding AvatarFilters}" SelectedItem="{Binding SelectedAvatar}" HorizontalAlignment="Stretch" />
-          </StackPanel>
+          <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
+            <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
+            <ListBox ItemsSource="{Binding AvatarFilters}" SelectedItem="{Binding SelectedAvatar}" Background="Transparent" ContextRequested="OnManageRequested">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="10,7" />
+                  <Setter Property="CornerRadius" Value="5" />
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" /></DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
           <TextBlock DockPanel.Dock="Top" Classes="section" Text="カテゴリ" Margin="4,0,0,6" />
-          <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" Background="Transparent">
+          <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" Background="Transparent" ContextRequested="OnManageRequested">
             <ListBox.Styles>
               <Style Selector="ListBoxItem">
                 <Setter Property="Padding" Value="10,7" />
@@ -169,6 +197,7 @@
     </Grid>
 
     <Border Background="#99000000" IsVisible="{Binding Editor, Converter={x:Static ObjectConverters.IsNotNull}}"><v:EditorDialog DataContext="{Binding Editor}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Manage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:ManageDialog DataContext="{Binding Manage}" /></Border>
     <Border Background="#99000000" IsVisible="{Binding DeleteTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
       <Border Classes="dialog" Width="500">
         <StackPanel Spacing="14">
