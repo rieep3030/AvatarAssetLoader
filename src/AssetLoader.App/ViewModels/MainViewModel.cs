@@ -27,6 +27,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _selectedAvatar = All;
     [ObservableProperty] private EditorViewModel? _editor;
     [ObservableProperty] private ManageViewModel? _manage;
+    [ObservableProperty] private StorageViewModel? _storage;
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private bool _isMissing;
     [ObservableProperty] private string _filesNote = "";
@@ -247,6 +248,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Status = message;
     }
 
+    // ---- 保存場所
+
+    [RelayCommand]
+    private void OpenStorage()
+    {
+        // リストは元の場所のファイルを指しているため、移すと読み込めなくなる
+        if (Import.HasQueue)
+        {
+            Status = "保存場所を変える前に、インポートリストを空にしてください。";
+            return;
+        }
+        Status = "";
+        Storage = new StorageViewModel(_library, _shell, message =>
+        {
+            Storage = null;
+            Run(() => Reload(null));
+            Status = message;
+        });
+    }
+
     // ---- 登録・編集・削除
 
     [RelayCommand] private void OpenRegister() => OpenEditor(null);
@@ -254,6 +275,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>ドロップされたものを1件ずつ登録画面に出す。</summary>
     public void StartRegister(IEnumerable<string> paths)
     {
+        if (Storage is not null) return; // 移している途中に登録すると、新しい場所へ移らない
         Manage = null;
         foreach (var path in paths) _pending.Enqueue(path);
         if (Editor is null) NextPending();
