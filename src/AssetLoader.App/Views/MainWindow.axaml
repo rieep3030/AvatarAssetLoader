@@ -7,11 +7,20 @@
         Title="AssetLoader" Width="1240" Height="780" MinWidth="980" MinHeight="600">
   <Window.Resources>
     <MenuFlyout x:Key="ManageMenu">
+      <MenuItem Header="ピン止め" Click="OnPinClick" />
       <MenuItem Header="名前を変更" Click="OnRenameClick" />
       <MenuItem Header="削除" Classes="danger" Click="OnDeleteClick" />
     </MenuFlyout>
   </Window.Resources>
   <Window.Styles>
+    <Style Selector="Path.pin">
+      <Setter Property="Data" Value="{StaticResource Icon.keep.Fill}" />
+      <Setter Property="Fill" Value="{DynamicResource Muted}" />
+      <Setter Property="Width" Value="9" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Margin" Value="0,0,6,0" />
+    </Style>
     <Style Selector="MenuItem.danger">
       <Setter Property="Background" Value="#FBE3E1" />
       <Setter Property="Foreground" Value="#B3261E" />
@@ -34,30 +43,39 @@
           <Button DockPanel.Dock="Bottom" Content="ファイルの保存場所" Command="{Binding OpenStorageCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" />
           <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
-            <ListBox ItemsSource="{Binding AvatarFilters}" SelectedItem="{Binding SelectedAvatar}" Background="Transparent" ContextRequested="OnManageRequested">
+            <ListBox ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
               <ListBox.Styles>
                 <Style Selector="ListBoxItem">
-                  <Setter Property="Padding" Value="10,7" />
+                  <Setter Property="Padding" Value="10,7,18,7" />
                   <Setter Property="CornerRadius" Value="5" />
                 </Style>
               </ListBox.Styles>
               <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" /></DataTemplate>
+                <DataTemplate x:DataType="vm:AvatarItem">
+                  <DockPanel>
+                    <Path DockPanel.Dock="Left" Classes="pin" IsVisible="{Binding IsPinned}" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                  </DockPanel>
+                </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
           </DockPanel>
           <TextBlock DockPanel.Dock="Top" Classes="section" Text="カテゴリ" Margin="4,0,0,6" />
-          <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" Background="Transparent" ContextRequested="OnManageRequested">
+          <ListBox x:Name="CategoryList" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" Background="Transparent" ContextRequested="OnManageRequested">
             <ListBox.Styles>
               <Style Selector="ListBoxItem">
-                <Setter Property="Padding" Value="10,7" />
+                <Setter Property="Padding" Value="10,7,18,7" />
                 <Setter Property="CornerRadius" Value="5" />
               </Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:CategoryItem">
                 <DockPanel>
-                  <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Count}" />
+                  <Panel DockPanel.Dock="Right">
+                    <TextBlock Classes="muted" Text="{Binding Count}" IsVisible="{Binding !IsDragging}" />
+                    <Path Data="{StaticResource Icon.menu}" Fill="{DynamicResource Ink}" Width="14" Height="9" Stretch="Uniform" VerticalAlignment="Center" IsVisible="{Binding IsDragging}" />
+                  </Panel>
+                  <Path DockPanel.Dock="Left" Classes="pin" IsVisible="{Binding IsPinned}" />
                   <TextBlock Text="{Binding Name}" />
                 </DockPanel>
               </DataTemplate>
@@ -197,21 +215,21 @@
       </Border>
     </Grid>
 
-    <Border Background="#99000000" IsVisible="{Binding Editor, Converter={x:Static ObjectConverters.IsNotNull}}"><v:EditorDialog DataContext="{Binding Editor}" /></Border>
-    <Border Background="#99000000" IsVisible="{Binding Manage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:ManageDialog DataContext="{Binding Manage}" /></Border>
-    <Border Background="#99000000" IsVisible="{Binding Storage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:StorageDialog DataContext="{Binding Storage}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Editor, Converter={x:Static ObjectConverters.IsNotNull}}"><v:EditorDialog x:Name="EditorView" DataContext="{Binding Editor}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Manage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:ManageDialog x:Name="ManageView" DataContext="{Binding Manage}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Storage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:StorageDialog x:Name="StorageView" DataContext="{Binding Storage}" /></Border>
     <Border Background="#99000000" IsVisible="{Binding DeleteTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <Border Classes="dialog" Width="500">
+      <Border x:Name="DeleteView" Classes="dialog" Width="500">
         <StackPanel Spacing="14">
           <TextBlock Text="{Binding DeleteTarget.Info.Title, StringFormat='「{0}」を削除しますか？', FallbackValue=''}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding DeleteExplanation}" TextWrapping="Wrap" />
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="キャンセル" Command="{Binding CancelDeleteCommand}" />
-            <Button Classes="accent" Content="削除する" Command="{Binding DeleteCommand}" />
+            <Button Classes="initial" Content="キャンセル" Command="{Binding CancelDeleteCommand}" />
+            <Button Classes="danger" Content="削除する" Command="{Binding DeleteCommand}" />
           </StackPanel>
         </StackPanel>
       </Border>
     </Border>
-    <Border Background="#99000000" IsVisible="{Binding Import.IsOpen}"><v:ImportDialog DataContext="{Binding Import}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Import.IsOpen}"><v:ImportDialog x:Name="ImportView" DataContext="{Binding Import}" /></Border>
   </Panel>
 </Window>

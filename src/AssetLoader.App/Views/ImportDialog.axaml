@@ -42,9 +42,9 @@
         <DockPanel>
           <Button DockPanel.Dock="Left" Content="ファイルを追加" Command="{Binding AddFilesCommand}" />
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="閉じる" Command="{Binding CloseCommand}" IsCancel="True" />
+            <Button Content="閉じる" Command="{Binding CloseCommand}" />
             <Button Content="ドラッグで渡す" Command="{Binding PrepareDragCommand}" />
-            <Button Classes="accent" Content="{Binding ImportLabel}" Command="{Binding ImportCommand}" />
+            <Button Classes="accent initial" Content="{Binding ImportLabel}" Command="{Binding ImportCommand}" />
           </StackPanel>
         </DockPanel>
       </StackPanel>

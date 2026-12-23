@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace AssetLoader.Views;
@@ -12,10 +13,16 @@ public partial class MainWindow : Window, IShell
 {
     private bool _draggingOut;
     private object? _menuTarget;
+    private bool _enterDown;
+    private readonly CategoryDrag _categoryDrag;
 
     public MainWindow()
     {
         InitializeComponent();
+        _categoryDrag = new CategoryDrag(CategoryList);
+        AddHandler(KeyDownEvent, IgnoreRepeatedEnter, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => _enterDown = false; // 別のアプリの上で離すと、離したことが届かない
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragOverHandler(this, (_, e) =>
             e.DragEffects = !_draggingOut && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
@@ -38,13 +45,65 @@ public partial class MainWindow : Window, IShell
         else vm.StartRegister(paths);
     }
 
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (DataContext is not MainViewModel vm) return;
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(vm.Editor) && vm.Editor is not null) FocusDialog(EditorView);
+            else if (args.PropertyName == nameof(vm.Manage) && vm.Manage is not null) FocusDialog(ManageView);
+            else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is not null) FocusDialog(StorageView);
+            else if (args.PropertyName == nameof(vm.DeleteTarget) && vm.DeleteTarget is not null) FocusDialog(DeleteView);
+        };
+        vm.Import.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(vm.Import.IsOpen) && vm.Import.IsOpen) FocusDialog(ImportView);
+        };
+    }
+
+    // 開いた画面の「initial」を付けた部品へ入力先を移す。後ろの一覧がキー操作で動くのも防ぐ
+    private static void FocusDialog(Control dialog) => Dispatcher.UIThread.Post(() =>
+    {
+        var target = dialog.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Classes.Contains("initial") && c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
+        target?.Focus();
+        (target as TextBox)?.SelectAll();
+    }, DispatcherPriority.Input);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || DataContext is not MainViewModel vm) return;
+        if (e.Key == Key.Escape) e.Handled = _categoryDrag.Cancel() || vm.CancelTop();
+        if (e.Key != Key.Enter) return;
+        // Enterに専用の動作がある欄では、それができないときも画面全体は確定しない
+        e.Handled = e.Source is InputElement { KeyBindings.Count: > 0 } || vm.ConfirmTop();
+    }
+
+    /// <summary>Enterを押し続けたときに、次に開いた画面のボタンまで押さないようにする。複数行の欄の改行は続けられる。</summary>
+    private void IgnoreRepeatedEnter(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        if (_enterDown && e.Source is not TextBox { AcceptsReturn: true }) e.Handled = true;
+        _enterDown = true;
+    }
+
     /// <summary>右クリックしたカテゴリか対応アバターのメニューを開く。</summary>
     private void OnManageRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } item || !MainViewModel.CanManage(item.DataContext)) return;
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } item || !MainViewModel.CanPin(item.DataContext) || _categoryDrag.IsDragging) return;
         _menuTarget = item.DataContext;
-        ((MenuFlyout)Resources["ManageMenu"]!).ShowAt(item, showAtPointer: e.TryGetPosition(item, out _));
+        var menu = (MenuFlyout)Resources["ManageMenu"]!;
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        items[0].Header = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true } ? "ピン止めを外す" : "ピン止め";
+        foreach (var manage in items.Skip(1)) manage.IsVisible = MainViewModel.CanManage(_menuTarget);
+        menu.ShowAt(item, showAtPointer: e.TryGetPosition(item, out _));
         e.Handled = true;
+    }
+
+    private void OnPinClick(object? sender, RoutedEventArgs e)
+    {
+        if (_menuTarget is { } target) (DataContext as MainViewModel)?.TogglePin(target);
     }
 
     private void OnRenameClick(object? sender, RoutedEventArgs e) => OpenManage(isDelete: false);

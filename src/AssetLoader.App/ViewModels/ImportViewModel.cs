@@ -10,7 +10,7 @@ public sealed record QueueItem(UnityPackage Package)
 {
     public string Name => Package.Name;
     public string FilePath => Package.FilePath;
-    public string Size => $"{Package.Length / 1024d / 1024d:0.0} MB";
+    public string Size => FileSize.Format(Package.Length);
 }
 
 /// <param name="project">nullはOSの関連付けで開くことを表す。</param>
@@ -145,7 +145,9 @@ public sealed partial class ImportViewModel : ObservableObject
         QueueChanged();
     }
 
-    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private bool CanMoveUp(QueueItem? item) => NotBusy && item is not null && Queue.IndexOf(item) > 0;
+
+    [RelayCommand(CanExecute = nameof(CanMoveUp))]
     private void MoveUp(QueueItem item)
     {
         var index = Queue.IndexOf(item);
@@ -178,6 +180,7 @@ public sealed partial class ImportViewModel : ObservableObject
         OnPropertyChanged(nameof(HasConflicts));
         OnPropertyChanged(nameof(QueueLabel));
         OnPropertyChanged(nameof(ImportLabel));
+        MoveUpCommand.NotifyCanExecuteChanged();
         ImportCommand.NotifyCanExecuteChanged();
         PrepareDragCommand.NotifyCanExecuteChanged();
     }

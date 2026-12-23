@@ -43,16 +43,14 @@ public sealed partial class StorageViewModel : ObservableObject
 
     public bool HasTarget => Target.Length > 0;
     public bool CanChoose => !IsBusy && !IsAskingDelete;
-    public string OldExplanation => $"元の場所に残っているファイル（{Format(_moved.Sum(f => f.Length))}）を削除しますか？ 削除すると元に戻せません。\n{_oldFolder}";
-
-    private static string Format(long bytes) => bytes < 1024L * 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.0} MB" : $"{bytes / 1024d / 1024d / 1024d:0.0} GB";
+    public string OldExplanation => $"元の場所に残っているファイル（{FileSize.Format(_moved.Sum(f => f.Length))}）を削除しますか？ 削除すると元に戻せません。\n{_oldFolder}";
 
     private async Task LoadSizeAsync()
     {
         try
         {
             var folder = Current;
-            Size = Format(await Task.Run(() => AssetFolderMover.GetSize(folder)));
+            Size = FileSize.Format(await Task.Run(() => AssetFolderMover.GetSize(folder)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

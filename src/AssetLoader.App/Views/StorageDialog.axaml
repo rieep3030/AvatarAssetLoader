@@ -19,7 +19,7 @@
         </StackPanel>
         <TextBlock Classes="muted" TextWrapping="Wrap"
                    Text="管理フォルダにコピーしたアセットを、すべて新しい場所へ移します。選んだフォルダの中に「AssetLoader」フォルダを作ります。参照で登録したファイルは移しません。" />
-        <Button Content="新しい場所を選ぶ" Command="{Binding PickCommand}" />
+        <Button Classes="initial" Content="新しい場所を選ぶ" Command="{Binding PickCommand}" />
       </StackPanel>
 
       <TextBlock Text="{Binding OldExplanation}" TextWrapping="Wrap" IsVisible="{Binding IsAskingDelete}" />
@@ -36,7 +36,7 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAskingDelete}">
           <Button Content="残す" Command="{Binding KeepOldCommand}" />
-          <Button Classes="accent" Content="削除する" Command="{Binding DeleteOldCommand}" />
+          <Button Classes="danger" Content="削除する" Command="{Binding DeleteOldCommand}" />
         </StackPanel>
       </StackPanel>
     </StackPanel>

@@ -7,7 +7,7 @@ namespace AssetLoader.Core.Library;
 public sealed class LibraryStore : IDisposable
 {
     public const string AvatarCategory = "アバター";
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
 
     private readonly SqliteConnection _db;
 
@@ -18,7 +18,7 @@ public sealed class LibraryStore : IDisposable
         try
         {
             _db.Open();
-            Prepare();
+            Prepare(filePath);
         }
         catch
         {
@@ -29,13 +29,35 @@ public sealed class LibraryStore : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private void Prepare()
+    private void Prepare(string filePath)
     {
         var version = Convert.ToInt32(Command("PRAGMA user_version").ExecuteScalar(), CultureInfo.InvariantCulture);
         if (version == SchemaVersion) return;
         if (version > SchemaVersion) throw new LibraryException("データが新しい版のAssetLoaderで作られています。新しい版で開いてください。");
 
+        if (version == 1) Backup(Path.ChangeExtension(filePath, ".v1.db"));
         using var transaction = _db.BeginTransaction();
+        if (version == 0) CreateTables(transaction);
+        Command("""
+            ALTER TABLE categories ADD COLUMN color INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE categories ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE avatars ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+            UPDATE categories SET color = (SELECT COUNT(*) FROM categories c WHERE c.sort_order < categories.sort_order);
+            """, transaction).ExecuteNonQuery();
+        Command($"PRAGMA user_version = {SchemaVersion}", transaction).ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>形式を変える前の控えを作る。前の版へ戻すときに使う。</summary>
+    private void Backup(string path)
+    {
+        using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        backup.Open();
+        _db.BackupDatabase(backup);
+    }
+
+    private void CreateTables(SqliteTransaction transaction)
+    {
         Command("""
             CREATE TABLE categories (name TEXT PRIMARY KEY, sort_order INTEGER NOT NULL);
             CREATE TABLE assets (
@@ -50,18 +72,19 @@ public sealed class LibraryStore : IDisposable
                 asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY (asset_id, tag));
             """, transaction).ExecuteNonQuery();
         foreach (var name in new[] { AvatarCategory, "衣装", "髪型", "アクセサリー", "ギミック", "テクスチャ", "ワールド", "その他" })
-            InsertCategory(name, transaction);
-        Command($"PRAGMA user_version = {SchemaVersion}", transaction).ExecuteNonQuery();
-        transaction.Commit();
+            Command("INSERT INTO categories SELECT $name, COUNT(*) + 1 FROM categories", transaction, ("$name", name)).ExecuteNonQuery();
     }
 
     // ---- 読み取り
 
-    public IReadOnlyList<string> GetCategories() =>
-        Read("SELECT name FROM categories ORDER BY sort_order", r => r.GetString(0));
+    public IReadOnlyList<string> GetCategories() => GetCategoryDetails().Select(c => c.Name).ToList();
+
+    /// <summary>ピン止めしたもの、残りの順に、それぞれ並べ替えた順番で返す。</summary>
+    public IReadOnlyList<Category> GetCategoryDetails() =>
+        Read("SELECT name, color, pinned FROM categories ORDER BY pinned DESC, sort_order", r => new Category(r.GetString(0), r.GetInt32(1), r.GetBoolean(2)));
 
     public IReadOnlyList<Avatar> GetAvatars() =>
-        Read("SELECT id, name, asset_id FROM avatars ORDER BY name", r => new Avatar(Guid.Parse(r.GetString(0)), r.GetString(1), r.IsDBNull(2) ? null : Guid.Parse(r.GetString(2))));
+        Read("SELECT id, name, asset_id, pinned FROM avatars ORDER BY pinned DESC, name", r => new Avatar(Guid.Parse(r.GetString(0)), r.GetString(1), r.IsDBNull(2) ? null : Guid.Parse(r.GetString(2)), r.GetBoolean(3)));
 
     /// <summary>新しく登録した順に返す。</summary>
     public IReadOnlyList<Asset> GetAssets()
@@ -98,6 +121,23 @@ public sealed class LibraryStore : IDisposable
         transaction.Commit();
     }
 
+    /// <summary>渡したカテゴリだけを、今ある位置の中で並べ替える。渡さなかったカテゴリの位置は変わらない。</summary>
+    public void SetCategoryOrder(IReadOnlyList<string> names)
+    {
+        var positions = Read("SELECT name, sort_order FROM categories ORDER BY sort_order", r => (Name: r.GetString(0), Order: r.GetInt32(1)))
+            .Where(c => names.Contains(c.Name)).Select(c => c.Order).ToList();
+        using var transaction = _db.BeginTransaction();
+        foreach (var (name, order) in names.Zip(positions))
+            Command("UPDATE categories SET sort_order = $order WHERE name = $name", transaction, ("$order", order), ("$name", name)).ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    public void PinCategory(string name, bool pinned) =>
+        Command("UPDATE categories SET pinned = $pinned WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
+
+    public void PinAvatar(string name, bool pinned) =>
+        Command("UPDATE avatars SET pinned = $pinned WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
+
     public void RenameCategory(string name, string newName)
     {
         newName = newName.Trim();
@@ -106,7 +146,7 @@ public sealed class LibraryStore : IDisposable
         if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」は既にあります。まとめる場合は、「{name}」を削除して移動先に選んでください。");
 
         using var transaction = _db.BeginTransaction();
-        Command("INSERT INTO categories SELECT $new, sort_order FROM categories WHERE name = $name", transaction, ("$new", newName), ("$name", name)).ExecuteNonQuery();
+        Command("INSERT INTO categories (name, sort_order, color, pinned) SELECT $new, sort_order, color, pinned FROM categories WHERE name = $name", transaction, ("$new", newName), ("$name", name)).ExecuteNonQuery();
         MoveAndDeleteCategory(name, newName, transaction);
         transaction.Commit();
     }
@@ -148,7 +188,8 @@ public sealed class LibraryStore : IDisposable
         Command("""
             INSERT OR IGNORE INTO asset_avatars
                 SELECT x.asset_id, $id FROM asset_avatars x JOIN avatars a ON a.id = x.avatar_id WHERE a.name = $name AND a.id <> $id;
-            UPDATE avatars SET asset_id = COALESCE(asset_id, (SELECT asset_id FROM avatars WHERE name = $name AND id <> $id)) WHERE id = $id;
+            UPDATE avatars SET asset_id = COALESCE(asset_id, (SELECT asset_id FROM avatars WHERE name = $name AND id <> $id)),
+                pinned = MAX(pinned, COALESCE((SELECT pinned FROM avatars WHERE name = $name AND id <> $id), 0)) WHERE id = $id;
             DELETE FROM avatars WHERE name = $name AND id <> $id;
             UPDATE avatars SET name = $name WHERE id = $id;
             """, transaction, parameters).ExecuteNonQuery();
@@ -234,7 +275,7 @@ public sealed class LibraryStore : IDisposable
         Command("INSERT OR IGNORE INTO avatars (id, name) VALUES ($avatar, $name)", transaction, ("$avatar", Guid.NewGuid().ToString()), ("$name", name)).ExecuteNonQuery();
 
     private void InsertCategory(string name, SqliteTransaction transaction) =>
-        Command("INSERT OR IGNORE INTO categories SELECT $name, COALESCE(MAX(sort_order), 0) + 1 FROM categories", transaction, ("$name", name)).ExecuteNonQuery();
+        Command("INSERT OR IGNORE INTO categories (name, sort_order, color) SELECT $name, COALESCE(MAX(sort_order), 0) + 1, COALESCE(MAX(color), -1) + 1 FROM categories", transaction, ("$name", name)).ExecuteNonQuery();
 
     private static (string, object?)[] InfoParameters(Guid id, AssetInfo info) =>
         [("$id", id.ToString()), ("$title", info.Title), ("$shop", info.Shop), ("$category", info.Category), ("$booth", info.BoothId), ("$memo", info.Memo)];
