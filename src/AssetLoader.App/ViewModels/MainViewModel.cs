@@ -162,8 +162,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (SelectedAsset != item) return; // 読んでいる間に別のアセットが選ばれた
         Files.Clear();
-        foreach (var file in files.Take(MaxFilesShown)) Files.Add(new FileItem(file));
-        if (files.Count > MaxFilesShown) FilesNote = $"ほか{files.Count - MaxFilesShown}件は「フォルダを開く」で確認できます。";
+        foreach (var file in files.Where(f => f.IsPackage).Take(MaxFilesShown)) Files.Add(new FileItem(file));
+        FilesNote = (Files.Count, files.Count - Files.Count) switch
+        {
+            (0, 0) => "ファイルがありません。",
+            (0, var rest) => $"unitypackageはありません。ほかのファイル{rest}件は「フォルダを開く」で確認できます。",
+            (_, 0) => "",
+            (_, var rest) => $"ほかのファイル{rest}件は「フォルダを開く」で確認できます。",
+        };
         UpdateQueued();
     }
 

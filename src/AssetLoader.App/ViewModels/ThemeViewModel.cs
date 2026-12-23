@@ -23,7 +23,7 @@ public sealed partial class ThemeColor(string key, string name, string light, st
     [ObservableProperty] private bool _isSelected;
 }
 
-/// <summary>テーマ色の選択。</summary>
+/// <summary>テーマ色と、明るさの選択。</summary>
 public sealed partial class ThemeViewModel : ObservableObject
 {
     // 色の上の文字を置き換える部品。桜色は明るく、白い文字では読めないため
@@ -34,12 +34,14 @@ public sealed partial class ThemeViewModel : ObservableObject
     ];
 
     private readonly string _settingsPath;
+    private readonly AppearanceSettings _settings;
 
     public ThemeViewModel(string settingsPath)
     {
         _settingsPath = settingsPath;
-        var key = AppearanceSettings.Load(settingsPath).Accent;
-        Apply(Colors.FirstOrDefault(c => c.Key == key) ?? Colors[0]);
+        _settings = AppearanceSettings.Load(settingsPath);
+        Apply(Colors.FirstOrDefault(c => c.Key == _settings.Accent) ?? Colors[0]);
+        ApplyMode();
     }
 
     /// <summary>先頭が既定。</summary>
@@ -57,13 +59,43 @@ public sealed partial class ThemeViewModel : ObservableObject
     private void Select(ThemeColor color)
     {
         Apply(color);
+        _settings.Accent = color.Key;
+        Save();
+    }
+
+    /// <summary>light・dark・system（Windowsの設定に従う）のいずれか。</summary>
+    public string Mode
+    {
+        get => _settings.Mode is "light" or "dark" ? _settings.Mode : "system";
+        set
+        {
+            if (value == Mode) return;
+            _settings.Mode = value;
+            OnPropertyChanged();
+            ApplyMode();
+            Save();
+        }
+    }
+
+    private void ApplyMode()
+    {
+        if (Application.Current is { } app) app.RequestedThemeVariant = Mode switch
+        {
+            "light" => ThemeVariant.Light,
+            "dark" => ThemeVariant.Dark,
+            _ => ThemeVariant.Default,
+        };
+    }
+
+    private void Save()
+    {
         try
         {
-            new AppearanceSettings { Accent = color.Key }.Save(_settingsPath);
+            _settings.Save(_settingsPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 保存できなくても、今回の起動中は選んだ色で使える
+            // 保存できなくても、今回の起動中は選んだ見た目で使える
         }
     }
 

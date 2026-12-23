@@ -183,7 +183,7 @@
             </StackPanel>
             <StackPanel>
               <TextBlock Classes="section" Text="ファイル" />
-              <TextBlock Classes="muted" Text="名前をつかんで、UnityのProjectウィンドウへドラッグできます。" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="{Binding !IsMissing}" />
+              <TextBlock Classes="muted" Text="名前をつかんで、UnityのProjectウィンドウへドラッグできます。" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="{Binding Files.Count}" />
               <ItemsControl ItemsSource="{Binding Files}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:FileItem">
@@ -193,7 +193,7 @@
                           <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                           <TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Panel Grid.Column="1" Margin="8,0,0,0" IsVisible="{Binding File.IsPackage}">
+                        <Panel Grid.Column="1" Margin="8,0,0,0">
                           <Button Content="リストに追加" IsVisible="{Binding !IsQueued}" CommandParameter="{Binding}"
                                   Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).AddToImportCommand}" />
                           <TextBlock Classes="muted" Text="追加済み" IsVisible="{Binding IsQueued}" VerticalAlignment="Center" />
