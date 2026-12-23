@@ -20,8 +20,27 @@ public sealed class AssetLibrary : IDisposable
     /// <summary>実体をすべて新しい場所へコピーし、照合できたら使う場所を切り替える。元のファイルは残る。</summary>
     public async Task<IReadOnlyList<MovedFile>> MoveFilesAsync(string newFolder, IProgress<MoveProgress>? progress = null, CancellationToken ct = default)
     {
+        // 外付けドライブなどがつながっていないと、空の状態として切り替わり、登録済みのファイルを見失う
+        if (!Directory.Exists(Files.Folder) && Store.GetAssets().Any(a => a.Storage == StorageMode.Copy))
+            throw new LibraryException($"今の保存場所が見つかりません。ドライブがつながっているか確認してください。\n{Files.Folder}");
+
         var moved = await AssetFolderMover.CopyAsync(Files.Folder, newFolder, progress, ct);
-        new StorageSettings { AssetsFolder = newFolder }.Save(_settingsPath);
+        try
+        {
+            new StorageSettings { AssetsFolder = newFolder }.Save(_settingsPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                await AssetFolderMover.DeleteOldAsync(newFolder, moved); // いま作ったコピーだけを消す
+            }
+            catch (LibraryException)
+            {
+                // コピーが残っても元の場所は使えるため、保存できなかった理由を優先して伝える
+            }
+            throw new LibraryException($"保存場所の設定を保存できませんでした。元の場所を使い続けます。（{ex.Message}）", ex);
+        }
         Files = new AssetFileStore(newFolder);
         return moved;
     }

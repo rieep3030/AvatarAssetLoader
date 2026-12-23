@@ -140,6 +140,32 @@ public class StorageTests : TempFolder
     }
 
     [Fact]
+    public async Task 元の場所が見つからないときは_登録があれば切り替えない()
+    {
+        var asset = await Register("A");
+        Directory.Move(Old, Old + "-外した");
+        Assert.Contains("見つかりません", (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New))).Message);
+        Assert.Empty(Leftovers);
+
+        Directory.Move(Old + "-外した", Old);
+        Reopen();
+        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+    }
+
+    [Fact]
+    public async Task 設定を保存できなければ_コピーを消して元の場所を使い続ける()
+    {
+        var asset = await Register("A");
+        var blocker = Directory.CreateDirectory(Path.Combine(Data, "storage.json")).FullName; // 同じ名前のフォルダがあると保存に失敗する
+        await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New));
+        Assert.Empty(Leftovers);
+        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+
+        Directory.Delete(blocker);
+        Assert.Equal(2, (await _library.MoveFilesAsync(New)).Count); // 原因を直せば、そのままやり直せる
+    }
+
+    [Fact]
     public void 設定が壊れていたら既定の場所で動かさない()
     {
         _library.Dispose();
