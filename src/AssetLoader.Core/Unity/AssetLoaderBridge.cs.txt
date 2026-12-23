@@ -1,0 +1,80 @@
+// AssetLoader 連携スクリプト
+// AssetLoaderで選んだunitypackageを、このプロジェクトのインポート画面で開きます。
+// 取り外すには、AssetLoaderの「取り外す」を使うか、Assets/AssetLoaderBridge フォルダを削除してください。
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEngine;
+
+namespace AssetLoader.Bridge
+{
+    [InitializeOnLoad]
+    internal static class AssetLoaderBridge
+    {
+        [Serializable]
+        private class Alive { public int pid; public int version; }
+
+        // AssetLoader本体が期待する版と一致したときだけ、接続済みとして扱われる
+        private const int Version = 2;
+
+        [Serializable]
+        private class Request { public string packagePath; }
+
+        private static readonly string Folder =
+            Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "AssetLoaderBridge");
+        private static readonly string AlivePath = Path.Combine(Folder, "alive.json");
+        private static readonly string RequestPath = Path.Combine(Folder, "request.json");
+        private static readonly string ClaimedPath = Path.Combine(Folder, "claimed.json");
+
+        private static double nextCheck;
+
+        static AssetLoaderBridge()
+        {
+            // 裏で動くインポート専用プロセスが依頼を横取りしないようにする
+            if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
+
+            Directory.CreateDirectory(Folder);
+            WriteAlive();
+
+            EditorApplication.update += Tick;
+            EditorApplication.quitting += () => File.Delete(AlivePath);
+        }
+
+        private static void WriteAlive()
+        {
+            var alive = new Alive { pid = System.Diagnostics.Process.GetCurrentProcess().Id, version = Version };
+            File.WriteAllText(AlivePath, JsonUtility.ToJson(alive));
+        }
+
+        private static void Tick()
+        {
+            if (EditorApplication.timeSinceStartup < nextCheck) return;
+            nextCheck = EditorApplication.timeSinceStartup + 0.5;
+
+            if (!File.Exists(AlivePath)) WriteAlive();
+            if (!File.Exists(RequestPath)) return;
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
+
+            string packagePath;
+            try
+            {
+                File.Delete(ClaimedPath);
+                File.Move(RequestPath, ClaimedPath);
+                packagePath = JsonUtility.FromJson<Request>(File.ReadAllText(ClaimedPath)).packagePath;
+                File.Delete(ClaimedPath);
+            }
+            catch (IOException)
+            {
+                return; // AssetLoader側が取り消した、または書き込み中。次の確認に回す
+            }
+
+            if (!packagePath.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase) || !File.Exists(packagePath))
+            {
+                Debug.LogError("[AssetLoader] unitypackageが見つかりません: " + packagePath);
+                return;
+            }
+
+            AssetDatabase.ImportPackage(packagePath, true);
+        }
+    }
+}

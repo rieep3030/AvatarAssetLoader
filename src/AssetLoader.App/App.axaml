@@ -1,0 +1,87 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLoader.App"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="AppFont">Yu Gothic UI, Meiryo UI, Noto Sans CJK JP, sans-serif</FontFamily>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Base">#F3F5F5</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#D5DCDC</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#182323</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#566565</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#566565</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#566565</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#566565</SolidColorBrush>
+          <SolidColorBrush x:Key="Warn">#8A4B00</SolidColorBrush>
+          <SolidColorBrush x:Key="WarnBack">#FFF1DB</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Base">#171C1C</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#202727</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#354040</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#E8EEEE</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#A0AFAF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#A0AFAF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#A0AFAF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#A0AFAF</SolidColorBrush>
+          <SolidColorBrush x:Key="Warn">#FFC375</SolidColorBrush>
+          <SolidColorBrush x:Key="WarnBack">#3B2C17</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#0B766C" />
+        <ColorPaletteResources x:Key="Dark" Accent="#12857A" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource Base}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="19" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="Background" Value="{DynamicResource Base}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="7,2" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+    </Style>
+    <Style Selector="Border.warn">
+      <Setter Property="Background" Value="{DynamicResource WarnBack}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,9" />
+    </Style>
+    <Style Selector="Border.warn TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Warn}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Border.dialog">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="24" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Application.Styles>
+</Application>

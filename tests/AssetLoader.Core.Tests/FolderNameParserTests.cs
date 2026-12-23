@@ -1,0 +1,30 @@
+using AssetLoader.Core.Booth;
+
+namespace AssetLoader.Core.Tests;
+
+public class FolderNameParserTests
+{
+    [Theory]
+    [InlineData("1234567", "1234567", "")]
+    [InlineData("12345678", "12345678", "")]
+    [InlineData("12345", "12345", "")]
+    [InlineData("b12345", "12345", "")]
+    [InlineData("b2559783", "2559783", "")]
+    [InlineData("b2559783_衣装名", "2559783", "衣装名")]
+    [InlineData("1234567_衣装名", "1234567", "衣装名")]
+    [InlineData("[1234567] 衣装名 v1.2", "1234567", "衣装名")]
+    [InlineData("1234567_7654321_セット", "1234567,7654321", "セット")]
+    [InlineData("○○ドレス_v1.2", "", "○○ドレス")]
+    [InlineData("○○ドレス_20240131", "", "○○ドレス")]
+    [InlineData("20240131", "", "")]
+    [InlineData("衣装名_ver2.0.zip", "", "衣装名")]
+    [InlineData("衣装12345", "", "衣装12345")]
+    [InlineData("2023_Summer", "", "2023 Summer")]
+    [InlineData("123456789", "", "123456789")]
+    public void フォルダ名を分解する(string name, string ids, string text)
+    {
+        var hint = FolderNameParser.Parse(name);
+        Assert.Equal(ids, string.Join(",", hint.IdCandidates));
+        Assert.Equal(text, hint.SearchText);
+    }
+}
