@@ -274,7 +274,7 @@ public sealed partial class ImportViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private async Task AddProject()
     {
-        if (await _shell.PickFolderAsync() is not { } folder) return;
+        if (await _shell.PickFolderAsync("Unityプロジェクトのフォルダを選ぶ") is not { } folder) return;
         if (UnityProject.TryOpen(folder) is not { } project)
         {
             Message = "Unityプロジェクトではありません。AssetsとProjectSettingsが入っているフォルダを選んでください。";

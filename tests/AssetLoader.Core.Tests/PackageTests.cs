@@ -85,7 +85,7 @@ public class PackageTests : TempFolder
         var plan = await Plan(MakePackage("a.unitypackage", (1, "Assets/x.png", "a")), MakePackage("b.unitypackage", (2, "Assets/X.png", "b")));
         Assert.Equal(ConflictKind.SharedPath, Assert.Single(plan.Conflicts).Kind);
         var merged = await PackageReader.ReadAsync(await PackageMerger.MergeAsync(plan, Root));
-        Assert.Equal(Guid(2), Assert.Single(merged.Assets).Guid);
+        Assert.Equal(FakeGuid(2), Assert.Single(merged.Assets).Guid);
     }
 
     [Fact]

@@ -7,9 +7,16 @@ namespace AssetLoader.Core.Tests;
 public abstract class TempFolder : IDisposable
 {
     protected string Root { get; } = Directory.CreateTempSubdirectory("assetloader-test-").FullName;
-    public void Dispose() => Directory.Delete(Root, true);
+    protected virtual void BeforeDelete() { }
 
-    protected static string Guid(int n) => n.ToString("x32");
+    public void Dispose()
+    {
+        BeforeDelete();
+        Directory.Delete(Root, true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected static string FakeGuid(int n) => n.ToString("x32");
 
     /// <summary>contentがnullならフォルダ。</summary>
     protected string MakePackage(string name, params (int Guid, string Path, string? Content)[] assets) => MakePackage(name, "", assets);
@@ -20,10 +27,10 @@ public abstract class TempFolder : IDisposable
         using var tar = new TarWriter(new GZipStream(File.Create(file), CompressionLevel.Fastest), TarEntryFormat.Gnu);
         foreach (var (guid, path, content) in assets)
         {
-            var dir = prefix + Guid(guid);
+            var dir = prefix + FakeGuid(guid);
             tar.WriteEntry(new GnuTarEntry(TarEntryType.Directory, dir + "/"));
             if (content is not null) Add($"{dir}/asset", content);
-            Add($"{dir}/asset.meta", "guid: " + Guid(guid));
+            Add($"{dir}/asset.meta", "guid: " + FakeGuid(guid));
             Add($"{dir}/pathname", path + "\n00");
         }
         return file;

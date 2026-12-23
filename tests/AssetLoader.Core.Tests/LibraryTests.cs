@@ -1,0 +1,236 @@
+using System.IO.Compression;
+using System.Text;
+using AssetLoader.Core.Library;
+
+namespace AssetLoader.Core.Tests;
+
+public class LibraryTests : TempFolder
+{
+    private readonly Lazy<AssetLibrary> _library;
+    private AssetLibrary Library => _library.Value;
+    private string Data => Path.Combine(Root, "data");
+
+    public LibraryTests() => _library = new(() => new AssetLibrary(Data));
+
+    protected override void BeforeDelete()
+    {
+        if (_library.IsValueCreated) Library.Dispose();
+    }
+
+    private static AssetInfo Info(string title, string category = "衣装") => new() { Title = title, Category = category };
+
+    private string Write(string relative, string text = "x")
+    {
+        var path = Path.Combine(Root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private string Zip(string name, Encoding encoding, params (string Name, string Text)[] files)
+    {
+        var path = Path.Combine(Root, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var zip = new ZipArchive(File.Create(path), ZipArchiveMode.Create, false, encoding);
+        foreach (var (entry, text) in files)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(entry).Open());
+            writer.Write(text);
+        }
+        return path;
+    }
+
+    private async Task<string[]> Files(Asset asset) => (await Library.Files.ListAsync(asset)).Select(f => f.RelativePath.Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+    private string[] Managed => Directory.Exists(Path.Combine(Data, "assets")) ? Directory.GetFileSystemEntries(Path.Combine(Data, "assets")) : [];
+
+    // ---- 保存
+
+    [Fact]
+    public async Task 全項目を保存して開き直しても同じ内容になる()
+    {
+        var info = new AssetInfo { Title = "レイン'コート", Shop = "見本", Category = "衣装", BoothId = 1234567, Memo = "1行目\n2行目", Tags = ["雨", "PC"], Avatars = ["ミナト", "ユズ"] };
+        await Library.RegisterAsync(Write("src/a.png"), StorageMode.Copy, info);
+        Library.Dispose();
+
+        using var reopened = new AssetLibrary(Data);
+        var saved = Assert.Single(reopened.Store.GetAssets());
+        Assert.Equivalent(info, saved.Info, strict: true);
+        Assert.Equal(["ミナト", "ユズ"], reopened.Store.GetAvatars().Select(a => a.Name));
+    }
+
+    [Fact]
+    public async Task アバターの改名は衣装にも反映され削除しても名前は残る()
+    {
+        var (clothes, _) = await Library.RegisterAsync(Write("a.png"), StorageMode.Copy, Info("服") with { Avatars = ["ミナト"] });
+        var (avatar, _) = await Library.RegisterAsync(Write("b.png"), StorageMode.Copy, Info("体", "アバター") with { AvatarName = "ミナト" });
+        Assert.Equal(avatar.Id, Assert.Single(Library.Store.GetAvatars()).AssetId);
+
+        Library.Store.Update(avatar.Id, avatar.Info with { AvatarName = "ミナト改" });
+        Assert.Equal(["ミナト改"], Library.Store.GetAssets().Single(a => a.Id == clothes.Id).Info.Avatars);
+
+        Library.Delete(avatar);
+        Assert.Equal(["ミナト改"], Assert.Single(Library.Store.GetAssets()).Info.Avatars);
+        Assert.Null(Assert.Single(Library.Store.GetAvatars()).AssetId);
+    }
+
+    [Fact]
+    public async Task 登録済みのアバター名は使えず取り込んだファイルも残さない()
+    {
+        await Library.RegisterAsync(Write("a.png"), StorageMode.Copy, Info("1", "アバター") with { AvatarName = "ミナト" });
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Write("b.png"), StorageMode.Copy, Info("2", "アバター") with { AvatarName = "ミナト" }));
+        Assert.Single(Library.Store.GetAssets());
+        Assert.Single(Managed);
+    }
+
+    [Fact]
+    public async Task カテゴリを追加して使える()
+    {
+        Library.Store.AddCategory("シェーダー");
+        Library.Store.AddCategory("シェーダー");
+        Assert.Equal("シェーダー", Library.Store.GetCategories()[^1]);
+        Assert.Equal(9, Library.Store.GetCategories().Count);
+        var (asset, _) = await Library.RegisterAsync(Write("a.png"), StorageMode.Copy, Info("a", "シェーダー"));
+        Library.Store.Update(asset.Id, Info("b") with { Tags = ["t"] });
+        Assert.Equal(("b", "衣装", "t"), (Library.Store.GetAssets()[0].Info.Title, Library.Store.GetAssets()[0].Info.Category, Library.Store.GetAssets()[0].Info.Tags[0]));
+    }
+
+    // ---- 取り込み
+
+    [Fact]
+    public async Task フォルダをコピーし中のzipも展開して元は変えない()
+    {
+        Write("1234567_服/readme.txt");
+        Zip("1234567_服/服.zip", Encoding.UTF8, ("服/a.unitypackage", "p"), ("inner.txt", "i"));
+        var (asset, warnings) = await Library.RegisterAsync(Path.Combine(Root, "1234567_服"), StorageMode.Copy, Info("服"));
+        Assert.Empty(warnings);
+        Assert.Equal(["readme.txt", "服/inner.txt", "服/服/a.unitypackage"], await Files(asset));
+        Assert.True(File.Exists(Path.Combine(Root, "1234567_服", "服.zip")));
+        Assert.True((await Library.Files.ListAsync(asset))[0].IsPackage);
+    }
+
+    [Fact]
+    public async Task ShiftJISのzipも文字化けしない()
+    {
+        var sjis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+        var (asset, _) = await Library.RegisterAsync(Zip("s.zip", sjis, ("衣装/表示ソ.txt", "x"), ("__MACOSX/a", "x"), ("衣装/.DS_Store", "x")), StorageMode.Copy, Info("s"));
+        Assert.Equal(["衣装/表示ソ.txt"], await Files(asset));
+    }
+
+    [Theory]
+    [InlineData("sample.7z")]
+    [InlineData("sample.rar")]
+    [InlineData("sample-solid.rar")]
+    [InlineData("sample.zip")]
+    public async Task 各形式を展開できる(string file)
+    {
+        var (asset, _) = await Library.RegisterAsync(Path.Combine(AppContext.BaseDirectory, "Data", file), StorageMode.Copy, Info(file));
+        Assert.Equal(["衣装/b.txt", "衣装/日本語 名.txt"], await Files(asset));
+        var text = await File.ReadAllTextAsync((await Library.Files.ListAsync(asset)).Single(f => f.Name == "日本語 名.txt").FullPath);
+        Assert.Equal("こんにちは\n", text);
+    }
+
+    [Theory]
+    [InlineData("password.7z")]
+    [InlineData("password.rar")]
+    [InlineData("password-header.rar")]
+    [InlineData("password-header.7z")]
+    [InlineData("password.zip")]
+    public async Task パスワード付きは登録せず跡も残さない(string file)
+    {
+        var ex = await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Path.Combine(AppContext.BaseDirectory, "Data", file), StorageMode.Copy, Info(file)));
+        Assert.Contains("パスワード", ex.Message);
+        Assert.Empty(Library.Store.GetAssets());
+        Assert.Empty(Managed);
+    }
+
+    [Fact]
+    public async Task フォルダ内の展開できないzipはそのまま残して知らせる()
+    {
+        Write("f/broken.zip", "これはzipではない");
+        var (asset, warnings) = await Library.RegisterAsync(Path.Combine(Root, "f"), StorageMode.Copy, Info("f"));
+        Assert.Contains("broken.zip", Assert.Single(warnings));
+        Assert.Equal(["broken.zip"], await Files(asset));
+    }
+
+    [Theory]
+    [InlineData("../evil.txt")]
+    [InlineData("a/../../evil.txt")]
+    [InlineData("..\\evil.txt")]
+    public async Task 展開先の外を指すzipは中止する(string entry)
+    {
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Zip("e.zip", Encoding.UTF8, ("ok.txt", "x"), (entry, "x")), StorageMode.Copy, Info("e")));
+        Assert.Empty(Managed);
+        Assert.Empty(Directory.GetFiles(Root, "evil.txt", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Windowsで使えない名前は置き換え同名は番号を付ける()
+    {
+        var (asset, _) = await Library.RegisterAsync(Zip("n.zip", Encoding.UTF8, ("a?.txt", "1"), ("a*.txt", "2"), ("CON.txt", "3"), ("/abs. /c.txt", "4")), StorageMode.Copy, Info("n"));
+        Assert.Equal(["_CON.txt", "a_ (2).txt", "a_.txt", "abs/c.txt"], await Files(asset));
+    }
+
+    [Fact]
+    public async Task 空のフォルダと管理フォルダは登録できない()
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "empty"));
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Path.Combine(Root, "empty"), StorageMode.Copy, Info("e")));
+        Write("x/a.txt");
+        await Library.RegisterAsync(Path.Combine(Root, "x"), StorageMode.Copy, Info("x"));
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Data, StorageMode.Copy, Info("d")));
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Managed[0], StorageMode.Copy, Info("d")));
+        Assert.Single(Managed);
+    }
+
+    [Fact]
+    public async Task 途中で取り消すと跡を残さない()
+    {
+        foreach (var i in Enumerable.Range(0, 20)) Write($"many/{i}.txt");
+        using var cts = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Library.RegisterAsync(Path.Combine(Root, "many"), StorageMode.Copy, Info("m"), new Immediate(cts.Cancel), cts.Token));
+        Assert.Empty(Managed);
+        Assert.Empty(Library.Store.GetAssets());
+    }
+
+    // ---- 参照と削除
+
+    [Fact]
+    public async Task 参照は複製せず削除しても元のファイルは残る()
+    {
+        var file = Write("ref/a.unitypackage");
+        var (asset, _) = await Library.RegisterAsync(Path.GetDirectoryName(file)!, StorageMode.Reference, Info("r"));
+        Assert.Empty(Managed);
+        Assert.Equal(["a.unitypackage"], await Files(asset));
+
+        Directory.Move(Path.Combine(Root, "ref"), Path.Combine(Root, "moved"));
+        Assert.False(Library.Files.Exists(asset));
+        Library.Store.SetReferencePath(asset.Id, Path.Combine(Root, "moved"));
+        asset = Assert.Single(Library.Store.GetAssets());
+        Assert.True(Library.Files.Exists(asset));
+
+        Library.Delete(asset);
+        Assert.Empty(Library.Store.GetAssets());
+        Assert.True(File.Exists(Path.Combine(Root, "moved", "a.unitypackage")));
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Zip("z.zip", Encoding.UTF8, ("a", "a")), StorageMode.Reference, Info("z")));
+    }
+
+    [Fact]
+    public async Task 削除は対象の複製だけを消す()
+    {
+        var source = Write("a.png");
+        File.SetAttributes(source, FileAttributes.ReadOnly);
+        var (a, _) = await Library.RegisterAsync(source, StorageMode.Copy, Info("a"));
+        var (b, _) = await Library.RegisterAsync(source, StorageMode.Copy, Info("b"));
+        Library.Delete(a);
+        Assert.True(File.Exists(source));
+        Assert.Equal(b.Id, Assert.Single(Library.Store.GetAssets()).Id);
+        Assert.True(Library.Files.Exists(b));
+        File.SetAttributes(source, FileAttributes.Normal);
+    }
+
+    private sealed class Immediate(Action action) : IProgress<string>
+    {
+        public void Report(string value) => action();
+    }
+}

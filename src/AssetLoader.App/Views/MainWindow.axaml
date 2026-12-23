@@ -1,7 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:AssetLoader.ViewModels"
-        xmlns:m="using:AssetLoader.Models"
         xmlns:v="using:AssetLoader.Views"
         x:Class="AssetLoader.Views.MainWindow"
         x:DataType="vm:MainViewModel"
@@ -27,7 +26,7 @@
               </Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="m:CategoryItem">
+              <DataTemplate x:DataType="vm:CategoryItem">
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Count}" />
                   <TextBlock Text="{Binding Name}" />
@@ -56,20 +55,24 @@
               </Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="m:Asset">
+              <DataTemplate x:DataType="vm:AssetItem">
                 <StackPanel Width="146" Spacing="3">
                   <Border Width="146" Height="146" CornerRadius="6" Background="{Binding Thumbnail}">
-                    <TextBlock Text="{Binding Category}" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Info.Category}" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Border>
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,5,0,0" ToolTip.Tip="{Binding Title}" />
-                  <TextBlock Classes="muted" Text="{Binding Shop}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Info.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,5,0,0" ToolTip.Tip="{Binding Info.Title}" />
+                  <TextBlock Classes="muted" Text="{Binding Info.Shop}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+          <StackPanel IsVisible="{Binding IsNoMatch}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="条件に合うアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="検索語を減らすか、カテゴリを「すべて」に戻してください。" />
+            <TextBlock Classes="muted" Text="検索語を減らすか、カテゴリと対応アバターを「すべて」に戻してください。" />
+          </StackPanel>
+          <StackPanel IsVisible="{Binding IsLibraryEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+            <TextBlock Text="まだアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Classes="muted" Text="フォルダや圧縮ファイル（zip・rar・7z）をここへドロップすると登録できます。" />
           </StackPanel>
         </Panel>
       </DockPanel>
@@ -77,16 +80,21 @@
       <!-- 右: 詳細 -->
       <Border Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
         <ScrollViewer IsVisible="{Binding SelectedAsset, Converter={x:Static ObjectConverters.IsNotNull}}">
-          <StackPanel Margin="18,18,18,24" Spacing="16" DataContext="{Binding SelectedAsset}" x:DataType="m:Asset">
-            <StackPanel Spacing="5">
-              <TextBlock Classes="title" Text="{Binding Title}" TextWrapping="Wrap" />
-              <TextBlock Classes="muted" Text="{Binding Shop}" />
+          <StackPanel Margin="18,18,18,24" Spacing="16">
+            <StackPanel Spacing="5" DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem">
+              <TextBlock Classes="title" Text="{Binding Info.Title}" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="{Binding Info.Shop}" IsVisible="{Binding HasShop}" />
               <TextBlock Classes="muted" Text="{Binding BoothLabel}" />
-              <TextBlock Classes="muted" Text="{Binding StorageLabel}" />
+              <TextBlock Classes="muted" Text="{Binding StorageLabel}" TextWrapping="Wrap" />
             </StackPanel>
-            <StackPanel IsVisible="{Binding HasAvatars}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="編集" Command="{Binding EditCommand}" />
+              <Button Content="フォルダを開く" Command="{Binding OpenFolderCommand}" IsEnabled="{Binding !IsMissing}" />
+              <Button Content="削除" Command="{Binding AskDeleteCommand}" />
+            </StackPanel>
+            <StackPanel DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem" IsVisible="{Binding HasAvatars, FallbackValue=False}">
               <TextBlock Classes="section" Text="対応アバター" />
-              <ItemsControl ItemsSource="{Binding Avatars}">
+              <ItemsControl ItemsSource="{Binding Info.Avatars}">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="x:String"><Border Classes="chip"><TextBlock Text="{Binding}" /></Border></DataTemplate>
@@ -95,33 +103,47 @@
             </StackPanel>
             <StackPanel>
               <TextBlock Classes="section" Text="ファイル" />
-              <TextBlock Classes="muted" Text="一覧は見本データです。実際のunitypackageは、下の「ファイルを追加」から読み込めます。" TextWrapping="Wrap" Margin="0,0,0,8" />
+              <TextBlock Classes="muted" Text="名前をつかんで、UnityのProjectウィンドウへドラッグできます。" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="{Binding !IsMissing}" />
               <ItemsControl ItemsSource="{Binding Files}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="m:AssetFile">
+                  <DataTemplate x:DataType="vm:FileItem">
                     <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,8">
                       <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Spacing="2" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                          <TextBlock Classes="muted" Text="{Binding Size}" />
+                        <StackPanel Spacing="2" VerticalAlignment="Center" Background="Transparent" Cursor="Hand" PointerPressed="OnFilePressed" ToolTip.Tip="{Binding File.RelativePath}">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Button Grid.Column="1" Margin="8,0,0,0" IsVisible="{Binding IsPackage}" IsEnabled="False" Content="リストに追加" />
+                        <Panel Grid.Column="1" Margin="8,0,0,0" IsVisible="{Binding File.IsPackage}">
+                          <Button Content="リストに追加" IsVisible="{Binding !IsQueued}" CommandParameter="{Binding}"
+                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).AddToImportCommand}" />
+                          <TextBlock Classes="muted" Text="追加済み" IsVisible="{Binding IsQueued}" VerticalAlignment="Center" />
+                        </Panel>
                       </Grid>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              <TextBlock Text="{Binding FilesNote}" TextWrapping="Wrap" IsVisible="{Binding FilesNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <Button Content="場所を選び直す" Command="{Binding RelocateCommand}" Margin="0,8,0,0">
+                <Button.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsMissing" /><Binding Path="SelectedAsset.IsReference" FallbackValue="False" />
+                  </MultiBinding>
+                </Button.IsVisible>
+              </Button>
             </StackPanel>
-            <StackPanel IsVisible="{Binding HasMemo}">
-              <TextBlock Classes="section" Text="メモ" />
-              <TextBlock Text="{Binding Memo}" TextWrapping="Wrap" />
+            <StackPanel DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem" Spacing="16">
+              <StackPanel IsVisible="{Binding HasMemo, FallbackValue=False}">
+                <TextBlock Classes="section" Text="メモ" />
+                <TextBlock Text="{Binding Info.Memo}" TextWrapping="Wrap" />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Info.Tags}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String"><Border Classes="chip"><TextBlock Text="{Binding}" /></Border></DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
-            <ItemsControl ItemsSource="{Binding Tags}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String"><Border Classes="chip"><TextBlock Text="{Binding}" /></Border></DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
           </StackPanel>
         </ScrollViewer>
       </Border>
@@ -134,16 +156,25 @@
             <Button Content="ファイルを追加" Command="{Binding AddFilesCommand}" />
             <Button Classes="accent" Content="Unityへ読み込む" Command="{Binding OpenCommand}" />
           </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-            <TextBlock Text="{Binding Import.QueueLabel}" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" Text="unitypackageを画面へドロップすると追加できます。" IsVisible="{Binding !Import.HasQueue}" />
-            <TextBlock Classes="muted" Text="{Binding Status}" />
-          </StackPanel>
+          <TextBlock DockPanel.Dock="Left" Text="{Binding Import.QueueLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" VerticalAlignment="Center" Margin="20,0" />
         </DockPanel>
       </Border>
     </Grid>
 
-    <Border Background="#99000000" IsVisible="{Binding Register, Converter={x:Static ObjectConverters.IsNotNull}}"><v:RegisterDialog /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Editor, Converter={x:Static ObjectConverters.IsNotNull}}"><v:EditorDialog DataContext="{Binding Editor}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding DeleteTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <Border Classes="dialog" Width="500">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{Binding DeleteTarget.Info.Title, StringFormat='「{0}」を削除しますか？', FallbackValue=''}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding DeleteExplanation}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="キャンセル" Command="{Binding CancelDeleteCommand}" />
+            <Button Classes="accent" Content="削除する" Command="{Binding DeleteCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
     <Border Background="#99000000" IsVisible="{Binding Import.IsOpen}"><v:ImportDialog DataContext="{Binding Import}" /></Border>
   </Panel>
 </Window>

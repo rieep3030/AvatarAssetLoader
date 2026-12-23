@@ -13,4 +13,7 @@
     <ProjectReference Include="../UnityStubs/UnityStubs.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="Data/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

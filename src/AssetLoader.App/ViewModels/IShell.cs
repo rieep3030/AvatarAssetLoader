@@ -4,6 +4,8 @@ namespace AssetLoader.ViewModels;
 public interface IShell
 {
     Task<IReadOnlyList<string>> PickPackagesAsync();
-    Task<string?> PickFolderAsync();
+    Task<string?> PickAssetFileAsync();
+    Task<string?> PickFolderAsync(string title);
     Task<bool> LaunchFileAsync(string path);
+    Task<bool> OpenFolderAsync(string path);
 }
