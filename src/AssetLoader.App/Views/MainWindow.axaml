@@ -57,8 +57,11 @@
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:AssetItem">
                 <StackPanel Width="146" Spacing="3">
-                  <Border Width="146" Height="146" CornerRadius="6" Background="{Binding Thumbnail}">
-                    <TextBlock Text="{Binding Info.Category}" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  <Border Width="146" Height="146" CornerRadius="6" ClipToBounds="True" Background="{Binding Thumbnail}">
+                    <Panel>
+                      <TextBlock Text="{Binding Info.Category}" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                    </Panel>
                   </Border>
                   <TextBlock Text="{Binding Info.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,5,0,0" ToolTip.Tip="{Binding Info.Title}" />
                   <TextBlock Classes="muted" Text="{Binding Info.Shop}" TextTrimming="CharacterEllipsis" />
@@ -91,6 +94,7 @@
               <Button Content="編集" Command="{Binding EditCommand}" />
               <Button Content="フォルダを開く" Command="{Binding OpenFolderCommand}" IsEnabled="{Binding !IsMissing}" />
               <Button Content="削除" Command="{Binding AskDeleteCommand}" />
+              <Button Content="BOOTH" ToolTip.Tip="商品ページをブラウザで開く" Command="{Binding OpenBoothPageCommand}" IsVisible="{Binding SelectedAsset.HasBooth, FallbackValue=False}" />
             </StackPanel>
             <StackPanel DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem" IsVisible="{Binding HasAvatars, FallbackValue=False}">
               <TextBlock Classes="section" Text="対応アバター" />

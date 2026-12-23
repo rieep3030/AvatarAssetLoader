@@ -34,10 +34,31 @@
           <StackPanel Spacing="8">
             <TextBlock Classes="section" Text="名前" Margin="0" />
             <TextBox Text="{Binding Title}" />
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-              <StackPanel Spacing="8"><TextBlock Classes="section" Text="ショップ" Margin="0" /><TextBox Text="{Binding Shop}" /></StackPanel>
-              <StackPanel Grid.Column="1" Spacing="8"><TextBlock Classes="section" Text="BOOTH商品ID" Margin="0" /><TextBox Text="{Binding BoothId}" /></StackPanel>
+            <TextBlock Classes="section" Text="BOOTHの商品IDか商品ページのURL" Margin="0" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding BoothId}" PlaceholderText="URLは貼り付けると取得します" />
+              <Button Grid.Column="1" Content="取得" Command="{Binding FetchCommand}" />
+              <Button Grid.Column="2" Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" />
             </Grid>
+            <StackPanel IsVisible="{Binding IdCandidates.Count}" Spacing="6">
+              <TextBlock Text="名前に商品IDの候補が複数あります。どれか選んでください。" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding IdCandidates}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate><Button Content="{Binding}" Margin="0,0,8,0" CommandParameter="{Binding}"
+                                        Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseIdCommand}" x:CompileBindings="True" x:DataType="x:Int32" /></DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <Grid ColumnDefinitions="Auto,*">
+              <Border Width="84" Height="84" CornerRadius="6" ClipToBounds="True" Margin="0,0,12,0" IsVisible="{Binding BoothImage, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <Image Source="{Binding BoothImage}" Stretch="UniformToFill" />
+              </Border>
+              <TextBlock Grid.Column="1" Classes="muted" Text="{Binding BoothMessage}" TextWrapping="Wrap" VerticalAlignment="Center" IsVisible="{Binding BoothMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </Grid>
+            <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="外すと、BOOTHとの通信と、検索結果を自動で開く動作を止めます。" IsChecked="{Binding UseBooth}" />
+            <TextBlock Classes="section" Text="ショップ" Margin="0" />
+            <TextBox Text="{Binding Shop}" />
             <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <TextBlock Classes="section" Text="カテゴリ" Margin="0" />
             <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" PlaceholderText="選択してください" HorizontalAlignment="Stretch" />
