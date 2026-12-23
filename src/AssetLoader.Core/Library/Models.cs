@@ -9,7 +9,10 @@ public enum StorageMode
 }
 
 /// <summary>アバター。未購入のものは名前だけを持ち、AssetIdはnullになる。</summary>
-public sealed record Avatar(Guid Id, string Name, Guid? AssetId);
+public sealed record Avatar(Guid Id, string Name, Guid? AssetId, bool IsPinned = false);
+
+/// <param name="Color">画像がないアセットに付ける色の番号。並べ替えても変わらない。</param>
+public sealed record Category(string Name, int Color, bool IsPinned);
 
 /// <summary>利用者が編集できる項目。</summary>
 public sealed record AssetInfo

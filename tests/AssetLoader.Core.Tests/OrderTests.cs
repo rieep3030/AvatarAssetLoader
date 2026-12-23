@@ -1,0 +1,98 @@
+using AssetLoader.Core.Library;
+using Microsoft.Data.Sqlite;
+
+namespace AssetLoader.Core.Tests;
+
+public sealed class OrderTests : TempFolder
+{
+    private string DbPath => Path.Combine(Root, "library.db");
+
+    [Fact]
+    public void 並べ替えた順番が残り_追加は末尾に入る()
+    {
+        using (var store = new LibraryStore(DbPath))
+            store.SetCategoryOrder([.. store.GetCategories().Reverse()]);
+
+        using var reopened = new LibraryStore(DbPath);
+        reopened.AddCategory("シェーダー");
+        Assert.Equal(["その他", "ワールド", "テクスチャ", "ギミック", "アクセサリー", "髪型", "衣装", "アバター", "シェーダー"], reopened.GetCategories());
+    }
+
+    [Fact]
+    public void ピン止めは先頭に来て_外すと元の位置に戻る()
+    {
+        using var store = new LibraryStore(DbPath);
+        var before = store.GetCategories();
+        store.PinCategory("ワールド", true);
+        store.PinCategory("髪型", true);
+        Assert.Equal(["髪型", "ワールド", "アバター", "衣装"], store.GetCategories().Take(4));
+
+        store.PinCategory("ワールド", false);
+        store.PinCategory("髪型", false);
+        Assert.Equal(before, store.GetCategories());
+    }
+
+    [Fact]
+    public void 改名しても順番と色とピン止めが残る()
+    {
+        using var store = new LibraryStore(DbPath);
+        store.PinCategory("髪型", true);
+        var before = store.GetCategoryDetails();
+        store.RenameCategory("髪型", "ヘア");
+        Assert.Equal(before.Select(c => c.Name == "髪型" ? c with { Name = "ヘア" } : c), store.GetCategoryDetails());
+    }
+
+    [Fact]
+    public void 並べ替えとピン止めで色は変わらない()
+    {
+        using var store = new LibraryStore(DbPath);
+        var before = store.GetCategoryDetails().ToDictionary(c => c.Name, c => c.Color);
+        store.SetCategoryOrder([.. store.GetCategories().Reverse()]);
+        store.PinCategory("衣装", true);
+        Assert.Equal(before.OrderBy(c => c.Key), store.GetCategoryDetails().ToDictionary(c => c.Name, c => c.Color).OrderBy(c => c.Key));
+    }
+
+    [Fact]
+    public void 対応アバターのピン止めは_1つにまとめても残る()
+    {
+        using var store = new LibraryStore(DbPath);
+        store.Add(new Asset(Guid.NewGuid(), new AssetInfo { Title = "衣装", Category = "衣装", Avatars = ["ミナト", "みなと", "アオ"] }, StorageMode.Reference, Root, DateTime.UtcNow));
+        store.PinAvatar("ミナト", true);
+        Assert.Equal("ミナト", store.GetAvatars()[0].Name);
+
+        store.RenameAvatar(store.GetAvatars().Single(a => a.Name == "みなと").Id, "ミナト");
+        Assert.True(store.GetAvatars().Single(a => a.Name == "ミナト").IsPinned);
+    }
+
+    [Fact]
+    public void 前の形式のデータは_控えを作ってから更新する()
+    {
+        using (var store = new LibraryStore(DbPath)) store.AddCategory("シェーダー");
+        Execute(DbPath, "ALTER TABLE categories DROP COLUMN color; ALTER TABLE categories DROP COLUMN pinned; ALTER TABLE avatars DROP COLUMN pinned; PRAGMA user_version = 1");
+
+        using (var store = new LibraryStore(DbPath))
+        {
+            Assert.Equal("シェーダー", store.GetCategories()[^1]);
+            Assert.Equal(Enumerable.Range(0, 9), store.GetCategoryDetails().Select(c => c.Color));
+        }
+        var backup = Path.Combine(Root, "library.v1.db");
+        Assert.Equal(1L, Execute(backup, "PRAGMA user_version"));
+        Assert.Equal(9L, Execute(backup, "SELECT COUNT(*) FROM categories"));
+    }
+
+    [Fact]
+    public void 新しく作ったときは控えを作らない()
+    {
+        using (new LibraryStore(DbPath)) { }
+        Assert.Equal([DbPath], Directory.GetFiles(Root));
+    }
+
+    private static object? Execute(string path, string sql)
+    {
+        using var db = new SqliteConnection($"Data Source={path};Pooling=False");
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
+    }
+}
