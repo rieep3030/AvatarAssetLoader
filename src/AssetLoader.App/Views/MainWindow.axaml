@@ -31,45 +31,30 @@
         <Setter Property="Foreground" Value="White" />
       </Style>
     </Style>
+    <Style Selector="Border.importBar">
+      <Setter Property="Height" Value="0" />
+      <Setter Property="Transitions">
+        <Transitions><DoubleTransition Property="Height" Duration="0:0:0.2" Easing="CubicEaseOut" /></Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.importBar.open">
+      <Setter Property="Height" Value="56" />
+    </Style>
   </Window.Styles>
   <Panel>
-    <Grid ColumnDefinitions="200,*,330" RowDefinitions="*,Auto">
+    <Grid ColumnDefinitions="220,*,330" RowDefinitions="*,Auto">
 
       <!-- 左: 絞り込み -->
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,16">
         <DockPanel>
           <Button DockPanel.Dock="Top" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                   Content="アセットを登録" Command="{Binding OpenRegisterCommand}" Margin="0,0,0,18" />
-          <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,12,0,0">
-            <Button Content="ファイルの保存場所" Command="{Binding OpenStorageCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-            <Button Grid.Column="1" VerticalAlignment="Stretch" Padding="8,0" ToolTip.Tip="テーマ色" AutomationProperties.Name="テーマ色">
-              <Path Data="{StaticResource Icon.palette}" Fill="{DynamicResource Ink}" Width="16" Height="16" Stretch="Uniform" />
-              <Button.Flyout>
-                <Flyout Placement="TopEdgeAlignedLeft">
-                  <StackPanel DataContext="{Binding Theme}" x:DataType="vm:ThemeViewModel" Spacing="8">
-                    <TextBlock Classes="section" Text="テーマ色" Margin="0" />
-                    <ItemsControl ItemsSource="{Binding Colors}">
-                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:ThemeColor">
-                          <Button Background="Transparent" Padding="8,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CommandParameter="{Binding}"
-                                  Command="{Binding $parent[ItemsControl].((vm:ThemeViewModel)DataContext).SelectCommand}">
-                            <StackPanel Spacing="4">
-                              <Panel Width="30" Height="30">
-                                <Ellipse Fill="{Binding Swatch}" Width="22" Height="22" />
-                                <Ellipse Stroke="{DynamicResource Ink}" StrokeThickness="2" IsVisible="{Binding IsSelected}" />
-                              </Panel>
-                              <TextBlock Text="{Binding Name}" FontSize="12" HorizontalAlignment="Center" />
-                            </StackPanel>
-                          </Button>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Flyout>
-              </Button.Flyout>
-            </Button>
-          </Grid>
+          <Button DockPanel.Dock="Bottom" Command="{Binding OpenSettingsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Path Data="{StaticResource Icon.settings}" Fill="{DynamicResource Ink}" Width="16" Height="16" Stretch="Uniform" />
+              <TextBlock Text="設定" />
+            </StackPanel>
+          </Button>
           <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
             <ListBox ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
@@ -89,27 +74,42 @@
               </ListBox.ItemTemplate>
             </ListBox>
           </DockPanel>
-          <TextBlock DockPanel.Dock="Top" Classes="section" Text="カテゴリ" Margin="4,0,0,6" />
-          <ListBox x:Name="CategoryList" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" Background="Transparent" ContextRequested="OnManageRequested">
-            <ListBox.Styles>
-              <Style Selector="ListBoxItem">
-                <Setter Property="Padding" Value="10,7,18,7" />
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="4,0,0,6">
+            <TextBlock Classes="section" Text="カテゴリ" Margin="0" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Background="Transparent" Padding="7" ToolTip.Tip="カテゴリを追加" AutomationProperties.Name="カテゴリを追加" Command="{Binding AddCategoryCommand}">
+              <Path Data="{StaticResource Icon.add}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+            </Button>
+          </Grid>
+          <TreeView x:Name="CategoryTree" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedNode}" Background="Transparent" ContextRequested="OnManageRequested">
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem">
                 <Setter Property="CornerRadius" Value="5" />
               </Style>
-            </ListBox.Styles>
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:CategoryItem">
-                <DockPanel>
-                  <Panel DockPanel.Dock="Right">
+              <!-- 開閉するのはカテゴリだけ -->
+              <Style Selector="TreeView > TreeViewItem" x:DataType="vm:CategoryItem">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              </Style>
+              <!-- 重なった項目が、下に開いたアセットの行からも透けないようにする -->
+              <Style Selector="TreeViewItem.dragging /template/ StackPanel">
+                <Setter Property="Background" Value="{DynamicResource Surface}" />
+              </Style>
+            </TreeView.Styles>
+            <TreeView.DataTemplates>
+              <TreeDataTemplate DataType="vm:CategoryItem" ItemsSource="{Binding Assets}">
+                <DockPanel Margin="0,0,6,0">
+                  <Panel DockPanel.Dock="Right" VerticalAlignment="Center">
                     <TextBlock Classes="muted" Text="{Binding Count}" IsVisible="{Binding !IsDragging}" />
                     <Path Data="{StaticResource Icon.menu}" Fill="{DynamicResource Ink}" Width="14" Height="9" Stretch="Uniform" VerticalAlignment="Center" IsVisible="{Binding IsDragging}" />
                   </Panel>
                   <Path DockPanel.Dock="Left" Classes="pin" IsVisible="{Binding IsPinned}" />
-                  <TextBlock Text="{Binding Name}" />
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
+              </TreeDataTemplate>
+              <DataTemplate DataType="vm:AssetItem">
+                <TextBlock Text="{Binding Info.Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Info.Title}" VerticalAlignment="Center" />
               </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+            </TreeView.DataTemplates>
+          </TreeView>
         </DockPanel>
       </Border>
 
@@ -230,22 +230,23 @@
         </ScrollViewer>
       </Border>
 
-      <!-- 下: インポートリスト -->
-      <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,10" MinHeight="54">
-        <DockPanel>
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" DataContext="{Binding Import}" x:DataType="vm:ImportViewModel">
-            <Button Content="リストを空にする" Command="{Binding ClearCommand}" IsVisible="{Binding HasQueue}" />
+      <!-- 下: インポートリスト。1件以上ある間だけ、下からせり上がる -->
+      <Border Grid.Row="1" Grid.ColumnSpan="3" Classes="importBar" Classes.open="{Binding Import.HasQueue}" ClipToBounds="True"
+              Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+        <DockPanel Height="55" Margin="18,0" VerticalAlignment="Top" IsEnabled="{Binding Import.HasQueue}">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" DataContext="{Binding Import}" x:DataType="vm:ImportViewModel">
+            <Button Content="リストを空にする" Command="{Binding ClearCommand}" />
             <Button Content="ファイルを追加" Command="{Binding AddFilesCommand}" />
             <Button Classes="accent" Content="Unityへ読み込む" Command="{Binding OpenCommand}" />
           </StackPanel>
-          <TextBlock DockPanel.Dock="Left" Text="{Binding Import.QueueLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" VerticalAlignment="Center" Margin="20,0" />
+          <TextBlock Text="{Binding Import.QueueLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
         </DockPanel>
       </Border>
     </Grid>
 
     <Border Background="#99000000" IsVisible="{Binding Editor, Converter={x:Static ObjectConverters.IsNotNull}}"><v:EditorDialog x:Name="EditorView" DataContext="{Binding Editor}" /></Border>
     <Border Background="#99000000" IsVisible="{Binding Manage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:ManageDialog x:Name="ManageView" DataContext="{Binding Manage}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Settings, Converter={x:Static ObjectConverters.IsNotNull}}"><v:SettingsDialog x:Name="SettingsView" DataContext="{Binding Settings}" /></Border>
     <Border Background="#99000000" IsVisible="{Binding Storage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:StorageDialog x:Name="StorageView" DataContext="{Binding Storage}" /></Border>
     <Border Background="#99000000" IsVisible="{Binding DeleteTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
       <Border x:Name="DeleteView" Classes="dialog" Width="500">
@@ -260,5 +261,11 @@
       </Border>
     </Border>
     <Border Background="#99000000" IsVisible="{Binding Import.IsOpen}"><v:ImportDialog x:Name="ImportView" DataContext="{Binding Import}" /></Border>
+
+    <!-- 操作の結果。しばらくすると消える（MainWindow.axaml.cs） -->
+    <Border IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+            Margin="24,0,24,72" MaxWidth="620" Padding="16,10" CornerRadius="6" Background="{DynamicResource Ink}">
+      <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Base}" TextWrapping="Wrap" />
+    </Border>
   </Panel>
 </Window>

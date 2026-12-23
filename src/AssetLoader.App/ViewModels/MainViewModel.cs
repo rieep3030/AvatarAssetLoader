@@ -11,7 +11,7 @@ namespace AssetLoader.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
-    private const string All = "すべて";
+    public const string All = "すべて";
     private const int MaxFilesShown = 200;
 
     private readonly IShell _shell;
@@ -22,13 +22,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Queue<string> _pending = new();
     private List<AssetItem> _assets = [];
     private bool _reloading;
+    private bool _filtering;
 
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private CategoryItem? _selectedCategory;
+    [ObservableProperty] private object? _selectedNode; // 左の欄で選んでいる、カテゴリかアセット
     [ObservableProperty] private string? _selectedAvatar = All;
     [ObservableProperty] private EditorViewModel? _editor;
     [ObservableProperty] private ManageViewModel? _manage;
     [ObservableProperty] private StorageViewModel? _storage;
+    [ObservableProperty] private SettingsViewModel? _settings;
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private bool _isMissing;
     [ObservableProperty] private string _filesNote = "";
@@ -77,6 +80,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _reloading = true;
         var category = newCategory ?? SelectedCategory?.Name;
         var avatar = newAvatar ?? SelectedAvatar;
+        var node = (SelectedNode as AssetItem)?.Asset.Id;
+        var expanded = Categories.Where(c => c.IsExpanded).Select(c => c.Name).ToHashSet();
 
         var categories = _library.Store.GetCategoryDetails();
         var colors = categories.ToDictionary(c => c.Name, c => c.Color);
@@ -84,8 +89,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         Categories.Clear();
         Categories.Add(new CategoryItem(All, _assets.Count));
-        foreach (var c in categories) Categories.Add(new CategoryItem(c.Name, _assets.Count(a => a.Info.Category == c.Name), c.IsPinned));
+        foreach (var c in categories)
+        {
+            var assets = _assets.Where(a => a.Info.Category == c.Name).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture).ToList();
+            Categories.Add(new CategoryItem(c.Name, assets.Count, c.IsPinned, assets) { IsExpanded = expanded.Contains(c.Name) });
+        }
         SelectedCategory = Categories.FirstOrDefault(c => c.Name == category) ?? Categories[0];
+        SelectedNode = SelectedCategory;
 
         AvatarFilters.Clear();
         AvatarFilters.Add(new AvatarItem(All));
@@ -94,6 +104,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _reloading = false;
         Filter(select ?? SelectedAsset?.Asset.Id);
+        if (node is not null && SelectedAsset?.Asset.Id == node && SelectedAsset.Info.Category == SelectedCategory.Name) SelectedNode = SelectedAsset;
         _ = LoadImagesAsync(_assets);
     }
 
@@ -118,25 +129,61 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedCategoryChanged(CategoryItem? value) => Filter(SelectedAsset?.Asset.Id);
     partial void OnSelectedAvatarChanged(string? value) => Filter(SelectedAsset?.Asset.Id);
 
+    partial void OnSelectedNodeChanged(object? value)
+    {
+        if (_reloading) return;
+        if (value is CategoryItem category) SelectedCategory = category;
+        else if (value is AssetItem asset && (asset != SelectedAsset || SelectedCategory?.Name != asset.Info.Category)) Show(asset);
+    }
+
+    /// <summary>左の欄で選んだアセットを、一覧でも選ぶ。検索や対応アバターの条件で隠れていれば、条件を外す。</summary>
+    private void Show(AssetItem asset)
+    {
+        _reloading = true;
+        SelectedCategory = Categories.First(c => c.Name == asset.Info.Category);
+        if (!IsMatch(asset))
+        {
+            SearchText = "";
+            SelectedAvatar = All;
+        }
+        _reloading = false;
+        Filter(asset.Asset.Id);
+    }
+
+    /// <summary>検索語と対応アバターの条件に合うか。</summary>
+    private bool IsMatch(AssetItem asset) =>
+        (SelectedAvatar is not { } a || a == All || asset.IsFor(a)) && asset.Matches(SearchText.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries));
+
     private void Filter(Guid? select)
     {
         if (_reloading) return;
-        var words = SearchText.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
+        _filtering = true;
         VisibleAssets.Clear();
         foreach (var asset in _assets)
         {
             if (SelectedCategory is { } c && c.Name != All && asset.Info.Category != c.Name) continue;
-            if (SelectedAvatar is { } a && a != All && !asset.IsFor(a)) continue;
-            if (asset.Matches(words)) VisibleAssets.Add(asset);
+            if (IsMatch(asset)) VisibleAssets.Add(asset);
         }
         SelectedAsset = VisibleAssets.FirstOrDefault(a => a.Asset.Id == select) ?? VisibleAssets.FirstOrDefault();
+        _filtering = false;
+        FollowSelection();
         OnPropertyChanged(nameof(IsLibraryEmpty));
         OnPropertyChanged(nameof(IsNoMatch));
     }
 
     // ---- ファイル
 
-    partial void OnSelectedAssetChanged(AssetItem? value) => _ = LoadFilesAsync(value);
+    partial void OnSelectedAssetChanged(AssetItem? value)
+    {
+        FollowSelection();
+        _ = LoadFilesAsync(value);
+    }
+
+    /// <summary>左の欄でアセットを選んでいるときに、一覧で選んだものへ合わせる。</summary>
+    private void FollowSelection()
+    {
+        if (!_filtering && SelectedNode is AssetItem node && node != SelectedAsset) SelectedNode = (object?)SelectedAsset ?? SelectedCategory;
+    }
 
     private async Task LoadFilesAsync(AssetItem? item)
     {
@@ -246,6 +293,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Run(() => Manage = new ManageViewModel(_library.Store, name, item is AvatarItem, isDelete, (message, next) => OnManageClosed(item, message, next)));
     }
 
+    [RelayCommand]
+    private void AddCategory()
+    {
+        Status = "";
+        Run(() => Manage = new ManageViewModel(_library.Store, "", false, false, (message, added) =>
+        {
+            Manage = null;
+            if (message is null) return;
+            Run(() => Reload(null, added));
+            Status = message;
+        }));
+    }
+
     private void OnManageClosed(object item, string? message, string? next)
     {
         Manage = null;
@@ -272,27 +332,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    /// <summary>カテゴリを動かす。ピン止めしたものと、していないものの境目は越えない。</summary>
-    public void MoveCategory(CategoryItem item, int index)
+    /// <summary>並べ替えで動かせる範囲。ピン止めしたものと、していないものの境目は越えない。</summary>
+    public (int First, int Last) GetMoveRange(CategoryItem item)
     {
         var pinned = Categories.Count(c => c.IsPinned);
-        index = item.IsPinned ? Math.Clamp(index, 1, pinned) : Math.Clamp(index, pinned + 1, Categories.Count - 1);
+        return item.IsPinned ? (1, pinned) : (pinned + 1, Categories.Count - 1);
+    }
+
+    public void MoveCategory(CategoryItem item, int index)
+    {
+        var (first, last) = GetMoveRange(item);
+        index = Math.Clamp(index, first, last);
         var from = Categories.IndexOf(item);
         if (from < 0 || from == index) return;
 
         // 項目を動かすと一覧の選択が外れるため、戻す
         _reloading = true;
-        var selected = SelectedCategory;
+        var selected = SelectedNode;
         Categories.Move(from, index);
-        SelectedCategory = selected;
+        SelectedNode = selected;
         _reloading = false;
     }
 
-    /// <summary>動かした順番を保存する。やめた場合と保存できなかった場合は、元の順番に戻す。</summary>
-    public void FinishMove(bool commit)
+    /// <summary>動かした順番を保存する。保存できなかった場合は、元の順番に戻す。</summary>
+    public void SaveOrder()
     {
         var saved = false;
-        if (commit) Run(() =>
+        Run(() =>
         {
             // 分けて保存しないと、ピン止めを外したときに元の位置へ戻れない
             foreach (var group in Categories.Skip(1).GroupBy(c => c.IsPinned)) _library.Store.SetCategoryOrder(group.Select(c => c.Name).ToList());
@@ -301,7 +367,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!saved) Run(() => Reload(null));
     }
 
-    // ---- 保存場所
+    // ---- 設定と保存場所
+
+    [RelayCommand]
+    private void OpenSettings()
+    {
+        Status = "";
+        Settings = new SettingsViewModel(Theme, Import, _boothSettingsPath, _library.Files.Folder, OpenStorageCommand, () => Settings = null);
+    }
 
     [RelayCommand]
     private void OpenStorage()
@@ -316,6 +389,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Storage = new StorageViewModel(_library, _shell, message =>
         {
             Storage = null;
+            if (Settings is not null) Settings.StorageFolder = _library.Files.Folder;
             Run(() => Reload(null));
             Status = message;
         });
@@ -330,6 +404,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (Storage is not null) return; // 移している途中に登録すると、新しい場所へ移らない
         Manage = null;
+        Settings = null;
         foreach (var path in paths) _pending.Enqueue(path);
         if (Editor is null) NextPending();
     }
@@ -389,6 +464,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? Import.AnswerInstallCommand : Import.CloseCommand, false);
         if (DeleteTarget is not null) return Execute(CancelDeleteCommand);
         if (Storage is not null) return Execute(Storage.IsAskingDelete ? null : Storage.CancelCommand);
+        if (Settings is not null) return Execute(Settings.CloseCommand);
         if (Manage is not null) return Execute(Manage.CancelCommand);
         return Editor is not null && Execute(Editor.CancelCommand);
     }
@@ -397,7 +473,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool ConfirmTop()
     {
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? null : Import.ImportCommand);
-        if (DeleteTarget is not null || Storage is not null) return false;
+        if (DeleteTarget is not null || Storage is not null || Settings is not null) return false;
         if (Manage is not null) return Execute(Manage.IsRename ? Manage.RenameCommand : null);
         return Editor is not null && Execute(Editor.SaveCommand);
     }

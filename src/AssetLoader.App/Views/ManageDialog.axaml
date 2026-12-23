@@ -13,7 +13,7 @@
       <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" TextWrapping="Wrap" /></Border>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <Button Classes="initial" Content="キャンセル" Command="{Binding CancelCommand}" />
-        <Button Classes="accent" Content="変更する" Command="{Binding RenameCommand}" IsVisible="{Binding IsRename}" />
+        <Button Classes="accent" Content="{Binding RenameLabel}" Command="{Binding RenameCommand}" IsVisible="{Binding IsRename}" />
         <Button Classes="danger" Content="削除する" Command="{Binding DeleteCommand}" IsVisible="{Binding CanConfirmDelete}" />
       </StackPanel>
     </StackPanel>

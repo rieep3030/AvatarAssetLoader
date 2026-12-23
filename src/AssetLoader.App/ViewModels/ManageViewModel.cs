@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 
 namespace AssetLoader.ViewModels;
 
-/// <summary>カテゴリか対応アバターを1つ、改名または削除する。</summary>
+/// <summary>カテゴリの追加と、カテゴリか対応アバターの改名・削除。</summary>
 public sealed partial class ManageViewModel : ObservableObject
 {
     private readonly LibraryStore _store;
@@ -26,6 +26,7 @@ public sealed partial class ManageViewModel : ObservableObject
 
     [ObservableProperty] private string _error = "";
 
+    /// <param name="name">改名・削除するものの名前。空なら、カテゴリを追加する。</param>
     /// <param name="closed">閉じるときに呼ぶ。変更した場合は結果の文と、続けて選んでおく名前を渡す。取り消した場合はnull。</param>
     public ManageViewModel(LibraryStore store, string name, bool isAvatar, bool isDelete, Action<string?, string?> closed)
     {
@@ -40,7 +41,9 @@ public sealed partial class ManageViewModel : ObservableObject
     public ObservableCollection<string> Destinations { get; }
     public bool IsDelete { get; }
     public bool IsRename => !IsDelete;
-    public string Heading => IsDelete ? $"「{_name}」を削除しますか？" : $"「{_name}」の新しい名前";
+    private bool IsAdd => _name.Length == 0;
+    public string Heading => IsAdd ? "追加するカテゴリの名前" : IsDelete ? $"「{_name}」を削除しますか？" : $"「{_name}」の新しい名前";
+    public string RenameLabel => IsAdd ? "追加する" : "変更する";
 
     /// <summary>本体のアセットがあるアバターは、名前だけを消せない。</summary>
     public bool IsBlocked => IsDelete && _avatar?.AssetId is not null;
@@ -74,6 +77,11 @@ public sealed partial class ManageViewModel : ObservableObject
     private void Rename()
     {
         var name = NewName.Trim();
+        if (IsAdd)
+        {
+            Add(name);
+            return;
+        }
         if (name == _name)
         {
             _closed(null, null);
@@ -84,6 +92,13 @@ public sealed partial class ManageViewModel : ObservableObject
             if (_avatar is not null) _store.RenameAvatar(_avatar.Id, name);
             else _store.RenameCategory(_name, name);
         });
+    }
+
+    private void Add(string name)
+    {
+        if (name.Length == 0) Error = "名前を入力してください。";
+        else if (name == MainViewModel.All || _store.GetCategories().Contains(name)) Error = $"「{name}」は既にあります。別の名前を入力してください。";
+        else Run($"カテゴリ「{name}」を追加しました。", name, () => _store.AddCategory(name));
     }
 
     private bool CanDelete => CanConfirmDelete && (!NeedsDestination || Destination is not null);
