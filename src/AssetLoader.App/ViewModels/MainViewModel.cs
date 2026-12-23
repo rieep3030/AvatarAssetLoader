@@ -154,10 +154,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task Relocate()
+    private async Task RelocateToFolder()
     {
-        if (SelectedAsset is not { IsReference: true } item) return;
-        if (await _shell.PickFolderAsync($"「{item.Info.Title}」の移動先を選ぶ") is not { } path) return;
+        if (SelectedAsset is { IsReference: true } item) SetLocation(item, await _shell.PickFolderAsync($"「{item.Info.Title}」の移動先を選ぶ"));
+    }
+
+    [RelayCommand]
+    private async Task RelocateToFile()
+    {
+        if (SelectedAsset is { IsReference: true } item) SetLocation(item, await _shell.PickAssetFileAsync());
+    }
+
+    private void SetLocation(AssetItem item, string? path)
+    {
+        if (path is null) return;
+        if (File.Exists(path) && ArchiveExtractor.IsArchive(path))
+        {
+            Status = "圧縮ファイルは参照できません。展開したフォルダを選んでください。";
+            return;
+        }
         Run(() =>
         {
             _library.Store.SetReferencePath(item.Asset.Id, Path.TrimEndingDirectorySeparator(path));
