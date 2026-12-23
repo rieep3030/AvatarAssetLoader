@@ -6,9 +6,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AssetLoader</AssemblyName>
     <Version>0.0.0-dev</Version>
+    <ApplicationIcon>Assets/AppIcon.ico</ApplicationIcon>
     <RootNamespace>AssetLoader</RootNamespace>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/AppIcon.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
