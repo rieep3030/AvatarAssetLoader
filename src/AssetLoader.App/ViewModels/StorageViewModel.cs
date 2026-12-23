@@ -67,7 +67,14 @@ public sealed partial class StorageViewModel : ObservableObject
     {
         if (await _shell.PickFolderAsync("新しい保存場所を選ぶ") is not { } folder) return;
         var target = AssetFolderMover.TargetIn(folder);
-        Error = AssetFolderMover.Check(Current, target) ?? "";
+        try
+        {
+            Error = AssetFolderMover.Check(Current, target) ?? "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Error = $"選んだフォルダの中を確認できません。別のフォルダを選んでください。（{ex.Message}）";
+        }
         Target = Error.Length == 0 ? target : "";
     }
 
