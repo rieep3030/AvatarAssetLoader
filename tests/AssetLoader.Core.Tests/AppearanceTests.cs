@@ -13,6 +13,17 @@ public sealed class AppearanceTests : TempFolder
     }
 
     [Fact]
+    public void 選んだ明るさが残り_前の版の設定ではWindowsに従う()
+    {
+        new AppearanceSettings { Accent = "red", Mode = "dark" }.Save(Settings);
+        Assert.Equal("dark", AppearanceSettings.Load(Settings).Mode);
+
+        File.WriteAllText(Settings, """{"Accent":"red"}""");
+        var old = AppearanceSettings.Load(Settings);
+        Assert.Equal(("red", "system"), (old.Accent, old.Mode));
+    }
+
+    [Fact]
     public void 壊れていれば既定に戻す()
     {
         new AppearanceSettings().Save(Settings);

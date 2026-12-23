@@ -8,6 +8,9 @@ public sealed class AppearanceSettings
     /// <summary>テーマ色の名前。知らない名前なら既定の色を使う。</summary>
     public string Accent { get; set; } = "blue";
 
+    /// <summary>light・dark・system。知らない値ならsystemと同じく、Windowsの設定に従う。</summary>
+    public string Mode { get; set; } = "system";
+
     /// <summary>読めない場合は既定に戻す。見た目だけの設定で、起動を止めないため。</summary>
     public static AppearanceSettings Load(string filePath)
     {
