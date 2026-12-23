@@ -1,0 +1,9 @@
+namespace AssetLoader.ViewModels;
+
+/// <summary>画面側だけが行える、OSのダイアログ表示や関連付けでの起動。</summary>
+public interface IShell
+{
+    Task<IReadOnlyList<string>> PickPackagesAsync();
+    Task<string?> PickFolderAsync();
+    Task<bool> LaunchFileAsync(string path);
+}

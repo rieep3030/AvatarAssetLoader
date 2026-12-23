@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using AssetLoader.Models;
+using AssetLoader.Core.Booth;
 using AssetLoader.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;

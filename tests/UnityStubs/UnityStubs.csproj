@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 連携スクリプトをUnity 2022.3と同じC# 9でコンパイルし、Unityなしで動かすための代用品 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/AssetLoader.Core/Unity/AssetLoaderBridge.cs.txt" Link="AssetLoaderBridge.cs" />
+  </ItemGroup>
+</Project>

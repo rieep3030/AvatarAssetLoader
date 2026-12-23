@@ -9,7 +9,7 @@ namespace AssetLoader.ViewModels;
 public sealed partial class MainViewModel : ObservableObject
 {
     private const string All = "すべて";
-    private const string NotImplemented = "画面試作のため、この操作はまだ実行されません。";
+    private const string NotImplemented = "登録はまだ作成していないため、保存されません。";
 
     private readonly IReadOnlyList<Asset> _assets = SampleData.Assets;
 
@@ -18,27 +18,25 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _selectedAvatar = All;
     [ObservableProperty] private Asset? _selectedAsset;
     [ObservableProperty] private RegisterViewModel? _register;
-    [ObservableProperty] private bool _isImportOpen;
     [ObservableProperty] private string _status = "";
 
-    public MainViewModel()
+    public MainViewModel(IShell shell, string? dataFolder = null)
     {
+        Import = new ImportViewModel(shell, dataFolder ?? DefaultDataFolder);
         Categories = [new(All, _assets.Count), .. _assets.GroupBy(a => a.Category).Select(g => new CategoryItem(g.Key, g.Count()))];
         AvatarFilters = [All, .. _assets.SelectMany(a => a.Avatars).Distinct()];
         SelectedCategory = Categories[0];
     }
 
+    private static string DefaultDataFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AssetLoader");
+
+    public ImportViewModel Import { get; }
     public IReadOnlyList<CategoryItem> Categories { get; }
     public IReadOnlyList<string> AvatarFilters { get; }
     public ObservableCollection<Asset> VisibleAssets { get; } = [];
-    public ObservableCollection<AssetFile> Queue { get; } = [];
-    public ObservableCollection<string> Conflicts { get; } = [];
 
     public bool IsEmpty => VisibleAssets.Count == 0;
-    public bool HasQueue => Queue.Count > 0;
-    public bool HasConflicts => Conflicts.Count > 0;
-    public string QueueLabel => $"インポートリスト　{Queue.Count}件";
-    public string ImportLabel => Queue.Count > 1 ? $"{Queue.Count}件を結合してUnityで開く" : "Unityで開く";
 
     partial void OnSearchTextChanged(string value) => Refresh();
     partial void OnSelectedCategoryChanged(CategoryItem? value) => Refresh();
@@ -65,34 +63,6 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ToggleQueue(AssetFile file)
-    {
-        if (!Queue.Remove(file)) Queue.Add(file);
-        file.IsQueued = Queue.Contains(file);
-        QueueChanged();
-    }
-
-    [RelayCommand]
-    private void ClearQueue()
-    {
-        foreach (var file in Queue) file.IsQueued = false;
-        Queue.Clear();
-        QueueChanged();
-    }
-
-    private void QueueChanged()
-    {
-        Conflicts.Clear();
-        foreach (var conflict in PackageConflictChecker.Check(Queue)) Conflicts.Add(conflict);
-
-        OnPropertyChanged(nameof(HasQueue));
-        OnPropertyChanged(nameof(HasConflicts));
-        OnPropertyChanged(nameof(QueueLabel));
-        OnPropertyChanged(nameof(ImportLabel));
-        if (!HasQueue) IsImportOpen = false;
-    }
-
-    [RelayCommand]
     private void OpenRegister()
     {
         Register = new RegisterViewModel();
@@ -100,15 +70,12 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand] private void CloseRegister() => Register = null;
-    [RelayCommand] private void OpenImport() => IsImportOpen = true;
-    [RelayCommand] private void CloseImport() => IsImportOpen = false;
 
-    /// <summary>未実装の操作。ダイアログを閉じて、その旨を画面下に表示する。</summary>
+    /// <summary>未実装の登録操作。ダイアログを閉じて、その旨を画面下に表示する。</summary>
     [RelayCommand]
     private void Stub()
     {
         Register = null;
-        IsImportOpen = false;
         Status = NotImplemented;
     }
 }

@@ -1,22 +1,12 @@
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AssetLoader.Models;
 
 public enum StorageMode { Copy, Reference }
 
-/// <summary>unitypackage内の1アセット。</summary>
-public sealed record PackageEntry(string Guid, string Path, string ContentHash);
-
-public sealed partial class AssetFile(string name, string size, params PackageEntry[] entries) : ObservableObject
+public sealed record AssetFile(string Name, string Size)
 {
-    public string Name { get; } = name;
-    public string Size { get; } = size;
-    public IReadOnlyList<PackageEntry> Entries { get; } = entries;
     public bool IsPackage => Name.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>インポートリストに入っているか。</summary>
-    [ObservableProperty] private bool _isQueued;
 }
 
 public sealed class Asset

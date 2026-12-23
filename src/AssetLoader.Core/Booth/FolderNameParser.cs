@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace AssetLoader.Services;
+namespace AssetLoader.Core.Booth;
 
 /// <summary>フォルダ名から読み取った、BOOTH照会用の手がかり。</summary>
 public sealed record FolderNameHint(IReadOnlyList<int> IdCandidates, string SearchText);
@@ -13,14 +13,17 @@ public static partial class FolderNameParser
     {
         var name = ExtensionRegex().Replace(folderName.Trim(), "");
 
-        var ids = IdRegex().Matches(name)
-            .Select(m => m.Value)
+        // 5桁以下は年号や型番と区別できないため、名前全体がIDの形をしている場合だけ候補にする
+        var regex = WholeIdRegex().IsMatch(name) ? WholeIdRegex() : EmbeddedIdRegex();
+
+        var ids = regex.Matches(name)
+            .Select(m => m.Groups["id"].Value)
             .Where(v => !IsDate(v))
             .Select(v => int.Parse(v, CultureInfo.InvariantCulture))
             .Distinct()
             .ToList();
 
-        var text = IdRegex().Replace(name, " ");
+        var text = regex.Replace(name, " ");
         text = VersionRegex().Replace(text, " ");
         text = SeparatorRegex().Replace(text, " ").Trim();
 
@@ -35,8 +38,12 @@ public static partial class FolderNameParser
     [GeneratedRegex(@"\.(zip|rar|7z|unitypackage)$", RegexOptions.IgnoreCase)]
     private static partial Regex ExtensionRegex();
 
-    [GeneratedRegex(@"(?<![0-9.])[0-9]{6,8}(?![0-9.])")]
-    private static partial Regex IdRegex();
+    // 「1234567」「b1234567」のように、名前がIDだけの場合
+    [GeneratedRegex(@"^b?(?<id>[0-9]{1,8})$", RegexOptions.IgnoreCase)]
+    private static partial Regex WholeIdRegex();
+
+    [GeneratedRegex(@"((?<![A-Za-z0-9.])b)?(?<![0-9.])(?<id>[0-9]{6,8})(?![0-9.])", RegexOptions.IgnoreCase)]
+    private static partial Regex EmbeddedIdRegex();
 
     [GeneratedRegex(@"(?<![A-Za-z])v(er)?\.?\s?[0-9]+([._][0-9]+)*", RegexOptions.IgnoreCase)]
     private static partial Regex VersionRegex();

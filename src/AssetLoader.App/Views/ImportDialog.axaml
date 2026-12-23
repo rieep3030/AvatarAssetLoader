@@ -1,39 +1,78 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AssetLoader.ViewModels"
-             xmlns:m="using:AssetLoader.Models"
              x:Class="AssetLoader.Views.ImportDialog"
-             x:DataType="vm:MainViewModel">
-  <Border Classes="dialog" Width="600">
-    <StackPanel Spacing="16">
-      <TextBlock Classes="title" Text="Unityへ読み込む" />
-      <ItemsControl ItemsSource="{Binding Queue}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="m:AssetFile">
-            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,8">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Size}" VerticalAlignment="Center" />
-                <Button Grid.Column="2" Content="外す" CommandParameter="{Binding}"
-                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleQueueCommand}" />
-              </Grid>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Border Classes="warn" IsVisible="{Binding HasConflicts}">
-        <StackPanel Spacing="6">
-          <TextBlock Text="重なるファイルがあります。続けると、リストの下にあるパッケージの内容が使われます。" FontWeight="SemiBold" />
-          <ItemsControl ItemsSource="{Binding Conflicts}">
-            <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
+             x:DataType="vm:ImportViewModel">
+  <Border Classes="dialog" Width="680" MaxHeight="740" Margin="0,16">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,14">
+        <TextBlock Classes="title" Text="Unityへ読み込む" Margin="0,0,0,6" />
+        <TextBlock Classes="section" Text="読み込み先" Margin="0" />
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}">
+            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Destination"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="1" Content="プロジェクトを追加" Command="{Binding AddProjectCommand}" />
+          <Button Grid.Column="2" Content="一覧から外す" Command="{Binding RemoveProjectCommand}" IsVisible="{Binding IsProject}" />
+        </Grid>
+        <TextBlock Text="{Binding Connection}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsProject}">
+          <Button Content="連携スクリプトを追加" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" />
+          <Button Content="連携スクリプトを取り外す" Command="{Binding UninstallCommand}" IsVisible="{Binding CanUninstall}" />
         </StackPanel>
-      </Border>
-      <TextBlock Classes="muted" Text="先に読み込み先のUnityプロジェクトを開いてください。元のファイルは変更しません。" TextWrapping="Wrap" />
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Content="キャンセル" Command="{Binding CloseImportCommand}" IsCancel="True" />
-        <Button Classes="accent" Content="{Binding ImportLabel}" Command="{Binding StubCommand}" />
+        <TextBlock Classes="muted" IsVisible="{Binding CanInstall}" TextWrapping="Wrap"
+                   Text="{Binding InstallPath, StringFormat='プロジェクト内の {0} に1ファイルを追加します。'}" />
       </StackPanel>
-    </StackPanel>
+
+      <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,14,0,0">
+        <Border IsVisible="{Binding ReadyFile, Converter={x:Static ObjectConverters.IsNotNull}}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                CornerRadius="6" Background="{DynamicResource Base}" Padding="14,12" Cursor="Hand" PointerPressed="OnDragPressed">
+          <TextBlock Text="ここをつかんで、読み込み先のUnityのProjectウィンドウへドラッグしてください" TextWrapping="Wrap" HorizontalAlignment="Center" />
+        </Border>
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+        <DockPanel>
+          <Button DockPanel.Dock="Left" Content="ファイルを追加" Command="{Binding AddFilesCommand}" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="閉じる" Command="{Binding CloseCommand}" IsCancel="True" />
+            <Button Content="ドラッグで渡す" Command="{Binding PrepareDragCommand}" />
+            <Button Classes="accent" Content="{Binding ImportLabel}" Command="{Binding ImportCommand}" />
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+
+      <ScrollViewer>
+        <StackPanel Spacing="12">
+          <StackPanel>
+            <TextBlock Classes="section" Text="読み込むファイル" Margin="0,0,0,2" />
+            <TextBlock Classes="muted" Text="まだありません。「ファイルを追加」で選ぶか、画面へドロップしてください。" IsVisible="{Binding !HasQueue}" />
+            <ItemsControl ItemsSource="{Binding Queue}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:QueueItem">
+                  <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,7">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FilePath}" />
+                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Size}" VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Content="上へ" CommandParameter="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).MoveUpCommand}" />
+                      <Button Grid.Column="3" Content="外す" CommandParameter="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).RemoveCommand}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <Border Classes="warn" IsVisible="{Binding HasConflicts}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="重なるファイルがあります。下にあるパッケージを優先します。順番は「上へ」で変えられます。" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding Conflicts}">
+                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" Margin="0,3" /></DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
   </Border>
 </UserControl>
