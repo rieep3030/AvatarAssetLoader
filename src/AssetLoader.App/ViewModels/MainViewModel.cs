@@ -286,7 +286,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var saved = false;
         if (commit) Run(() =>
         {
-            _library.Store.SetCategoryOrder(Categories.Skip(1).Select(c => c.Name).ToList());
+            // 分けて保存しないと、ピン止めを外したときに元の位置へ戻れない
+            foreach (var group in Categories.Skip(1).GroupBy(c => c.IsPinned)) _library.Store.SetCategoryOrder(group.Select(c => c.Name).ToList());
             saved = true;
         });
         if (!saved) Run(() => Reload(null));

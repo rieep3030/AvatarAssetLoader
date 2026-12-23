@@ -121,12 +121,14 @@ public sealed class LibraryStore : IDisposable
         transaction.Commit();
     }
 
-    /// <summary>渡した順番で並べる。</summary>
+    /// <summary>渡したカテゴリだけを、今ある位置の中で並べ替える。渡さなかったカテゴリの位置は変わらない。</summary>
     public void SetCategoryOrder(IReadOnlyList<string> names)
     {
+        var positions = Read("SELECT name, sort_order FROM categories ORDER BY sort_order", r => (Name: r.GetString(0), Order: r.GetInt32(1)))
+            .Where(c => names.Contains(c.Name)).Select(c => c.Order).ToList();
         using var transaction = _db.BeginTransaction();
-        for (var i = 0; i < names.Count; i++)
-            Command("UPDATE categories SET sort_order = $order WHERE name = $name", transaction, ("$order", i + 1), ("$name", names[i])).ExecuteNonQuery();
+        foreach (var (name, order) in names.Zip(positions))
+            Command("UPDATE categories SET sort_order = $order WHERE name = $name", transaction, ("$order", order), ("$name", name)).ExecuteNonQuery();
         transaction.Commit();
     }
 

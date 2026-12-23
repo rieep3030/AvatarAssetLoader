@@ -33,6 +33,14 @@ public sealed class OrderTests : TempFolder
     }
 
     [Fact]
+    public void 一部だけ並べ替えても_ほかの位置は変わらない()
+    {
+        using var store = new LibraryStore(DbPath);
+        store.SetCategoryOrder(["ギミック", "衣装", "アバター"]);
+        Assert.Equal(["ギミック", "衣装", "髪型", "アクセサリー", "アバター", "テクスチャ", "ワールド", "その他"], store.GetCategories());
+    }
+
+    [Fact]
     public void 改名しても順番と色とピン止めが残る()
     {
         using var store = new LibraryStore(DbPath);
