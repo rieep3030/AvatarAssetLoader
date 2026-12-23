@@ -46,11 +46,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _booth = new BoothClient(Path.Combine(dataFolder, "booth"));
         _boothSettingsPath = Path.Combine(dataFolder, "booth.json");
         Import = new ImportViewModel(shell, dataFolder);
+        Theme = new ThemeViewModel(Path.Combine(dataFolder, "appearance.json"));
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
         Reload(null);
     }
 
     public ImportViewModel Import { get; }
+    public ThemeViewModel Theme { get; }
     public ObservableCollection<CategoryItem> Categories { get; } = [];
     public ObservableCollection<AvatarItem> AvatarFilters { get; } = [];
     public ObservableCollection<AssetItem> VisibleAssets { get; } = [];

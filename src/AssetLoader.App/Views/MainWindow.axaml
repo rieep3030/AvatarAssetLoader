@@ -4,7 +4,7 @@
         xmlns:v="using:AssetLoader.Views"
         x:Class="AssetLoader.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="AssetLoader" Width="1240" Height="780" MinWidth="980" MinHeight="600">
+        Title="AssetLoader" Icon="/Assets/AppIcon.ico" Width="1240" Height="780" MinWidth="980" MinHeight="600">
   <Window.Resources>
     <MenuFlyout x:Key="ManageMenu">
       <MenuItem Header="ピン止め" Click="OnPinClick" />
@@ -40,7 +40,36 @@
         <DockPanel>
           <Button DockPanel.Dock="Top" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                   Content="アセットを登録" Command="{Binding OpenRegisterCommand}" Margin="0,0,0,18" />
-          <Button DockPanel.Dock="Bottom" Content="ファイルの保存場所" Command="{Binding OpenStorageCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" />
+          <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,12,0,0">
+            <Button Content="ファイルの保存場所" Command="{Binding OpenStorageCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Grid.Column="1" VerticalAlignment="Stretch" Padding="8,0" ToolTip.Tip="テーマ色" AutomationProperties.Name="テーマ色">
+              <Path Data="{StaticResource Icon.palette}" Fill="{DynamicResource Ink}" Width="16" Height="16" Stretch="Uniform" />
+              <Button.Flyout>
+                <Flyout Placement="TopEdgeAlignedLeft">
+                  <StackPanel DataContext="{Binding Theme}" x:DataType="vm:ThemeViewModel" Spacing="8">
+                    <TextBlock Classes="section" Text="テーマ色" Margin="0" />
+                    <ItemsControl ItemsSource="{Binding Colors}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ThemeColor">
+                          <Button Background="Transparent" Padding="8,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CommandParameter="{Binding}"
+                                  Command="{Binding $parent[ItemsControl].((vm:ThemeViewModel)DataContext).SelectCommand}">
+                            <StackPanel Spacing="4">
+                              <Panel Width="30" Height="30">
+                                <Ellipse Fill="{Binding Swatch}" Width="22" Height="22" />
+                                <Ellipse Stroke="{DynamicResource Ink}" StrokeThickness="2" IsVisible="{Binding IsSelected}" />
+                              </Panel>
+                              <TextBlock Text="{Binding Name}" FontSize="12" HorizontalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
           <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
             <ListBox ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">

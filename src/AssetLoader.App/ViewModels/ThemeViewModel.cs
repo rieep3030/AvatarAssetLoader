@@ -1,0 +1,79 @@
+using AssetLoader.Core;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace AssetLoader.ViewModels;
+
+/// <param name="light">明るい表示での色。</param>
+/// <param name="dark">暗い表示での色。</param>
+/// <param name="text">この色の上に置く文字の色。</param>
+public sealed partial class ThemeColor(string key, string name, string light, string dark, string text = "#FFFFFF") : ObservableObject
+{
+    public string Key { get; } = key;
+    public string Name { get; } = name;
+    public Color Light { get; } = Color.Parse(light);
+    public Color Dark { get; } = Color.Parse(dark);
+    public IBrush Text { get; } = Brush.Parse(text);
+    public IBrush Swatch { get; } = Brush.Parse(light);
+
+    [ObservableProperty] private bool _isSelected;
+}
+
+/// <summary>テーマ色の選択。</summary>
+public sealed partial class ThemeViewModel : ObservableObject
+{
+    // 色の上の文字を置き換える部品。桜色は明るく、白い文字では読めないため
+    private static readonly string[] TextKeys =
+    [
+        "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed",
+        "CheckBoxCheckGlyphForegroundChecked", "CheckBoxCheckGlyphForegroundCheckedPointerOver", "CheckBoxCheckGlyphForegroundCheckedPressed",
+    ];
+
+    private readonly string _settingsPath;
+
+    public ThemeViewModel(string settingsPath)
+    {
+        _settingsPath = settingsPath;
+        var key = AppearanceSettings.Load(settingsPath).Accent;
+        Apply(Colors.FirstOrDefault(c => c.Key == key) ?? Colors[0]);
+    }
+
+    /// <summary>先頭が既定。</summary>
+    public IReadOnlyList<ThemeColor> Colors { get; } =
+    [
+        new("blue", "青", "#0067C0", "#0F78D4"),
+        new("green", "緑", "#0B766C", "#12857A"),
+        new("red", "赤", "#C42B3A", "#CF3A48"),
+        new("sakura", "桜", "#F4A9C0", "#F4A9C0", "#3A1622"),
+        new("purple", "紫", "#6B4FB3", "#7A5FC4"),
+        new("orange", "オレンジ", "#D45500", "#D45500"),
+    ];
+
+    [RelayCommand]
+    private void Select(ThemeColor color)
+    {
+        Apply(color);
+        try
+        {
+            new AppearanceSettings { Accent = color.Key }.Save(_settingsPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 保存できなくても、今回の起動中は選んだ色で使える
+        }
+    }
+
+    private void Apply(ThemeColor color)
+    {
+        foreach (var c in Colors) c.IsSelected = c == color;
+        if (Application.Current is not { } app) return;
+        var palettes = app.Styles.OfType<FluentTheme>().Single().Palettes;
+        palettes[ThemeVariant.Light].Accent = color.Light;
+        palettes[ThemeVariant.Dark].Accent = color.Dark;
+        foreach (var key in TextKeys) app.Resources[key] = color.Text;
+    }
+}

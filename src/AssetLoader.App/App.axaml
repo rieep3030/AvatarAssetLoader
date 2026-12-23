@@ -39,9 +39,10 @@
 
   <Application.Styles>
     <FluentTheme>
+      <!-- 起動時に、選んだテーマ色へ置き換える（ThemeViewModel） -->
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Light" Accent="#0B766C" />
-        <ColorPaletteResources x:Key="Dark" Accent="#12857A" />
+        <ColorPaletteResources x:Key="Light" Accent="#0067C0" />
+        <ColorPaletteResources x:Key="Dark" Accent="#0F78D4" />
       </FluentTheme.Palettes>
     </FluentTheme>
     <Style Selector="Window">
@@ -53,6 +54,10 @@
     <Style Selector="TextBlock.muted">
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
       <Setter Property="FontSize" Value="12" />
+    </Style>
+    <!-- 選択中はテーマ色が背景になり、薄い文字では読みにくいため -->
+    <Style Selector="ListBoxItem:selected TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     </Style>
     <Style Selector="TextBlock.section">
       <Setter Property="FontWeight" Value="SemiBold" />

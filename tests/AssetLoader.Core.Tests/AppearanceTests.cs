@@ -1,0 +1,22 @@
+namespace AssetLoader.Core.Tests;
+
+public sealed class AppearanceTests : TempFolder
+{
+    private string Settings => Path.Combine(Root, "data", "appearance.json");
+
+    [Fact]
+    public void 選んだ色が残る()
+    {
+        Assert.Equal("blue", AppearanceSettings.Load(Settings).Accent);
+        new AppearanceSettings { Accent = "sakura" }.Save(Settings);
+        Assert.Equal("sakura", AppearanceSettings.Load(Settings).Accent);
+    }
+
+    [Fact]
+    public void 壊れていれば既定に戻す()
+    {
+        new AppearanceSettings().Save(Settings);
+        File.WriteAllText(Settings, "{");
+        Assert.Equal("blue", AppearanceSettings.Load(Settings).Accent);
+    }
+}
