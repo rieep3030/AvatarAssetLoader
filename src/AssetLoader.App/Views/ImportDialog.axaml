@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AssetLoader.ViewModels"
+             xmlns:m="using:AssetLoader.Models"
+             x:Class="AssetLoader.Views.ImportDialog"
+             x:DataType="vm:MainViewModel">
+  <Border Classes="dialog" Width="600">
+    <StackPanel Spacing="16">
+      <TextBlock Classes="title" Text="Unityへ読み込む" />
+      <ItemsControl ItemsSource="{Binding Queue}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="m:AssetFile">
+            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,8">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Size}" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Content="外す" CommandParameter="{Binding}"
+                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleQueueCommand}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Border Classes="warn" IsVisible="{Binding HasConflicts}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="重なるファイルがあります。続けると、リストの下にあるパッケージの内容が使われます。" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding Conflicts}">
+            <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+      <TextBlock Classes="muted" Text="先に読み込み先のUnityプロジェクトを開いてください。元のファイルは変更しません。" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Content="キャンセル" Command="{Binding CloseImportCommand}" IsCancel="True" />
+        <Button Classes="accent" Content="{Binding ImportLabel}" Command="{Binding StubCommand}" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

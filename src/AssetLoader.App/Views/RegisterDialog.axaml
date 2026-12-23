@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AssetLoader.ViewModels"
+             xmlns:m="using:AssetLoader.Models"
+             x:Class="AssetLoader.Views.RegisterDialog"
+             x:DataType="vm:MainViewModel">
+  <Border Classes="dialog" Width="800">
+    <StackPanel Spacing="16">
+      <TextBlock Classes="title" Text="アセットを登録" />
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="24" DataContext="{Binding Register}" x:DataType="vm:RegisterViewModel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="フォルダ・zipの名前" Margin="0" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding FolderName}" />
+            <Button Grid.Column="1" Content="BOOTHで探す" Command="{Binding LookupCommand}" />
+          </Grid>
+          <TextBlock Text="{Binding LookupMessage}" TextWrapping="Wrap" Margin="0,4,0,0" />
+          <ListBox ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" Background="Transparent" MinHeight="190">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="m:BoothCandidate">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="muted" Text="{Binding Detail}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Spacing="8">
+          <TextBlock Classes="section" Text="名前" Margin="0" />
+          <TextBox Text="{Binding Title}" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <StackPanel Spacing="8"><TextBlock Classes="section" Text="ショップ" Margin="0" /><TextBox Text="{Binding Shop}" /></StackPanel>
+            <StackPanel Grid.Column="1" Spacing="8"><TextBlock Classes="section" Text="BOOTH商品ID" Margin="0" /><TextBox Text="{Binding BoothId}" /></StackPanel>
+          </Grid>
+          <TextBlock Classes="section" Text="カテゴリ" Margin="0" />
+          <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" PlaceholderText="選択してください" HorizontalAlignment="Stretch" />
+          <TextBlock Classes="section" Text="対応アバター" Margin="0" />
+          <ItemsControl ItemsSource="{Binding Avatars}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String"><CheckBox Content="{Binding}" Margin="0,0,16,0" /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="section" Text="ファイルの保存" Margin="0" />
+          <RadioButton GroupName="storage" IsChecked="{Binding IsCopy}" Content="管理フォルダへコピーする" />
+          <RadioButton GroupName="storage" IsChecked="{Binding IsReference}" Content="元の場所を参照する" />
+        </StackPanel>
+      </Grid>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Content="キャンセル" Command="{Binding CloseRegisterCommand}" IsCancel="True" />
+        <Button Classes="accent" Content="登録する" Command="{Binding StubCommand}" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>
