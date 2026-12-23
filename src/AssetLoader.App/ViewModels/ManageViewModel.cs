@@ -1,0 +1,113 @@
+using System.Collections.ObjectModel;
+using AssetLoader.Core.Library;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Data.Sqlite;
+
+namespace AssetLoader.ViewModels;
+
+/// <summary>カテゴリか対応アバターを1つ、改名または削除する。</summary>
+public sealed partial class ManageViewModel : ObservableObject
+{
+    private readonly LibraryStore _store;
+    private readonly string _name;
+    private readonly Avatar? _avatar; // カテゴリならnull
+    private readonly IReadOnlyList<Avatar> _avatars;
+    private readonly int _count;
+    private readonly Action<string?, string?> _closed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MergeNote))]
+    private string _newName;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
+    private string? _destination;
+
+    [ObservableProperty] private string _error = "";
+
+    /// <param name="closed">閉じるときに呼ぶ。変更した場合は結果の文と、続けて選んでおく名前を渡す。取り消した場合はnull。</param>
+    public ManageViewModel(LibraryStore store, string name, bool isAvatar, bool isDelete, Action<string?, string?> closed)
+    {
+        (_store, _name, _newName, IsDelete, _closed) = (store, name, name, isDelete, closed);
+        _avatars = store.GetAvatars();
+        _avatar = isAvatar ? _avatars.First(a => a.Name == name) : null;
+        _count = store.GetAssets().Count(a => isAvatar ? a.Info.Avatars.Contains(name) : a.Info.Category == name);
+        // アバターへ移すにはアバター名が必要なため、移動先に出さない
+        Destinations = [.. store.GetCategories().Where(c => c != name && c != LibraryStore.AvatarCategory)];
+    }
+
+    public ObservableCollection<string> Destinations { get; }
+    public bool IsDelete { get; }
+    public bool IsRename => !IsDelete;
+    public string Heading => IsDelete ? $"「{_name}」を削除しますか？" : $"「{_name}」の新しい名前";
+
+    /// <summary>本体のアセットがあるアバターは、名前だけを消せない。</summary>
+    public bool IsBlocked => IsDelete && _avatar?.AssetId is not null;
+    public bool CanConfirmDelete => IsDelete && !IsBlocked;
+    public bool NeedsDestination => IsDelete && _avatar is null && _count > 0;
+
+    public string Explanation
+    {
+        get
+        {
+            if (!IsDelete) return "";
+            if (IsBlocked) return "このアバターは本体が登録されています。先に、一覧で本体のアセットを削除してください。";
+            if (_count == 0) return "使っているアセットはありません。";
+            return _avatar is null
+                ? $"{_count}件のアセットを、選んだカテゴリへ移してから削除します。"
+                : $"{_count}件のアセットの対応アバターから外れます。アセットの登録とファイルは残ります。";
+        }
+    }
+
+    /// <summary>改名先と同じ名前のアバターがあり、1つにまとまる場合の説明。</summary>
+    public string MergeNote =>
+        _avatar is not null && _avatars.FirstOrDefault(a => a.Id != _avatar.Id && SameAvatarName(a.Name, NewName.Trim())) is { } other
+            ? $"「{other.Name}」は登録済みです。変更すると1つにまとまり、元には分けられません。"
+            : "";
+
+    // DBのCOLLATE NOCASEに合わせ、半角英字だけ大文字と小文字を区別しない
+    private static bool SameAvatarName(string a, string b) =>
+        a.Length == b.Length && a.Zip(b).All(p => p.First == p.Second || (char.IsAscii(p.First) && char.IsAscii(p.Second) && char.ToLowerInvariant(p.First) == char.ToLowerInvariant(p.Second)));
+
+    [RelayCommand]
+    private void Rename()
+    {
+        var name = NewName.Trim();
+        if (name == _name)
+        {
+            _closed(null, null);
+            return;
+        }
+        Run($"「{_name}」を「{name}」に変更しました。", name, () =>
+        {
+            if (_avatar is not null) _store.RenameAvatar(_avatar.Id, name);
+            else _store.RenameCategory(_name, name);
+        });
+    }
+
+    private bool CanDelete => CanConfirmDelete && (!NeedsDestination || Destination is not null);
+
+    [RelayCommand(CanExecute = nameof(CanDelete))]
+    private void Delete() => Run($"「{_name}」を削除しました。", Destination, () =>
+    {
+        if (_avatar is not null) _store.DeleteAvatar(_avatar.Id);
+        else _store.DeleteCategory(_name, Destination);
+    });
+
+    [RelayCommand] private void Cancel() => _closed(null, null);
+
+    private void Run(string done, string? next, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex) when (ex is LibraryException or SqliteException)
+        {
+            Error = ex.Message;
+            return;
+        }
+        _closed(done, next);
+    }
+}

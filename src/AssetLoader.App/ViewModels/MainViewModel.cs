@@ -26,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private CategoryItem? _selectedCategory;
     [ObservableProperty] private string? _selectedAvatar = All;
     [ObservableProperty] private EditorViewModel? _editor;
+    [ObservableProperty] private ManageViewModel? _manage;
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private bool _isMissing;
     [ObservableProperty] private string _filesNote = "";
@@ -67,11 +68,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     // ---- 一覧
 
-    private void Reload(Guid? select)
+    private void Reload(Guid? select, string? newCategory = null, string? newAvatar = null)
     {
         _reloading = true;
-        var category = SelectedCategory?.Name;
-        var avatar = SelectedAvatar;
+        var category = newCategory ?? SelectedCategory?.Name;
+        var avatar = newAvatar ?? SelectedAvatar;
 
         var names = _library.Store.GetCategories();
         _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, names.ToList().IndexOf(a.Info.Category))).ToList();
@@ -216,6 +217,36 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
+    // ---- カテゴリと対応アバターの整理
+
+    /// <summary>右クリックで改名・削除できる項目か。「アバター」カテゴリは対応アバターの仕組みと結び付いているため除く。</summary>
+    public static bool CanManage(object? item) => item switch
+    {
+        CategoryItem c => c.Name is not (All or LibraryStore.AvatarCategory),
+        string avatar => avatar != All,
+        _ => false,
+    };
+
+    public void OpenManage(object item, bool isDelete)
+    {
+        if (!CanManage(item)) return;
+        Status = "";
+        var name = (item as CategoryItem)?.Name ?? (string)item;
+        Run(() => Manage = new ManageViewModel(_library.Store, name, item is string, isDelete, (message, next) => OnManageClosed(item, message, next)));
+    }
+
+    private void OnManageClosed(object item, string? message, string? next)
+    {
+        Manage = null;
+        if (message is null) return;
+
+        // 変更した項目で絞り込んでいたら、改名後の名前か、削除時の移動先に合わせる
+        var category = item is CategoryItem c && SelectedCategory?.Name == c.Name ? next : null;
+        var avatar = item is string name && SelectedAvatar == name ? next : null;
+        Run(() => Reload(null, category, avatar));
+        Status = message;
+    }
+
     // ---- 登録・編集・削除
 
     [RelayCommand] private void OpenRegister() => OpenEditor(null);
@@ -223,6 +254,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>ドロップされたものを1件ずつ登録画面に出す。</summary>
     public void StartRegister(IEnumerable<string> paths)
     {
+        Manage = null;
         foreach (var path in paths) _pending.Enqueue(path);
         if (Editor is null) NextPending();
     }
