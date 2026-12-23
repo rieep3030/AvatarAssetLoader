@@ -31,7 +31,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private Task _fetch = Task.CompletedTask;
     private int? _fetchId;
     private bool _isItemPending;
-    private (string Shop, string? Category, string Tags)? _filled;
+    private (string Shop, string? Category, string? Tags)? _filled; // 自動入力しなかった項目はnull
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSource))]
@@ -208,9 +208,10 @@ public sealed partial class EditorViewModel : ObservableObject
         Title = item.Name;
         Shop = item.Shop;
         // 利用者が先に決めたものは変えない
-        if (Category is null && BoothCategory.ToLibrary(item.Category) is { } category && Categories.Contains(category)) Category = category;
-        if (Tags.Trim().Length == 0) Tags = string.Join(" ", item.Tags.Select(t => t.Replace(' ', '_').Replace('　', '_')));
-        _filled = (Shop, Category, Tags);
+        var (fillCategory, fillTags) = (Category is null, Tags.Trim().Length == 0);
+        if (fillCategory && BoothCategory.ToLibrary(item.Category) is { } category && Categories.Contains(category)) Category = category;
+        if (fillTags) Tags = string.Join(" ", item.Tags.Select(t => t.Replace(' ', '_').Replace('　', '_')));
+        _filled = (Shop, fillCategory ? Category : null, fillTags ? Tags : null);
     }
 
     /// <summary>別の商品に変えるとき、前の商品から入力した項目を消す。利用者が書き換えたものは残す。</summary>
