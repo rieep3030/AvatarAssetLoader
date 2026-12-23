@@ -23,7 +23,7 @@ public class UnityBridgeTests : TempFolder
     private static void FakeAlive(UnityProject p)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Exchange(p, "x"))!);
-        File.WriteAllText(Exchange(p, "alive.json"), "{\"pid\":1}");
+        File.WriteAllText(Exchange(p, "alive.json"), $"{{\"pid\":1,\"version\":{UnityBridge.Version}}}");
     }
 
     [Fact]
@@ -59,6 +59,53 @@ public class UnityBridgeTests : TempFolder
         _bridge.Uninstall(p);
         Assert.True(File.Exists(mine));
         Assert.Equal(BridgeState.NotInstalled, _bridge.GetState(p));
+    }
+
+    [Fact]
+    public async Task 古い版のスクリプトや取り外し後は接続とみなさない()
+    {
+        var p = MakeProject("P");
+        FakeAlive(p);
+        Assert.True(_bridge.IsConnected(p));
+        _bridge.Install(p);
+        Assert.False(_bridge.IsConnected(p));
+        File.WriteAllText(Exchange(p, "alive.json"), "{\"pid\":1}");
+        Assert.False(await _bridge.WaitForConnectionAsync(p, TimeSpan.Zero));
+    }
+
+    [Theory]
+    [InlineData(@"""C:\U\Unity.exe"" -projectPath ""C:\My Projects\ミナト"" -useHub", @"C:\My Projects\ミナト")]
+    [InlineData(@"C:\U\Unity.exe -projectpath C:\P\A -x", @"C:\P\A")]
+    [InlineData(@"C:\U\Unity.exe -createProject ""C:\P\新規""", @"C:\P\新規")]
+    [InlineData(@"C:\U\Unity.exe", null)]
+    [InlineData(@"C:\U\Unity.exe -batchMode -projectPath C:\P\A", null)]
+    [InlineData(@"C:\U\Unity.exe -adb2 -batchMode -name AssetImportWorker0 -projectPath C:/P/A", null)]
+    [InlineData(@"C:\U\Unity.exe -projectPath ""C:\P\my -batch test""", @"C:\P\my -batch test")]
+    public void 起動引数からプロジェクトを読み取る(string commandLine, string? expected) =>
+        Assert.Equal(expected, UnityDetector.ParseProjectPath(commandLine));
+
+    [Fact]
+    public void 起動中のプロジェクトだけを重複なく返す()
+    {
+        var p = MakeProject("My Project");
+        var found = new UnityDetector(() => [(1, $"Unity.exe -projectPath \"{p.FolderPath}\""), (2, $"Unity.exe -projectPath \"{p.FolderPath}/\""), (3, $"Unity.exe -projectPath \"{Root}\"")]).Find();
+        Assert.Equal([new RunningUnity(1, p)], found);
+    }
+
+    [Fact]
+    public void 自動追加の設定を保存して読み直せる()
+    {
+        var file = Path.Combine(Root, "data", "bridge.json");
+        var p = MakeProject("P");
+        var s = BridgeSettings.Load(file);
+        Assert.False(s.AutoInstall || s.IsExcluded(p));
+        s.AutoInstall = true;
+        s.SetExcluded(p, true);
+        s.Save(file);
+        s = BridgeSettings.Load(file);
+        Assert.True(s.AutoInstall && s.IsExcluded(p));
+        s.SetExcluded(p, false);
+        Assert.False(s.IsExcluded(p));
     }
 
     [Fact]
@@ -100,6 +147,12 @@ public class UnityBridgeTests : TempFolder
         Tick();
         Assert.True(await toA);
         Assert.Equal((package, true), Assert.Single(AssetDatabase.Imported));
+
+        // 記録が消えても、スクリプトが動いていれば接続が戻る
+        File.Delete(Exchange(a, "alive.json"));
+        Assert.False(_bridge.IsConnected(a));
+        Tick();
+        Assert.True(await _bridge.WaitForConnectionAsync(a, TimeSpan.FromSeconds(1)));
 
         EditorApplication.Quit();
         Assert.False(_bridge.IsConnected(a));

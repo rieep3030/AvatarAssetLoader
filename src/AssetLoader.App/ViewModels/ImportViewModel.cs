@@ -13,10 +13,18 @@ public sealed record QueueItem(UnityPackage Package)
     public string Size => $"{Package.Length / 1024d / 1024d:0.0} MB";
 }
 
-/// <param name="Project">nullはOSの関連付けで開くことを表す。</param>
-public sealed record Destination(UnityProject? Project)
+/// <param name="project">nullはOSの関連付けで開くことを表す。</param>
+public sealed partial class Destination(UnityProject? project) : ObservableObject
 {
+    public UnityProject? Project { get; } = project;
     public string Label => Project is null ? "関連付けで開く（Unityが1つのとき）" : $"{Project.Name}　（Unity {Project.Version}）";
+
+    /// <summary>起動中のUnityのプロセス番号。起動していなければnull。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRunning))]
+    private int? _processId;
+
+    public bool IsRunning => ProcessId is not null;
 }
 
 /// <summary>インポートリストと、Unityへの受け渡し。</summary>
@@ -27,11 +35,25 @@ public sealed partial class ImportViewModel : ObservableObject
     private readonly ProjectList _projects;
     private readonly string _tempFolder;
     private readonly TimeSpan _timeout;
+    private readonly TimeSpan _connectTimeout;
+    private readonly UnityDetector _detector;
+    private readonly string _settingsPath;
+    private readonly BridgeSettings _settings;
+    private readonly HashSet<string> _hidden = new(StringComparer.OrdinalIgnoreCase); // 今回の起動中に一覧から外したもの
+    private TaskCompletionSource<bool>? _answer;
+    private bool _detecting;
     private CancellationTokenSource? _running;
     private MergePlan? _plan;
 
     [ObservableProperty] private bool _isOpen;
-    [ObservableProperty] private Destination? _selectedDestination;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ImportCommand))]
+    private Destination? _selectedDestination;
+
+    /// <summary>連携スクリプトの追加を尋ねる文。空でない間、確認を表示する。</summary>
+    [ObservableProperty] private string _installQuestion = "";
+    [ObservableProperty] private bool _rememberAnswer;
+    [ObservableProperty] private bool _autoInstall;
     [ObservableProperty] private string _connection = "";
     [ObservableProperty] private bool _canInstall;
     [ObservableProperty] private bool _canUninstall;
@@ -45,13 +67,18 @@ public sealed partial class ImportViewModel : ObservableObject
         nameof(AddProjectCommand), nameof(RemoveProjectCommand), nameof(InstallCommand), nameof(UninstallCommand), nameof(ImportCommand), nameof(PrepareDragCommand))]
     private bool _isBusy;
 
-    public ImportViewModel(IShell shell, string dataFolder, UnityBridge? bridge = null, TimeSpan? timeout = null)
+    public ImportViewModel(IShell shell, string dataFolder, UnityBridge? bridge = null, UnityDetector? detector = null, TimeSpan? timeout = null)
     {
         _shell = shell;
         _bridge = bridge ?? new UnityBridge();
         _projects = new ProjectList(Path.Combine(dataFolder, "projects.json"));
+        _detector = detector ?? new UnityDetector();
+        _settingsPath = Path.Combine(dataFolder, "bridge.json");
+        _settings = BridgeSettings.Load(_settingsPath);
+        _autoInstall = _settings.AutoInstall;
         _tempFolder = Path.Combine(dataFolder, "temp");
         _timeout = timeout ?? TimeSpan.FromSeconds(30);
+        _connectTimeout = timeout ?? TimeSpan.FromMinutes(3);
 
         PackageMerger.DeleteOld(_tempFolder);
         Destinations = [.. _projects.Load().Select(p => new Destination(p)), new Destination(null)];
@@ -70,7 +97,8 @@ public sealed partial class ImportViewModel : ObservableObject
     public string InstallPath => UnityBridge.ScriptRelativePath;
 
     private bool NotBusy => !IsBusy;
-    private bool CanImport => !IsBusy && HasQueue;
+    private bool CanPrepare => !IsBusy && HasQueue;
+    private bool CanImport => CanPrepare && SelectedDestination is not null;
 
     // ---- リスト
 
@@ -79,7 +107,7 @@ public sealed partial class ImportViewModel : ObservableObject
     {
         var paths = await _shell.PickPackagesAsync();
         if (paths.Count == 0) return;
-        IsOpen = true; // 確認中の表示と、追加できなかった理由を見せる
+        await Open(); // 確認中の表示と、追加できなかった理由を見せる
         await AddPathsAsync(paths);
     }
 
@@ -163,10 +191,61 @@ public sealed partial class ImportViewModel : ObservableObject
         RefreshConnection();
     }
 
+    partial void OnAutoInstallChanged(bool value)
+    {
+        _settings.AutoInstall = value;
+        _settings.Save(_settingsPath);
+    }
+
+    /// <summary>起動中のUnityを調べ、開いているプロジェクトを一覧へ加える。</summary>
+    public async Task DetectAsync()
+    {
+        if (_detecting) return;
+        _detecting = true;
+        try
+        {
+            var running = await Task.Run(_detector.Find);
+            var added = false;
+            foreach (var unity in running.Where(r => !_hidden.Contains(r.Project.FolderPath) && FindDestination(r.Project) is null))
+            {
+                Destinations.Insert(Destinations.Count - 1, new Destination(unity.Project));
+                added = true;
+            }
+            foreach (var d in Destinations.Where(d => d.Project is not null))
+                d.ProcessId = running.FirstOrDefault(r => r.Project.IsSameFolder(d.Project!))?.ProcessId;
+            if (added) SaveProjects();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            // 検知できなくても、「プロジェクトを追加」からの手動の操作は続けられる
+        }
+        finally
+        {
+            _detecting = false;
+        }
+        if (!IsBusy) RefreshConnection();
+    }
+
+    private Destination? FindDestination(UnityProject project) => Destinations.FirstOrDefault(d => d.Project?.IsSameFolder(project) == true);
+
+    // 選択中のプロジェクトが起動していなければ選び直す。複数起動しているときは、取り違えを防ぐため利用者に選んでもらう
+    private void ChooseRunning()
+    {
+        if (SelectedDestination is { IsRunning: true }) return;
+        var running = Destinations.Where(d => d.IsRunning).ToList();
+        if (running.Count > 0) SelectedDestination = running.Count == 1 ? running[0] : null;
+    }
+
     /// <summary>Unityの起動や終了を反映する。画面を開いている間、定期的に呼ばれる。</summary>
     public void RefreshConnection()
     {
-        if (SelectedDestination?.Project is not { } project)
+        if (SelectedDestination is null)
+        {
+            Connection = "Unityが複数開いています。読み込み先を選んでください。";
+            CanInstall = CanUninstall = false;
+            return;
+        }
+        if (SelectedDestination.Project is not { } project)
         {
             Connection = "Windowsが選んだUnityで開きます。複数開いている場合は、別のプロジェクトに入ることがあります。";
             CanInstall = CanUninstall = false;
@@ -179,8 +258,9 @@ public sealed partial class ImportViewModel : ObservableObject
             CanUninstall = state != BridgeState.NotInstalled;
             Connection = state switch
             {
-                BridgeState.NotInstalled => "連携スクリプトがまだありません。追加すると、このプロジェクトを指定して読み込めます。",
-                BridgeState.Outdated => "連携スクリプトの内容がこのツールのものと違います。更新してください。",
+                BridgeState.NotInstalled when _settings.IsExcluded(project) => "連携スクリプトを取り外したプロジェクトです。自動では追加しません。",
+                BridgeState.NotInstalled => "連携スクリプトがまだありません。読み込むときに追加できます。",
+                BridgeState.Outdated => "連携スクリプトの版が違います。読み込むときに更新できます。",
                 _ => _bridge.IsConnected(project) ? "接続済み" : "Unityと接続していません。プロジェクトを開くか、開いている場合はUnityの画面を一度クリックしてください。",
             };
         }
@@ -201,7 +281,8 @@ public sealed partial class ImportViewModel : ObservableObject
             return;
         }
 
-        var existing = Destinations.FirstOrDefault(d => string.Equals(d.Project?.FolderPath, project.FolderPath, StringComparison.OrdinalIgnoreCase));
+        _hidden.Remove(project.FolderPath);
+        var existing = FindDestination(project);
         if (existing is null)
         {
             existing = new Destination(project);
@@ -209,6 +290,7 @@ public sealed partial class ImportViewModel : ObservableObject
             SaveProjects();
         }
         SelectedDestination = existing;
+        await DetectAsync();
     }
 
     /// <summary>一覧から外すだけで、プロジェクトのファイルには触れない。</summary>
@@ -216,6 +298,7 @@ public sealed partial class ImportViewModel : ObservableObject
     private void RemoveProject()
     {
         if (SelectedDestination is not { Project: not null } target) return;
+        _hidden.Add(target.Project.FolderPath);
         SelectedDestination = Destinations.First(d => d != target);
         Destinations.Remove(target);
         SaveProjects();
@@ -224,17 +307,23 @@ public sealed partial class ImportViewModel : ObservableObject
     private void SaveProjects() => _projects.Save(Destinations.Select(d => d.Project).OfType<UnityProject>());
 
     [RelayCommand(CanExecute = nameof(NotBusy))]
-    private void Install() => ChangeBridge(_bridge.Install, "連携スクリプトを追加しました。Unityの画面を一度クリックすると、読み込まれて接続されます。");
+    private void Install()
+    {
+        ChangeBridge(_bridge.Install, excluded: false, "連携スクリプトを追加しました。Unityが読み込むと接続されます。");
+        if (SelectedDestination?.ProcessId is { } pid) UnityBridge.BringToFront(pid);
+    }
 
     [RelayCommand(CanExecute = nameof(NotBusy))]
-    private void Uninstall() => ChangeBridge(_bridge.Uninstall, "連携スクリプトを取り外しました。");
+    private void Uninstall() => ChangeBridge(_bridge.Uninstall, excluded: true, "連携スクリプトを取り外しました。このプロジェクトには自動で追加しません。");
 
-    private void ChangeBridge(Action<UnityProject> action, string done)
+    private void ChangeBridge(Action<UnityProject> action, bool excluded, string done)
     {
         if (SelectedDestination?.Project is not { } project) return;
         try
         {
             action(project);
+            _settings.SetExcluded(project, excluded);
+            _settings.Save(_settingsPath);
             Message = done;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -246,17 +335,25 @@ public sealed partial class ImportViewModel : ObservableObject
 
     // ---- 読み込み
 
-    [RelayCommand] private void Open() { RefreshConnection(); IsOpen = true; }
+    [RelayCommand]
+    private async Task Open()
+    {
+        IsOpen = true;
+        RefreshConnection();
+        await DetectAsync();
+        ChooseRunning();
+    }
+
     [RelayCommand] private void Close() { _running?.Cancel(); IsOpen = false; }
 
     [RelayCommand(CanExecute = nameof(CanImport))]
     private Task Import() => RunAsync("読み込みの準備をしています…", async ct =>
     {
         var project = SelectedDestination?.Project;
-        if (project is not null && !_bridge.IsConnected(project))
+        if (project is not null && await ConnectAsync(project, SelectedDestination!, ct) is { } problem)
         {
             RefreshConnection();
-            return "Unityと接続していないため、読み込めません。ドラッグで渡すこともできます。";
+            return problem;
         }
 
         var file = await PrepareAsync(ct);
@@ -269,7 +366,59 @@ public sealed partial class ImportViewModel : ObservableObject
             : "Unityが応答しなかったため、取り消しました。再生中やコンパイル中でないか確認して、もう一度試してください。";
     });
 
-    [RelayCommand(CanExecute = nameof(CanImport))]
+    /// <summary>必要なら連携スクリプトを追加し、接続できるまで待つ。</summary>
+    /// <returns>読み込めない理由。接続できればnull。</returns>
+    private async Task<string?> ConnectAsync(UnityProject project, Destination destination, CancellationToken ct)
+    {
+        const string useDrag = "「ドラッグで渡す」なら、このまま読み込めます。";
+
+        var state = _bridge.GetState(project);
+        if (state == BridgeState.Installed && _bridge.IsConnected(project)) return null;
+        if (state == BridgeState.NotInstalled && _settings.IsExcluded(project))
+            return $"連携スクリプトを取り外したプロジェクトです。「連携スクリプトを追加」を押すと使えます。{useDrag}";
+
+        await DetectAsync();
+        if (destination.ProcessId is not { } pid)
+            return $"{project.Name} が起動していないため、読み込めません。Unityで開いてから、もう一度試してください。";
+
+        if (state != BridgeState.Installed)
+        {
+            if (!AutoInstall && !await AskInstallAsync(project, state, ct))
+                return $"連携スクリプトを追加しませんでした。{useDrag}";
+            _bridge.Install(project);
+            RefreshConnection();
+        }
+
+        Message = "Unityが連携スクリプトを読み込むのを待っています…";
+        UnityBridge.BringToFront(pid);
+        return await _bridge.WaitForConnectionAsync(project, _connectTimeout, ct)
+            ? null
+            : $"Unityが連携スクリプトを読み込みませんでした。UnityのConsoleに赤いエラーがないか確認してください。{useDrag}";
+    }
+
+    private async Task<bool> AskInstallAsync(UnityProject project, BridgeState state, CancellationToken ct)
+    {
+        _answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RememberAnswer = false;
+        InstallQuestion = state == BridgeState.Outdated
+            ? $"{project.Name} の連携スクリプトを新しい版に更新しますか？"
+            : $"{project.Name} に連携スクリプトを追加しますか？";
+        try
+        {
+            var yes = await _answer.Task.WaitAsync(ct);
+            if (yes && RememberAnswer) AutoInstall = true;
+            return yes;
+        }
+        finally
+        {
+            InstallQuestion = "";
+            _answer = null;
+        }
+    }
+
+    [RelayCommand] private void AnswerInstall(bool yes) => _answer?.TrySetResult(yes);
+
+    [RelayCommand(CanExecute = nameof(CanPrepare))]
     private Task PrepareDrag() => RunAsync("ファイルを準備しています…", async ct =>
     {
         await PrepareAsync(ct);

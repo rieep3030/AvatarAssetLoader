@@ -11,12 +11,16 @@ public partial class ImportDialog : UserControl
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
 
+    private int _ticks;
+
     public ImportDialog()
     {
         InitializeComponent();
-        _timer.Tick += (_, _) =>
+        _timer.Tick += async (_, _) =>
         {
-            if (DataContext is ImportViewModel { IsOpen: true } vm) vm.RefreshConnection();
+            if (DataContext is not ImportViewModel { IsOpen: true, IsBusy: false } vm) return;
+            if (++_ticks % 3 == 0) await vm.DetectAsync();
+            else vm.RefreshConnection();
         };
     }
 

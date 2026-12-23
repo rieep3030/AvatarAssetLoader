@@ -3,14 +3,21 @@
              xmlns:vm="using:AssetLoader.ViewModels"
              x:Class="AssetLoader.Views.ImportDialog"
              x:DataType="vm:ImportViewModel">
+  <Panel>
   <Border Classes="dialog" Width="680" MaxHeight="740" Margin="0,16">
     <DockPanel>
       <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,14">
         <TextBlock Classes="title" Text="Unityへ読み込む" Margin="0,0,0,6" />
         <TextBlock Classes="section" Text="読み込み先" Margin="0" />
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-          <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}">
-            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Destination"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+          <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
+                    PlaceholderText="読み込み先を選んでください">
+            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Destination">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding Label}" />
+                <TextBlock Text="起動中" FontWeight="SemiBold" IsVisible="{Binding IsRunning}" />
+              </StackPanel>
+            </DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
           <Button Grid.Column="1" Content="プロジェクトを追加" Command="{Binding AddProjectCommand}" />
           <Button Grid.Column="2" Content="一覧から外す" Command="{Binding RemoveProjectCommand}" IsVisible="{Binding IsProject}" />
@@ -21,7 +28,8 @@
           <Button Content="連携スクリプトを取り外す" Command="{Binding UninstallCommand}" IsVisible="{Binding CanUninstall}" />
         </StackPanel>
         <TextBlock Classes="muted" IsVisible="{Binding CanInstall}" TextWrapping="Wrap"
-                   Text="{Binding InstallPath, StringFormat='プロジェクト内の {0} に1ファイルを追加します。'}" />
+                   Text="{Binding InstallPath, StringFormat='追加するのは、プロジェクト内の {0} の1ファイルです。'}" />
+        <CheckBox IsChecked="{Binding AutoInstall}" Content="連携スクリプトは確認せずに追加・更新する" IsEnabled="{Binding !IsBusy}" />
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,14,0,0">
@@ -75,4 +83,20 @@
       </ScrollViewer>
     </DockPanel>
   </Border>
+
+  <Border Background="#99000000" IsVisible="{Binding InstallQuestion, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+    <Border Classes="dialog" Width="500">
+      <StackPanel Spacing="14">
+        <TextBlock Text="{Binding InstallQuestion}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock TextWrapping="Wrap" Text="追加すると、このプロジェクトを指定して読み込めます。追加後は、そのまま読み込みへ進みます。" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding InstallPath, StringFormat='対象: {0}（1ファイル）。あとから取り外せます。'}" />
+        <CheckBox IsChecked="{Binding RememberAnswer}" Content="次からは、どのプロジェクトでも確認せずに追加する" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button Content="追加しない" Command="{Binding AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
+          <Button Classes="accent" Content="追加して読み込む" Command="{Binding AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>True</x:Boolean></Button.CommandParameter></Button>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Border>
+  </Panel>
 </UserControl>

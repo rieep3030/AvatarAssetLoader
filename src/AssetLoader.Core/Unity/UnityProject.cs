@@ -5,6 +5,8 @@ public sealed record UnityProject(string FolderPath, string Version)
 {
     public string Name => Path.GetFileName(FolderPath);
 
+    public bool IsSameFolder(UnityProject other) => string.Equals(FolderPath, other.FolderPath, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Unityプロジェクトのフォルダでなければnullを返す。</summary>
     public static UnityProject? TryOpen(string folderPath)
     {

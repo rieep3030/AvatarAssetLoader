@@ -12,7 +12,10 @@ namespace AssetLoader.Bridge
     internal static class AssetLoaderBridge
     {
         [Serializable]
-        private class Alive { public int pid; }
+        private class Alive { public int pid; public int version; }
+
+        // AssetLoader本体が期待する版と一致したときだけ、接続済みとして扱われる
+        private const int Version = 2;
 
         [Serializable]
         private class Request { public string packagePath; }
@@ -31,11 +34,16 @@ namespace AssetLoader.Bridge
             if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
 
             Directory.CreateDirectory(Folder);
-            var alive = new Alive { pid = System.Diagnostics.Process.GetCurrentProcess().Id };
-            File.WriteAllText(AlivePath, JsonUtility.ToJson(alive));
+            WriteAlive();
 
             EditorApplication.update += Tick;
             EditorApplication.quitting += () => File.Delete(AlivePath);
+        }
+
+        private static void WriteAlive()
+        {
+            var alive = new Alive { pid = System.Diagnostics.Process.GetCurrentProcess().Id, version = Version };
+            File.WriteAllText(AlivePath, JsonUtility.ToJson(alive));
         }
 
         private static void Tick()
@@ -43,6 +51,7 @@ namespace AssetLoader.Bridge
             if (EditorApplication.timeSinceStartup < nextCheck) return;
             nextCheck = EditorApplication.timeSinceStartup + 0.5;
 
+            if (!File.Exists(AlivePath)) WriteAlive();
             if (!File.Exists(RequestPath)) return;
             if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
 
