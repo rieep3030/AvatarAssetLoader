@@ -1,0 +1,8 @@
+<!-- Google Fontsの Material Symbols（Outlined・20px）から、SVGのパスをそのまま使う。Apache License 2.0。
+     https://fonts.google.com/icons
+     キーは「Icon.」＋サイトでのアイコン名。塗りつぶし版は末尾に .Fill を付ける。 -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StreamGeometry x:Key="Icon.keep.Fill">m624-480 96 96v72H516v228l-36 36-36-36v-228H240v-72l96-96v-264h-48v-72h384v72h-48v264Z</StreamGeometry>
+  <StreamGeometry x:Key="Icon.menu">M144-264v-72h672v72H144Zm0-180v-72h672v72H144Zm0-180v-72h672v72H144Z</StreamGeometry>
+</ResourceDictionary>

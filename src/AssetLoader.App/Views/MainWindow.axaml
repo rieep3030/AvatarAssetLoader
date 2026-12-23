@@ -14,7 +14,7 @@
   </Window.Resources>
   <Window.Styles>
     <Style Selector="Path.pin">
-      <Setter Property="Data" Value="M4,0 H10 V1.5 H9 V6 L11,8 V9.5 H7.7 V14 H6.3 V9.5 H3 V8 L5,6 V1.5 H4 Z" />
+      <Setter Property="Data" Value="{StaticResource Icon.keep.Fill}" />
       <Setter Property="Fill" Value="{DynamicResource Muted}" />
       <Setter Property="Width" Value="9" />
       <Setter Property="Height" Value="12" />
@@ -73,7 +73,7 @@
                 <DockPanel>
                   <Panel DockPanel.Dock="Right">
                     <TextBlock Classes="muted" Text="{Binding Count}" IsVisible="{Binding !IsDragging}" />
-                    <Path Data="M0,1 H14 M0,6 H14 M0,11 H14" Stroke="{DynamicResource Ink}" StrokeThickness="1.6" VerticalAlignment="Center" IsVisible="{Binding IsDragging}" />
+                    <Path Data="{StaticResource Icon.menu}" Fill="{DynamicResource Ink}" Width="14" Height="9" Stretch="Uniform" VerticalAlignment="Center" IsVisible="{Binding IsDragging}" />
                   </Panel>
                   <Path DockPanel.Dock="Left" Classes="pin" IsVisible="{Binding IsPinned}" />
                   <TextBlock Text="{Binding Name}" />

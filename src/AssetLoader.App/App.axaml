@@ -4,6 +4,9 @@
              RequestedThemeVariant="Default">
   <Application.Resources>
     <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="/Icons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
       <FontFamily x:Key="AppFont">Yu Gothic UI, Meiryo UI, Noto Sans CJK JP, sans-serif</FontFamily>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
