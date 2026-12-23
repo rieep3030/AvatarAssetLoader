@@ -19,7 +19,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     public SettingsViewModel(ThemeViewModel theme, ImportViewModel import, string boothSettingsPath, string storageFolder, ICommand openStorage, Action closed)
     {
         (Theme, Import, _boothSettingsPath, _storageFolder, OpenStorageCommand, _closed) = (theme, import, boothSettingsPath, storageFolder, openStorage, closed);
-        _useBooth = BoothSettings.Load(boothSettingsPath).Enabled;
+        try
+        {
+            _useBooth = BoothSettings.Load(boothSettingsPath).Enabled;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _error = $"BOOTHの設定を読み取れませんでした。{ex.Message}"; // ほかの設定は使えるため、画面は開く
+        }
     }
 
     public ThemeViewModel Theme { get; }
