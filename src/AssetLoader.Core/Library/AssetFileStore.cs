@@ -6,6 +6,8 @@ public sealed class AssetFileStore(string assetsFolder)
     private const string StagingPrefix = ".staging-";
     private const int MaxNesting = 3; // 圧縮ファイルの中の圧縮ファイルを、何段まで展開するか
 
+    public string Folder => assetsFolder;
+
     public string GetRoot(Asset asset) => asset.Storage == StorageMode.Copy ? CopyFolder(asset.Id) : asset.ReferencePath!;
 
     private string CopyFolder(Guid id) => Path.Combine(assetsFolder, id.ToString());
@@ -117,6 +119,8 @@ public sealed class AssetFileStore(string assetsFolder)
     public void Delete(Asset asset)
     {
         if (asset.Storage != StorageMode.Copy) return;
+        // 外付けドライブを外したまま登録だけを消すと、ファイルが取り残される
+        if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(assetsFolder)))) throw new LibraryException($"保存場所のドライブが見つかりません。接続してからやり直してください。\n{assetsFolder}");
         try
         {
             DeleteFolder(CopyFolder(asset.Id));

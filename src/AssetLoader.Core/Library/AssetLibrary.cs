@@ -3,15 +3,28 @@ namespace AssetLoader.Core.Library;
 /// <summary>アセットの登録・編集・削除。データベースと実体の食い違いが残らない順序で行う。</summary>
 public sealed class AssetLibrary : IDisposable
 {
+    private readonly string _settingsPath;
+
     public AssetLibrary(string dataFolder)
     {
+        _settingsPath = Path.Combine(dataFolder, "storage.json");
+        var assetsFolder = StorageSettings.Load(_settingsPath).AssetsFolder ?? Path.Combine(dataFolder, "assets");
         Store = new LibraryStore(Path.Combine(dataFolder, "library.db"));
-        Files = new AssetFileStore(Path.Combine(dataFolder, "assets"));
+        Files = new AssetFileStore(assetsFolder);
         Files.DeleteAbandoned();
     }
 
     public LibraryStore Store { get; }
-    public AssetFileStore Files { get; }
+    public AssetFileStore Files { get; private set; }
+
+    /// <summary>実体をすべて新しい場所へコピーし、照合できたら使う場所を切り替える。元のファイルは残る。</summary>
+    public async Task<IReadOnlyList<MovedFile>> MoveFilesAsync(string newFolder, IProgress<MoveProgress>? progress = null, CancellationToken ct = default)
+    {
+        var moved = await AssetFolderMover.CopyAsync(Files.Folder, newFolder, progress, ct);
+        new StorageSettings { AssetsFolder = newFolder }.Save(_settingsPath);
+        Files = new AssetFileStore(newFolder);
+        return moved;
+    }
 
     /// <returns>登録したアセットと、一部を展開できなかった場合の説明。</returns>
     public async Task<(Asset Asset, IReadOnlyList<string> Warnings)> RegisterAsync(
