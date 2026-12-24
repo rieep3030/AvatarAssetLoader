@@ -149,17 +149,43 @@ public sealed partial class BoothClient : IDisposable
     /// <summary>保存済みの商品情報。なければnull。</summary>
     public BoothItem? FindItem(int id) => ReadSaved(id);
 
-    /// <param name="refresh">保存済みでも、BOOTHから取得し直す。</param>
-    public async Task<BoothItem> GetItemAsync(int id, CancellationToken ct = default, bool refresh = false)
+    /// <summary>保存済みでも、BOOTHの今の内容を取得する。保存はしない。</summary>
+    public async Task<BoothItem> FetchItemAsync(int id, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            if (!refresh && ReadSaved(id) is { } saved) return saved;
+            return await DownloadItemAsync(id, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
-            var bytes = await DownloadAsync(_json, new Uri(BoothLink.ItemPage(id) + ".json"), ct);
-            var item = Parse(id, bytes);
-            await WriteAsync(ItemPath(id), JsonSerializer.SerializeToUtf8Bytes(item), ct);
+    /// <summary>取得した商品情報を保存する。</summary>
+    public async Task SaveItemAsync(BoothItem item, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await WriteItemAsync(item, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<BoothItem> GetItemAsync(int id, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (ReadSaved(id) is { } saved) return saved;
+
+            var item = await DownloadItemAsync(id, ct);
+            await WriteItemAsync(item, ct);
             return item;
         }
         finally
@@ -191,6 +217,11 @@ public sealed partial class BoothClient : IDisposable
         _json.Dispose();
         _image.Dispose();
     }
+
+    private async Task<BoothItem> DownloadItemAsync(int id, CancellationToken ct) =>
+        Parse(id, await DownloadAsync(_json, new Uri(BoothLink.ItemPage(id) + ".json"), ct));
+
+    private Task WriteItemAsync(BoothItem item, CancellationToken ct) => WriteAsync(ItemPath(item.Id), JsonSerializer.SerializeToUtf8Bytes(item), ct);
 
     private static Uri? ImageUri(string? text) =>
         Uri.TryCreate(text, UriKind.Absolute, out var url) && url.Scheme == "https" && url.Host == "booth.pximg.net" ? url : null;

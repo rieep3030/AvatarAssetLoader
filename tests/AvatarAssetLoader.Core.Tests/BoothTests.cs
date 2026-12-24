@@ -223,18 +223,20 @@ public sealed class BoothTests : TempFolder
     }
 
     [Fact]
-    public async Task 取り直すと新しい内容になり_失敗すれば前の内容が残る()
+    public async Task 取り直した内容は_保存するまで前の内容を変えない()
     {
         _handler.Respond = _ => Json(ItemJson);
         using var client = Client();
         await client.GetItemAsync(1234567);
 
         _handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
-        await Assert.ThrowsAsync<BoothException>(() => client.GetItemAsync(1234567, refresh: true));
-        Assert.Equal("テスト衣装", client.FindItem(1234567)?.Name);
+        await Assert.ThrowsAsync<BoothException>(() => client.FetchItemAsync(1234567));
 
         _handler.Respond = _ => Json(ItemJson.Replace("テスト衣装", "新しい名前"));
-        Assert.Equal("新しい名前", (await client.GetItemAsync(1234567, refresh: true)).Name);
+        var item = await client.FetchItemAsync(1234567);
+        Assert.Equal("新しい名前", item.Name);
+        Assert.Equal("テスト衣装", client.FindItem(1234567)?.Name);
+        await client.SaveItemAsync(item);
         Assert.Equal("新しい名前", client.FindItem(1234567)?.Name);
     }
 
