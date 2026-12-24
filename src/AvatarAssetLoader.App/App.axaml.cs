@@ -25,6 +25,7 @@ public class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            SingleInstance.Listen(paths => Dispatcher.UIThread.Post(() => Receive(desktop.MainWindow, paths)));
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var dataFolder = Path.Combine(local, "AvatarAssetLoader");
             var oldFolder = Path.Combine(local, "AssetLoader"); // v0.6.0-pre.4まで
@@ -53,7 +54,12 @@ public class App : Application
                 window.DataContext = main;
                 desktop.MainWindow = window;
                 desktop.Exit += (_, _) => main.Dispose();
-                window.Opened += (_, _) => _ = main.StartUpdateAsync();
+                window.Opened += (_, _) =>
+                {
+                    var paths = SingleInstance.ExistingPaths(desktop.Args);
+                    if (paths.Length > 0) main.Receive(paths);
+                    _ = main.StartUpdateAsync();
+                };
             }
             catch (Exception ex) when (ex is SqliteException or LibraryException or IOException or UnauthorizedAccessException)
             {
@@ -63,6 +69,15 @@ public class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    // 開いている画面で受け取り、前に出す
+    private static void Receive(Window? window, string[] paths)
+    {
+        if (window is null) return;
+        if (window.WindowState == WindowState.Minimized) window.WindowState = (window as MainWindow)?.LastState ?? WindowState.Normal;
+        window.Activate();
+        if (paths.Length > 0) (window.DataContext as MainViewModel)?.Receive(paths);
     }
 
     // 記録だけを行い、終了するかどうかの動作は変えない

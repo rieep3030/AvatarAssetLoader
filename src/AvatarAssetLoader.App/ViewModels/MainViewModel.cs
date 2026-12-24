@@ -465,15 +465,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [RelayCommand] private void OpenRegister() => OpenEditor(null);
 
-    /// <summary>ドロップされたものを1件ずつ登録画面に出す。</summary>
+    /// <summary>右クリックメニューから渡されたものを登録画面に出す。</summary>
+    public void Receive(IReadOnlyList<string> paths)
+    {
+        _log.Info($"Files received. count={paths.Count}");
+        if (Import.IsOpen) Status = "読み込み画面を閉じてから、もう一度取り込んでください。";
+        else StartRegister(paths);
+    }
+
+    /// <summary>ドロップされたものなどを、1件ずつ登録画面に出す。</summary>
     public void StartRegister(IEnumerable<string> paths)
     {
-        if (Storage is not null) return; // 移している途中に登録すると、新しい場所へ移らない
-        if (Update.IsOpen) return; // 登録の途中でアプリが閉じるのを防ぐ
+        // 保存場所を移している途中に登録すると、新しい場所へ移らない。アップデートでは、登録の途中でアプリが閉じる
+        if (Storage is not null || Update.IsOpen)
+        {
+            Status = "開いている画面を閉じてから、もう一度取り込んでください。";
+            return;
+        }
         foreach (var path in paths) _pending.Enqueue(path); // 先に入れないと、画面を閉じた時点でアップデートのお知らせが出る
         Manage = null;
         Settings = null;
         if (Editor is null) NextPending();
+        else if (Editor is { IsNew: true, HasSource: false } empty && _pending.TryDequeue(out var first)) empty.SetSource(first);
     }
 
     private void NextPending()
