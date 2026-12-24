@@ -97,6 +97,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: インストール、更新、アンインストールを確かめる
+        timeout-minutes: 8 # 止まったときも、次の手順で記録を残す
         run: |
           $ErrorActionPreference = "Stop"
           $source = "publish\AvatarAssetLoader.exe"
@@ -110,7 +111,7 @@ jobs:
           function Check($name, $ok) { if ($ok) { "ok  $name" } else { throw "NG  $name" } }
           function IsSame { (Get-FileHash $exe).Hash -eq (Get-FileHash $source).Hash }
           function Run($file) {
-            $p = Start-Process $file -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\setup.log" -PassThru
+            $p = Start-Process $file -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\setup-$(Get-Date -Format HHmmss).log" -PassThru
             $null = $p.Handle # 終了コードを読むために必要
             if (-not $p.WaitForExit(180000)) { throw "終わらない: $file" }
             $p.ExitCode
@@ -158,7 +159,9 @@ jobs:
 
       - name: 失敗したときの記録
         if: failure()
-        run: Get-Content setup.log, "$env:LOCALAPPDATA\AvatarAssetLoader\logs\*.log" -Tail 80 -ErrorAction SilentlyContinue
+        run: |
+          Get-Process | Where-Object Path -match "AvatarAssetLoader|\\Temp\\|python" | Format-Table Id, StartTime, Path -AutoSize | Out-String -Width 200
+          Get-ChildItem setup-*.log, "$env:LOCALAPPDATA\AvatarAssetLoader\logs\*.log" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 60 }
 
       - uses: actions/upload-artifact@v7
         with:
