@@ -1,6 +1,6 @@
 ﻿; AvatarAssetLoaderのインストーラー。release.ymlから、次の2種類を作る
-;   ISCC /DAppVersion=0.6.0 /DExe=<exeの場所> AvatarAssetLoader.iss            本体をダウンロードする
-;   ISCC /DAppVersion=0.6.0 /DExe=<exeの場所> /DOffline AvatarAssetLoader.iss  本体が入っている
+;   ISCC /DAppVersion=0.7.0 /DExe=<exeの場所> /DArchive=<7zの場所> AvatarAssetLoader.iss  本体（7z）をダウンロードする
+;   ISCC /DAppVersion=0.7.0 /DExe=<exeの場所> /DOffline AvatarAssetLoader.iss             本体が入っている
 ; Inno Setup 6.5以降が必要
 
 #define Name "AvatarAssetLoader"
@@ -8,7 +8,7 @@
 #define Repository "https://github.com/rieep3030/AvatarAssetLoader"
 ; ダウンロード元。確認のときだけ、/DUrl=で変える
 #ifndef Url
-  #define Url Repository + "/releases/download/v" + AppVersion + "/" + ExeName
+  #define Url Repository + "/releases/download/v" + AppVersion + "/" + Name + ".7z"
 #endif
 
 [Setup]
@@ -45,8 +45,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 #ifdef Offline
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "{#ExeName}"; Flags: ignoreversion
 #else
-; 作ったときのexeとSHA-256が違えば、入れずに中止する
-Source: "{#Url}"; DestDir: "{app}"; DestName: "{#ExeName}"; ExternalSize: {#FileSize(Exe)}; Hash: "{#GetSHA256OfFile(Exe)}"; Flags: external download ignoreversion
+; 作ったときの7zとSHA-256が違えば、入れずに中止する
+Source: "{#Url}"; DestDir: "{app}"; DestName: "{#Name}.7z"; ExternalSize: {#FileSize(Exe)}; Hash: "{#GetSHA256OfFile(Archive)}"; Flags: external download extractarchive ignoreversion
 #endif
 
 [Icons]
@@ -55,5 +55,14 @@ Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#ExeName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
+
+#ifndef Offline
+[Code]
+// 7zの中のexeは使用中か調べられないため、ここで伝えて、起動中なら閉じてもらう
+procedure RegisterExtraCloseApplicationsResources;
+begin
+  RegisterExtraCloseApplicationsResource(False, ExpandConstant('{app}\{#ExeName}'));
+end;
+#endif
 
 ; 登録データ（%LOCALAPPDATA%\AvatarAssetLoader）は、ここで作らないため、アンインストールしても残る

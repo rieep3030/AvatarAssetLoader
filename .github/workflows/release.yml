@@ -56,12 +56,17 @@ jobs:
         run: |
           dotnet publish src/AvatarAssetLoader.App -c Release -r win-x64 --self-contained true \
             -p:Version="$VERSION" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
-            -p:PublishReadyToRun=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
+            -p:PublishReadyToRun=true -p:DebugType=none -o publish
+          # exeの中は圧縮しない。起動のたびに戻す時間がかかるため、配るときだけ圧縮する
+          (cd publish && 7z a -bso0 AvatarAssetLoader.7z AvatarAssetLoader.exe)
+          ls -l publish
 
       - uses: actions/upload-artifact@v7
         with:
           name: exe
-          path: publish/AvatarAssetLoader.exe
+          path: |
+            publish/AvatarAssetLoader.exe
+            publish/AvatarAssetLoader.7z
           retention-days: 1
 
   # Inno SetupはWindowsでしか動かない
@@ -82,19 +87,20 @@ jobs:
       - name: インストーラーを作成
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          $common = "/Qp", "/DAppVersion=$env:VERSION", "/DExe=$PWD\publish\AvatarAssetLoader.exe"
+          $common = "/Qp", "/DAppVersion=$env:VERSION", "/DExe=$PWD\publish\AvatarAssetLoader.exe", "/DArchive=$PWD\publish\AvatarAssetLoader.7z"
           & $iscc @common installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
           & $iscc @common /DOffline installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
           # 確認用。ダウンロード元だけを、次の手順で動かす仮の配布元に変える
-          & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.exe "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
+          & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.7z "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
 
       - name: インストール、更新、アンインストールを確かめる
         run: |
           $ErrorActionPreference = "Stop"
           $source = "publish\AvatarAssetLoader.exe"
+          $archive = "publish\AvatarAssetLoader.7z"
           $app = "$env:LOCALAPPDATA\Programs\AvatarAssetLoader"
           $exe = "$app\AvatarAssetLoader.exe"
           $data = "$env:LOCALAPPDATA\AvatarAssetLoader"
@@ -138,10 +144,10 @@ jobs:
           Set-Content $exe "古い版の代わり"
           Check "ダウンロードしたものに置き換わる" ((Run $online) -eq 0 -and (IsSame))
 
-          Copy-Item $source original.exe
-          Add-Content $source "x"
+          Copy-Item $archive original.7z
+          Add-Content $archive "x"
           Check "中身が違えば入れない" ((Run $online) -ne 0)
-          Move-Item original.exe $source -Force
+          Move-Item original.7z $archive -Force
           Check "入れなかったときは、前のexeが残る" (IsSame)
           Stop-Process $server
           Check "配布元につながらなければ入れない" ((Run $online) -ne 0 -and (IsSame))
@@ -179,7 +185,8 @@ jobs:
       - name: リリースを公開
         run: |
           zip -j "AvatarAssetLoader-v$VERSION-win-x64.zip" AvatarAssetLoader.exe
+          rm AvatarAssetLoader.exe
           options=()
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "v$VERSION" *.exe *.zip \
+          gh release create "v$VERSION" *.exe *.7z *.zip \
             --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes "${options[@]}"
