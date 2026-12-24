@@ -88,7 +88,7 @@ jobs:
           & $iscc @common /DOffline installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
           # 確認用。ダウンロード元だけを、次の手順で動かす仮の配布元に変える
-          & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.exe /Ocheck installer\AvatarAssetLoader.iss
+          & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.exe "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
 
       - name: インストール、更新、アンインストールを確かめる
