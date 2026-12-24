@@ -1,5 +1,6 @@
 using AssetLoader.Core;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -31,10 +32,12 @@ public sealed partial class ThemeViewModel : ObservableObject
     [
         "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed",
         "CheckBoxCheckGlyphForegroundChecked", "CheckBoxCheckGlyphForegroundCheckedPointerOver", "CheckBoxCheckGlyphForegroundCheckedPressed",
+        "ToggleSwitchKnobFillOn", "ToggleSwitchKnobFillOnPointerOver", "ToggleSwitchKnobFillOnPressed",
     ];
 
     private readonly string _settingsPath;
     private readonly AppearanceSettings _settings;
+    private ResourceDictionary? _texts;
 
     public ThemeViewModel(string settingsPath)
     {
@@ -106,8 +109,13 @@ public sealed partial class ThemeViewModel : ObservableObject
         var palettes = app.Styles.OfType<FluentTheme>().Single().Palettes;
         palettes[ThemeVariant.Light].Accent = color.Light;
         palettes[ThemeVariant.Dark].Accent = color.Dark;
-        // 1つ入れるたびに画面全体へ知らせが回るため、変わるときだけ入れる
-        if (app.Resources.TryGetValue(TextKeys[0], out var current) && Equals(current, color.Text)) return;
-        foreach (var key in TextKeys) app.Resources[key] = color.Text;
+        // 1つ入れるたびに画面全体へ知らせが回るため、変わるときだけ、まとめて差し替える
+        if (Equals(_texts?[TextKeys[0]], color.Text)) return;
+        var texts = new ResourceDictionary();
+        foreach (var key in TextKeys) texts[key] = color.Text;
+        var merged = app.Resources.MergedDictionaries;
+        if (_texts is null) merged.Add(texts);
+        else merged[merged.IndexOf(_texts)] = texts;
+        _texts = texts;
     }
 }

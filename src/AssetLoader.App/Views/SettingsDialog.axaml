@@ -2,72 +2,205 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AssetLoader.ViewModels"
              x:Class="AssetLoader.Views.SettingsDialog"
-             x:DataType="vm:SettingsViewModel">
+             x:DataType="vm:SettingsViewModel"
+             Background="{DynamicResource Base}">
   <UserControl.Styles>
-    <Style Selector="Border.group">
+    <Style Selector="Border.row, Border.tile">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
-      <Setter Property="BorderThickness" Value="0,1,0,0" />
-      <Setter Property="Padding" Value="0,14" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="18,10" />
+    </Style>
+    <Style Selector="Border.row">
+      <Setter Property="MinHeight" Value="58" />
+      <Setter Property="Margin" Value="0,0,0,5" />
+    </Style>
+    <Style Selector="Border.tile">
+      <Setter Property="Margin" Value="0,0,8,0" />
+    </Style>
+    <Style Selector="Border.tile TextBlock.value">
+      <Setter Property="FontSize" Value="21" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.row > Grid > StackPanel">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Spacing" Value="2" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="Margin" Value="0,18,0,8" />
+    </Style>
+    <Style Selector="ToggleSwitch">
+      <Setter Property="OnContent" Value="" />
+      <Setter Property="OffContent" Value="" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
   </UserControl.Styles>
-  <Border Classes="dialog" Width="620">
-    <StackPanel>
-      <TextBlock Classes="title" Text="設定" Margin="0,0,0,14" />
-      <Border Classes="group">
-        <StackPanel>
-          <TextBlock Classes="section" Text="テーマ色" />
-            <ItemsControl ItemsSource="{Binding Theme.Colors}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+  <UserControl.Resources>
+    <DataTemplate x:Key="BarRow" x:DataType="vm:StatsRow">
+      <Grid ColumnDefinitions="150,*,50" Height="30">
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <ProgressBar Grid.Column="1" Value="{Binding Count}" Maximum="{Binding Max}" Height="10" MinWidth="0" Background="Transparent" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+        <TextBlock Grid.Column="2" Classes="muted" Text="{Binding Count}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid ColumnDefinitions="220,*">
+
+    <!-- 左: 項目の切り替え -->
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,16">
+      <DockPanel>
+        <Button DockPanel.Dock="Top" Classes="initial" Command="{Binding CloseCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,0,18">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Path Data="{StaticResource Icon.arrow_back}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+            <TextBlock Text="戻る" />
+          </StackPanel>
+        </Button>
+        <TextBlock DockPanel.Dock="Bottom" Classes="muted" Text="{Binding Version}" TextWrapping="Wrap" Margin="12,0" />
+        <ListBox SelectedIndex="{Binding SelectedPage}" SelectionMode="AlwaysSelected" Background="Transparent">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Padding" Value="12,9" />
+              <Setter Property="CornerRadius" Value="5" />
+            </Style>
+          </ListBox.Styles>
+          <ListBoxItem Content="設定" />
+          <ListBoxItem Content="統計情報" />
+          <ListBoxItem Content="デバッグログ" />
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- 右: 設定 -->
+    <ScrollViewer Grid.Column="1" IsVisible="{Binding IsSettingsPage}">
+      <Grid Margin="36,24"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="860" /></Grid.ColumnDefinitions>
+      <StackPanel>
+        <TextBlock Classes="title" Text="設定" />
+        <Border Classes="warn" Margin="0,14,0,0" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" /></Border>
+
+        <TextBlock Classes="section" Text="見た目" />
+        <Border Classes="row">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="テーマ" />
+              <TextBlock Classes="muted" Text="「システム設定を利用」では、Windowsの明るさに合わせます" TextWrapping="Wrap" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" SelectedIndex="{Binding ModeIndex}" MinWidth="190" VerticalAlignment="Center" AutomationProperties.Name="テーマ">
+              <ComboBoxItem Content="システム設定を利用" />
+              <ComboBoxItem Content="ライト" />
+              <ComboBoxItem Content="ダーク" />
+            </ComboBox>
+          </Grid>
+        </Border>
+        <Border Classes="row">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel><TextBlock Text="テーマ色" /></StackPanel>
+            <ItemsControl Grid.Column="1" ItemsSource="{Binding Theme.Colors}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ThemeColor">
-                  <Button Background="Transparent" Padding="8,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CommandParameter="{Binding}"
+                  <Button Background="Transparent" Padding="5" CommandParameter="{Binding}" ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
                           Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).Theme.SelectCommand}">
-                    <StackPanel Spacing="4">
-                      <Panel Width="30" Height="30">
-                        <Ellipse Fill="{Binding Swatch}" Width="22" Height="22" />
-                        <Ellipse Stroke="{DynamicResource Ink}" StrokeThickness="2" IsVisible="{Binding IsSelected}" />
-                      </Panel>
-                      <TextBlock Text="{Binding Name}" FontSize="12" HorizontalAlignment="Center" />
-                    </StackPanel>
+                    <Panel Width="30" Height="30">
+                      <Ellipse Fill="{Binding Swatch}" Width="22" Height="22" />
+                      <Ellipse Stroke="{DynamicResource Ink}" StrokeThickness="2" IsVisible="{Binding IsSelected}" />
+                    </Panel>
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-        </StackPanel>
-      </Border>
-      <Border Classes="group">
-        <StackPanel>
-          <TextBlock Classes="section" Text="表示" />
-          <StackPanel Orientation="Horizontal" Spacing="24">
-            <RadioButton GroupName="Mode" Content="Windowsに合わせる" IsChecked="{Binding IsSystem}" />
-            <RadioButton GroupName="Mode" Content="明るい" IsChecked="{Binding IsLight}" />
-            <RadioButton GroupName="Mode" Content="暗い" IsChecked="{Binding IsDark}" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-      <Border Classes="group">
-        <StackPanel>
-          <TextBlock Classes="section" Text="ファイルの保存場所" />
+          </Grid>
+        </Border>
+
+        <TextBlock Classes="section" Text="ファイル" />
+        <Border Classes="row">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <SelectableTextBlock Text="{Binding StorageFolder}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <StackPanel>
+              <TextBlock Text="ファイルの保存場所" />
+              <SelectableTextBlock Text="{Binding StorageFolder}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}" />
+            </StackPanel>
             <Button Grid.Column="1" Content="場所を変更" Command="{Binding OpenStorageCommand}" />
           </Grid>
+        </Border>
+
+        <TextBlock Classes="section" Text="BOOTH" />
+        <Border Classes="row">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="BOOTHから商品情報を取得する" />
+              <TextBlock Classes="muted" Text="オフにすると、BOOTHとの通信と、検索結果を自動で開く動作を止めます" TextWrapping="Wrap" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding UseBooth}" AutomationProperties.Name="BOOTHから商品情報を取得する" />
+          </Grid>
+        </Border>
+
+        <TextBlock Classes="section" Text="Unity" />
+        <Border Classes="row">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="連携スクリプトを確認せずに追加・更新する" />
+              <TextBlock Classes="muted" Text="オフにすると、追加する前に確認します" TextWrapping="Wrap" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding Import.AutoInstall}" AutomationProperties.Name="連携スクリプトを確認せずに追加・更新する" />
+          </Grid>
+        </Border>
+      </StackPanel></Grid>
+    </ScrollViewer>
+
+    <!-- 右: 統計情報 -->
+    <ScrollViewer Grid.Column="1" IsVisible="{Binding IsStatsPage}">
+      <Grid Margin="36,24"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="860" /></Grid.ColumnDefinitions>
+      <StackPanel DataContext="{Binding Stats}" x:DataType="vm:StatsViewModel">
+        <TextBlock Classes="title" Text="統計情報" Margin="0,0,0,18" />
+        <UniformGrid Columns="4" Margin="0,0,-8,0">
+          <Border Classes="tile"><StackPanel><TextBlock Classes="muted" Text="アセット" /><TextBlock Classes="value" Text="{Binding AssetCount}" /></StackPanel></Border>
+          <Border Classes="tile"><StackPanel><TextBlock Classes="muted" Text="対応アバター" /><TextBlock Classes="value" Text="{Binding AvatarCount}" /></StackPanel></Border>
+          <Border Classes="tile"><StackPanel><TextBlock Classes="muted" Text="unitypackage" /><TextBlock Classes="value" Text="{Binding PackageCount}" /></StackPanel></Border>
+          <Border Classes="tile"><StackPanel><TextBlock Classes="muted" Text="管理フォルダの使用量" /><TextBlock Classes="value" Text="{Binding Size}" /></StackPanel></Border>
+        </UniformGrid>
+        <Border Classes="warn" Margin="0,12,0,0" IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Note}" /></Border>
+        <StackPanel IsVisible="{Binding Categories.Count}">
+          <TextBlock Classes="section" Text="カテゴリごとの件数" />
+          <ItemsControl ItemsSource="{Binding Categories}" ItemTemplate="{StaticResource BarRow}" />
         </StackPanel>
-      </Border>
-      <Border Classes="group">
-        <StackPanel>
-          <TextBlock Classes="section" Text="その他" />
-          <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="外すと、BOOTHとの通信と、検索結果を自動で開く動作を止めます。" IsChecked="{Binding UseBooth}" />
-          <CheckBox Content="連携スクリプトは確認せずに追加・更新する" IsChecked="{Binding Import.AutoInstall}" />
-          <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+        <StackPanel IsVisible="{Binding Shops.Count}">
+          <TextBlock Classes="section" Text="ショップごとの件数（多い順に10件まで）" />
+          <ItemsControl ItemsSource="{Binding Shops}" ItemTemplate="{StaticResource BarRow}" />
         </StackPanel>
-      </Border>
-      <Border Classes="group" Padding="0,14,0,0">
+      </StackPanel></Grid>
+    </ScrollViewer>
+
+    <!-- 右: デバッグログ -->
+    <DockPanel x:Name="LogPage" Grid.Column="1" Margin="36,24" IsVisible="{Binding IsLogPage}">
+      <TextBlock DockPanel.Dock="Top" Classes="title" Text="デバッグログ" Margin="0,0,0,18" />
+      <Border DockPanel.Dock="Top" Classes="row">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Classes="muted" Text="{Binding Version}" VerticalAlignment="Center" />
-          <Button Grid.Column="1" Classes="initial" Content="閉じる" Command="{Binding CloseCommand}" />
+          <StackPanel>
+            <TextBlock Text="ログをファイルに残す" />
+            <TextBlock Classes="muted" Text="7日を過ぎたものは自動で消します。ファイルの場所やアセットの名前が含まれます" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding Log.WritesFile}" AutomationProperties.Name="ログをファイルに残す" />
         </Grid>
       </Border>
-    </StackPanel>
-  </Border>
+      <Border DockPanel.Dock="Top" Classes="warn" Margin="0,5,0,0" IsVisible="{Binding Log.Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Log.Error}" /></Border>
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,9,0,12">
+        <Button Content="コピー" ToolTip.Tip="表示しているログをすべてコピーする" Click="OnCopyClick" />
+        <Button Content="ログのフォルダを開く" Command="{Binding Log.OpenFolderCommand}" />
+        <Button Content="表示を消す" ToolTip.Tip="ファイルは消えません" Command="{Binding Log.ClearCommand}" />
+      </StackPanel>
+      <Border Classes="tile" Margin="0" Padding="6">
+        <ListBox x:Name="LogList" ItemsSource="{Binding Log.Entries}" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Padding" Value="10,4" />
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate><TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" /></DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+    </DockPanel>
+  </Grid>
 </UserControl>

@@ -393,11 +393,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     // ---- 設定と保存場所
 
+    partial void OnSettingsChanged(SettingsViewModel? oldValue, SettingsViewModel? newValue) => oldValue?.Dispose();
+
     [RelayCommand]
     private void OpenSettings()
     {
         Status = "";
-        Settings = new SettingsViewModel(Theme, Import, _boothSettingsPath, _library.Files.Folder, OpenStorageCommand, () => Settings = null);
+        Settings = new SettingsViewModel(Theme, Import, new StatsViewModel(_library), new LogViewModel(_log, _shell), _boothSettingsPath, _library.Files.Folder, OpenStorageCommand, () => Settings = null);
     }
 
     [RelayCommand]

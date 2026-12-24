@@ -16,7 +16,7 @@ public sealed record LogEntry(DateTime Time, LogLevel Level, string Text)
 /// <remarks>認証情報とUnityの起動引数は渡さないこと。記録できないことを理由に、元の処理を止めない。</remarks>
 public sealed class AppLog
 {
-    private const int MaxEntries = 1000;
+    public const int MaxEntries = 1000;
     private const int DaysToKeep = 7;
 
     private readonly Lock _lock = new();

@@ -42,7 +42,8 @@
     </Style>
   </Window.Styles>
   <Panel>
-    <Grid ColumnDefinitions="220,*,330" RowDefinitions="*,Auto">
+    <!-- 設定を開いている間は隠す。見えない一覧まで描き直すと、テーマの切り替えが遅くなるため -->
+    <Grid ColumnDefinitions="220,*,330" RowDefinitions="*,Auto" IsVisible="{Binding Settings, Converter={x:Static ObjectConverters.IsNull}}">
 
       <!-- 左: 絞り込み -->
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,16">
@@ -246,7 +247,7 @@
 
     <Border Background="#99000000" IsVisible="{Binding Editor, Converter={x:Static ObjectConverters.IsNotNull}}"><v:EditorDialog x:Name="EditorView" DataContext="{Binding Editor}" /></Border>
     <Border Background="#99000000" IsVisible="{Binding Manage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:ManageDialog x:Name="ManageView" DataContext="{Binding Manage}" /></Border>
-    <Border Background="#99000000" IsVisible="{Binding Settings, Converter={x:Static ObjectConverters.IsNotNull}}"><v:SettingsDialog x:Name="SettingsView" DataContext="{Binding Settings}" /></Border>
+    <Panel IsVisible="{Binding Settings, Converter={x:Static ObjectConverters.IsNotNull}}"><v:SettingsDialog x:Name="SettingsView" DataContext="{Binding Settings}" /></Panel>
     <Border Background="#99000000" IsVisible="{Binding Storage, Converter={x:Static ObjectConverters.IsNotNull}}"><v:StorageDialog x:Name="StorageView" DataContext="{Binding Storage}" /></Border>
     <Border Background="#99000000" IsVisible="{Binding DeleteTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
       <Border x:Name="DeleteView" Classes="dialog" Width="500">
