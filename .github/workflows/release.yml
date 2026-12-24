@@ -1,4 +1,5 @@
-# 手動で実行する。テスト、exeの作成、タグ付け、リリースの公開までを行う
+# 手動で実行すると、テスト、exeとインストーラーの作成、タグ付け、リリースの公開までを行う
+# インストーラーかこのファイルを変えるPRでは、公開の手前までを確かめる
 name: リリース
 
 on:
@@ -7,26 +8,29 @@ on:
       version:
         description: "番号（例: 0.6.0-pre.1。「-」を含むとprereleaseになる）"
         required: true
+  pull_request:
+    paths: [installer/**, .github/workflows/release.yml]
 
 permissions:
-  contents: write # タグとリリースの作成に必要
+  contents: read
 
-concurrency: release
+concurrency: release-${{ github.event_name }}-${{ github.ref }}
 
 env:
-  VERSION: ${{ inputs.version }}
+  VERSION: ${{ inputs.version || '0.0.0-pre.0' }}
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15 # 止まらなくなったときに無料枠を使い切らないため
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
 
       - name: 番号を確かめる
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: version
         run: |
           VERSION="${VERSION#v}"
           number='(0|[1-9][0-9]*)'
@@ -39,6 +43,7 @@ jobs:
             exit 1
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -52,13 +57,129 @@ jobs:
           dotnet publish src/AvatarAssetLoader.App -c Release -r win-x64 --self-contained true \
             -p:Version="$VERSION" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
             -p:PublishReadyToRun=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
-          zip -j "AvatarAssetLoader-v$VERSION-win-x64.zip" publish/AvatarAssetLoader.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: publish/AvatarAssetLoader.exe
+          retention-days: 1
+
+  # Inno SetupはWindowsでしか動かない
+  installer:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: exe
+          path: publish
+
+      - name: インストーラーを作成
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $common = "/Qp", "/DAppVersion=$env:VERSION", "/DExe=$PWD\publish\AvatarAssetLoader.exe"
+          & $iscc @common installer\AvatarAssetLoader.iss
+          if ($LASTEXITCODE) { exit 1 }
+          & $iscc @common /DOffline installer\AvatarAssetLoader.iss
+          if ($LASTEXITCODE) { exit 1 }
+          # 確認用。ダウンロード元だけを、次の手順で動かす仮の配布元に変える
+          & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.exe "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: インストール、更新、アンインストールを確かめる
+        run: |
+          $ErrorActionPreference = "Stop"
+          $source = "publish\AvatarAssetLoader.exe"
+          $app = "$env:LOCALAPPDATA\Programs\AvatarAssetLoader"
+          $exe = "$app\AvatarAssetLoader.exe"
+          $data = "$env:LOCALAPPDATA\AvatarAssetLoader"
+          $offline = "installer\output\AvatarAssetLoader-v$env:VERSION-setup-offline.exe"
+          $online = "installer\check\AvatarAssetLoader-v$env:VERSION-setup.exe"
+
+          function Check($name, $ok) { if ($ok) { "ok  $name" } else { throw "NG  $name" } }
+          function IsSame { (Get-FileHash $exe).Hash -eq (Get-FileHash $source).Hash }
+          function Run($file) {
+            $p = Start-Process $file -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\setup.log" -PassThru
+            $null = $p.Handle # 終了コードを読むために必要
+            if (-not $p.WaitForExit(180000)) { throw "終わらない: $file" }
+            $p.ExitCode
+          }
+          function StartApp {
+            $p = Start-Process $exe -PassThru
+            foreach ($i in 1..60) {
+              Start-Sleep 1
+              if ($p.HasExited) { throw "アプリが終了した: $($p.ExitCode)" }
+              if ((Test-Path "$data\library.db") -and $p.MainWindowHandle -ne 0) { return $p }
+              $p.Refresh()
+            }
+            throw "アプリの画面が出ない"
+          }
+
+          Check "本体入りで入る" ((Run $offline) -eq 0 -and (IsSame))
+          Check "スタートメニューに出る" (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\AvatarAssetLoader.lnk")
+          $p = StartApp
+          Check "起動する" $true
+          Stop-Process $p; $p.WaitForExit()
+
+          Move-Item $data "$env:LOCALAPPDATA\AssetLoader"
+          Set-Content "$env:LOCALAPPDATA\AssetLoader\mark.txt" "x"
+          $p = StartApp
+          Check "前の名前のデータを移す" ((Test-Path "$data\mark.txt") -and -not (Test-Path "$env:LOCALAPPDATA\AssetLoader"))
+
+          $server = Start-Process python -ArgumentList "-m", "http.server", "8123", "--bind", "127.0.0.1", "--directory", "publish" -PassThru
+          Start-Sleep 3
+          Check "起動中でも、ダウンロードして更新できる" ((Run $online) -eq 0 -and (IsSame))
+          Check "更新の前にアプリを閉じる" $p.WaitForExit(1000)
+          Set-Content $exe "古い版の代わり"
+          Check "ダウンロードしたものに置き換わる" ((Run $online) -eq 0 -and (IsSame))
+
+          Copy-Item $source original.exe
+          Add-Content $source "x"
+          Check "中身が違えば入れない" ((Run $online) -ne 0)
+          Move-Item original.exe $source -Force
+          Check "入れなかったときは、前のexeが残る" (IsSame)
+          Stop-Process $server
+          Check "配布元につながらなければ入れない" ((Run $online) -ne 0 -and (IsSame))
+
+          Check "アンインストールできる" ((Run "$app\unins000.exe") -eq 0)
+          foreach ($i in 1..20) { if (Test-Path $exe) { Start-Sleep 1 } }
+          Check "exeが消え、登録データは残る" (-not (Test-Path $exe) -and (Test-Path "$data\library.db") -and (Test-Path "$data\mark.txt"))
+
+      - name: 失敗したときの記録
+        if: failure()
+        run: Get-Content setup.log, "$env:LOCALAPPDATA\AvatarAssetLoader\logs\*.log" -Tail 80 -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: installer/output/*.exe
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build, installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # タグとリリースの作成に必要
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
 
       - name: リリースを公開
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
+          zip -j "AvatarAssetLoader-v$VERSION-win-x64.zip" AvatarAssetLoader.exe
           options=()
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "v$VERSION" "AvatarAssetLoader-v$VERSION-win-x64.zip" \
+          gh release create "v$VERSION" *.exe *.zip \
             --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes "${options[@]}"
