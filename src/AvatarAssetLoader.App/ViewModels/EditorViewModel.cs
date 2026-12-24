@@ -229,7 +229,7 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         var words = SearchWords;
         if (words.Length == 0) BoothMessage = "検索する名前を入力してください。";
-        else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました！ 商品ページのURLを貼り付けてください。BOOTHの商品でなければ、空欄のままで大丈夫です。";
+        else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました。商品ページのURLを貼り付けてください。";
         else
         {
             _log.Warning("Failed to open the browser.");
