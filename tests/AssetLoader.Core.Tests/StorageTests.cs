@@ -186,4 +186,14 @@ public class StorageTests : TempFolder
         Assert.Equal(5, AssetFolderMover.GetSize(folder));
         Assert.Throws<OperationCanceledException>(() => AssetFolderMover.GetSize(folder, new CancellationToken(true)));
     }
+
+    [Fact]
+    public void アセットの容量には点で始まるものも含める()
+    {
+        var asset = Directory.CreateDirectory(Path.Combine(Root, "asset")).FullName;
+        Directory.CreateDirectory(Path.Combine(asset, ".textures"));
+        File.WriteAllText(Path.Combine(asset, "a.txt"), "123");
+        File.WriteAllText(Path.Combine(asset, ".textures", "b.png"), "12345");
+        Assert.Equal(8, AssetFolderMover.GetAssetSize(asset));
+    }
 }
