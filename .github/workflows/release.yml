@@ -110,8 +110,8 @@ jobs:
 
           function Check($name, $ok) { if ($ok) { "ok  $name" } else { throw "NG  $name" } }
           function IsSame { (Get-FileHash $exe).Hash -eq (Get-FileHash $source).Hash }
-          function Run($file) {
-            $p = Start-Process $file -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\setup-$(Get-Date -Format HHmmss).log" -PassThru
+          function Run($file, $option) {
+            $p = Start-Process $file -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\setup-$(Get-Date -Format HHmmss).log") + $option) -PassThru
             $null = $p.Handle # 終了コードを読むために必要
             if (-not $p.WaitForExit(180000)) { throw "終わらない: $file" }
             $p.ExitCode
@@ -125,6 +125,15 @@ jobs:
               $p.Refresh()
             }
             throw "アプリの画面が出ない"
+          }
+
+          function IsReopened {
+            foreach ($i in 1..60) {
+              $p = Get-Process AvatarAssetLoader -ErrorAction SilentlyContinue
+              if ($p -and $p.MainWindowHandle -ne 0) { Stop-Process $p; $p.WaitForExit(); return $true }
+              Start-Sleep 1
+            }
+            $false
           }
 
           Check "本体入りで入る" ((Run $offline) -eq 0 -and (IsSame))
@@ -152,6 +161,12 @@ jobs:
           Check "入れなかったときは、前のexeが残る" (IsSame)
           Stop-Process $server
           Check "配布元につながらなければ入れない" ((Run $online) -ne 0 -and (IsSame))
+          Check "ふつうに入れたときは、アプリを開かない" (-not (Get-Process AvatarAssetLoader -ErrorAction SilentlyContinue))
+
+          $p = StartApp
+          Check "アプリからの更新で、閉じて入れ替える" ((Run $offline "/UPDATE=1") -eq 0 -and $p.WaitForExit(1000) -and (IsSame))
+          Check "終わると開き直す" (IsReopened)
+          Check "更新に失敗しても、前の版を開き直す" ((Run $online "/UPDATE=1") -ne 0 -and (IsReopened))
 
           Check "アンインストールできる" ((Run "$app\unins000.exe") -eq 0)
           foreach ($i in 1..20) { if (Test-Path $exe) { Start-Sleep 1 } }
@@ -181,6 +196,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
@@ -189,7 +206,43 @@ jobs:
         run: |
           zip -j "AvatarAssetLoader-v$VERSION-win-x64.zip" AvatarAssetLoader.exe
           rm AvatarAssetLoader.exe
-          options=()
+          # 「開発記録.md」の、この版の「更新内容」を先頭に載せる
+          awk -v head="## v${VERSION%%-*}" '
+            /^## / { on = index($0, head) == 1 && substr($0, length(head) + 1) !~ /^[0-9.]/; notes = 0 }
+            /^### / { notes = $0 ~ /^### 更新内容/ }
+            on && notes' docs/開発記録.md > notes.md
+          options=(--notes-file notes.md)
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
           gh release create "v$VERSION" *.exe *.7z *.zip \
             --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes "${options[@]}"
+
+  # アプリが読むアップデートの情報を、GitHub Pagesに置く。リポジトリを公開するまでは行わない
+  pages:
+    needs: publish
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write # GitHub Pagesへの公開に必要
+    environment: github-pages
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: アップデートの情報を作る
+        run: |
+          mkdir site
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            def newest: sort_by(.published_at) | last | if . == null then null else
+              (.assets[] | select(.name | endswith("-setup-offline.exe"))) as $file
+              | {version: (.tag_name | ltrimstr("v")), url: $file.browser_download_url, sha256: ($file.digest | ltrimstr("sha256:"))} end;
+            map(select(.draft | not)) | {stable: (map(select(.prerelease | not)) | newest), pre: (map(select(.prerelease)) | newest)}
+          ' > site/update.json
+          jq -e '.stable // .pre' site/update.json
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - uses: actions/deploy-pages@v5

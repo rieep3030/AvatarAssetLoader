@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Unity/AvatarAssetLoaderBridge.cs.txt" LogicalName="AvatarAssetLoaderBridge.cs" WithCulture="false" />
+    <EmbeddedResource Include="../../docs/開発記録.md" LogicalName="ReleaseNotes.md" WithCulture="false" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
