@@ -1,0 +1,155 @@
+using System.Diagnostics;
+using AvatarAssetLoader.Core.Packages;
+
+namespace AvatarAssetLoader.Core.Tests;
+
+public class PackageTests : TempFolder
+{
+    private async Task<MergePlan> Plan(params string[] files) =>
+        MergePlan.Create(await Task.WhenAll(files.Select(f => PackageReader.ReadAsync(f))));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("./")]
+    public async Task 中身を読み取れる(string prefix)
+    {
+        var p = await PackageReader.ReadAsync(MakePackage("a.unitypackage", prefix, (1, "Assets/A", null), (2, "Assets/A/日本語.png", "x")));
+        Assert.Equal(["Assets/A", "Assets/A/日本語.png"], p.Assets.Select(a => a.Path));
+        Assert.Equal([true, false], p.Assets.Select(a => a.IsFolder));
+    }
+
+    [Fact]
+    public async Task 結合すると全アセットが入り元ファイルは変わらない()
+    {
+        var a = MakePackage("a.unitypackage", (1, "Assets/A/a.png", "aaa"));
+        var b = MakePackage("b.unitypackage", (2, "Assets/B/b.png", "bbb"));
+        var before = (File.ReadAllBytes(a), File.ReadAllBytes(b));
+
+        var output = await PackageMerger.MergeAsync(await Plan(a, b), Path.Combine(Root, "out"));
+
+        var merged = await PackageReader.ReadAsync(output);
+        Assert.Equal(["Assets/A/a.png", "Assets/B/b.png"], merged.Assets.Select(x => x.Path));
+        Assert.Equal((await PackageReader.ReadAsync(a)).Assets[0], merged.Assets[0]);
+        Assert.Equal(before.Item1, File.ReadAllBytes(a));
+        Assert.Equal(before.Item2, File.ReadAllBytes(b));
+    }
+
+    [Fact]
+    public async Task 結合ファイルを標準のtarで展開できる()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var output = await PackageMerger.MergeAsync(await Plan(
+            MakePackage("a.unitypackage", (1, "Assets/a.png", "aaa")), MakePackage("b.unitypackage", (2, "Assets/b.png", "bbb"))), Root);
+        using var tar = Process.Start(new ProcessStartInfo("tar", ["-tzf", output]) { RedirectStandardOutput = true })!;
+        var lines = (await tar.StandardOutput.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        await tar.WaitForExitAsync();
+        Assert.Equal(0, tar.ExitCode);
+        Assert.Equal(8, lines.Length);
+    }
+
+    [Fact]
+    public async Task 大きなファイルも内容を保って結合し一時ファイルを残さない()
+    {
+        var big = new string('あ', 15_000_000); // UTF-8で45MB
+        var a = MakePackage("a.unitypackage", (1, "Assets/big.bin", big));
+        var output = Path.Combine(Root, "out");
+        var merged = await PackageReader.ReadAsync(await PackageMerger.MergeAsync(await Plan(a, MakePackage("b.unitypackage", (2, "Assets/b", "b"))), output));
+        Assert.Equal((await PackageReader.ReadAsync(a)).Assets[0], merged.Assets[0]);
+        Assert.Single(Directory.GetFiles(output));
+    }
+
+    [Fact]
+    public async Task 内容まで同じ重複は警告せず1つにまとめる()
+    {
+        var plan = await Plan(MakePackage("a.unitypackage", (1, "Assets/s.shader", "x")), MakePackage("b.unitypackage", (1, "Assets/s.shader", "x")));
+        Assert.Empty(plan.Conflicts);
+        Assert.Single((await PackageReader.ReadAsync(await PackageMerger.MergeAsync(plan, Root))).Assets);
+    }
+
+    [Fact]
+    public async Task 内容が違えば警告し後ろを優先する()
+    {
+        var a = MakePackage("a.unitypackage", (1, "Assets/s.shader", "old"));
+        var b = MakePackage("b.unitypackage", (1, "Assets/s.shader", "new"));
+        var plan = await Plan(a, b);
+
+        var c = Assert.Single(plan.Conflicts);
+        Assert.Equal((ConflictKind.DifferentContent, "b.unitypackage"), (c.Kind, c.Winner));
+        var merged = await PackageReader.ReadAsync(await PackageMerger.MergeAsync(plan, Root));
+        Assert.Equal((await PackageReader.ReadAsync(b)).Assets, merged.Assets);
+    }
+
+    [Fact]
+    public async Task 保存先だけ同じ場合も警告し後ろだけを残す()
+    {
+        var plan = await Plan(MakePackage("a.unitypackage", (1, "Assets/x.png", "a")), MakePackage("b.unitypackage", (2, "Assets/X.png", "b")));
+        Assert.Equal(ConflictKind.SharedPath, Assert.Single(plan.Conflicts).Kind);
+        var merged = await PackageReader.ReadAsync(await PackageMerger.MergeAsync(plan, Root));
+        Assert.Equal(FakeGuid(2), Assert.Single(merged.Assets).Guid);
+    }
+
+    [Fact]
+    public async Task フォルダの重なりは警告しない()
+    {
+        var plan = await Plan(MakePackage("a.unitypackage", (1, "Assets/T", null)), MakePackage("b.unitypackage", (2, "Assets/T", null)));
+        Assert.Empty(plan.Conflicts);
+    }
+
+    [Fact]
+    public async Task 一件だけなら元のファイルをそのまま使う()
+    {
+        var a = MakePackage("a.unitypackage", (1, "Assets/a.png", "a"));
+        Assert.Equal(a, await PackageMerger.MergeAsync(await Plan(a), Root));
+    }
+
+    [Fact]
+    public async Task 壊れたファイルは名前つきで失敗する()
+    {
+        var text = Path.Combine(Root, "text.unitypackage");
+        File.WriteAllText(text, "これはパッケージではない");
+        var ex = await Assert.ThrowsAsync<PackageException>(() => PackageReader.ReadAsync(text));
+        Assert.Contains("text.unitypackage", ex.Message);
+    }
+
+    [Fact]
+    public async Task 途中で切れたファイルは失敗する()
+    {
+        var noise = Convert.ToBase64String(new Random(1).GetItems(Enumerable.Range(0, 256).Select(i => (byte)i).ToArray(), 200_000));
+        var full = MakePackage("full.unitypackage", (1, "Assets/a.bin", noise), (2, "Assets/b.bin", noise + "2"));
+        var bytes = File.ReadAllBytes(full);
+        foreach (var ratio in new[] { 0.3, 0.6, 0.9 })
+        {
+            var cut = Path.Combine(Root, "cut.unitypackage");
+            File.WriteAllBytes(cut, bytes[..(int)(bytes.Length * ratio)]);
+            await Assert.ThrowsAsync<PackageException>(() => PackageReader.ReadAsync(cut));
+        }
+    }
+
+    [Theory]
+    [InlineData("Assets/../../evil.cs")]
+    [InlineData("/etc/evil")]
+    [InlineData("C:/evil")]
+    public async Task プロジェクト外を指す保存先は拒否する(string path) =>
+        await Assert.ThrowsAsync<PackageException>(() => PackageReader.ReadAsync(MakePackage("e.unitypackage", (1, path, "x"))));
+
+    [Fact]
+    public async Task 確認後に変更されたら中止し途中のファイルを残さない()
+    {
+        var a = MakePackage("a.unitypackage", (1, "Assets/a.png", "a"));
+        var plan = await Plan(a, MakePackage("b.unitypackage", (2, "Assets/b.png", "b")));
+        File.AppendAllText(a, "x");
+        var output = Path.Combine(Root, "out");
+        await Assert.ThrowsAsync<PackageException>(() => PackageMerger.MergeAsync(plan, output));
+        Assert.Empty(Directory.GetFiles(output));
+    }
+
+    [Fact]
+    public void 古い結合ファイルだけを消す()
+    {
+        string[] names = ["merged-old.unitypackage", "merged-new.unitypackage", "other.unitypackage"];
+        foreach (var n in names) File.WriteAllText(Path.Combine(Root, n), "");
+        foreach (var n in new[] { names[0], names[2] }) File.SetLastWriteTimeUtc(Path.Combine(Root, n), DateTime.UtcNow.AddDays(-2));
+        PackageMerger.DeleteOld(Root);
+        Assert.Equal([names[1], names[2]], Directory.GetFiles(Root).Select(Path.GetFileName).Order());
+    }
+}

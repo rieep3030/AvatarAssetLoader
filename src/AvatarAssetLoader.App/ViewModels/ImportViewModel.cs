@@ -1,0 +1,493 @@
+using System.Collections.ObjectModel;
+using AvatarAssetLoader.Core;
+using AvatarAssetLoader.Core.Packages;
+using AvatarAssetLoader.Core.Unity;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace AvatarAssetLoader.ViewModels;
+
+public sealed record QueueItem(UnityPackage Package)
+{
+    public string Name => Package.Name;
+    public string FilePath => Package.FilePath;
+    public string Size => FileSize.Format(Package.Length);
+}
+
+/// <param name="project">nullはOSの関連付けで開くことを表す。</param>
+public sealed partial class Destination(UnityProject? project) : ObservableObject
+{
+    public UnityProject? Project { get; } = project;
+    public string Label => Project is null ? "関連付けで開く（Unityが1つのとき）" : $"{Project.Name}　（Unity {Project.Version}）";
+
+    /// <summary>起動中のUnityのプロセス番号。起動していなければnull。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRunning))]
+    private int? _processId;
+
+    public bool IsRunning => ProcessId is not null;
+}
+
+/// <summary>インポートリストと、Unityへの受け渡し。</summary>
+public sealed partial class ImportViewModel : ObservableObject
+{
+    private readonly IShell _shell;
+    private readonly UnityBridge _bridge;
+    private readonly ProjectList _projects;
+    private readonly AppLog _log;
+    private readonly string _tempFolder;
+    private readonly TimeSpan _timeout;
+    private readonly TimeSpan _connectTimeout;
+    private readonly UnityDetector _detector;
+    private readonly string _settingsPath;
+    private readonly BridgeSettings _settings;
+    private readonly HashSet<string> _hidden = new(StringComparer.OrdinalIgnoreCase); // 今回の起動中に一覧から外したもの
+    private TaskCompletionSource<bool>? _answer;
+    private bool _detecting;
+    private CancellationTokenSource? _running;
+    private MergePlan? _plan;
+
+    [ObservableProperty] private bool _isOpen;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ImportCommand))]
+    private Destination? _selectedDestination;
+
+    /// <summary>連携スクリプトの追加を尋ねる文。空でない間、確認を表示する。</summary>
+    [ObservableProperty] private string _installQuestion = "";
+    [ObservableProperty] private bool _rememberAnswer;
+    [ObservableProperty] private bool _autoInstall;
+    [ObservableProperty] private string _connection = "";
+    [ObservableProperty] private bool _canInstall;
+    [ObservableProperty] private bool _canUninstall;
+    [ObservableProperty] private string _message = "";
+
+    /// <summary>ドラッグで渡せる状態になったファイル。リストが変わると作り直しになる。</summary>
+    [ObservableProperty] private string? _readyFile;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddFilesCommand), nameof(RemoveCommand), nameof(MoveUpCommand), nameof(ClearCommand),
+        nameof(AddProjectCommand), nameof(RemoveProjectCommand), nameof(InstallCommand), nameof(UninstallCommand), nameof(ImportCommand), nameof(PrepareDragCommand))]
+    private bool _isBusy;
+
+    public ImportViewModel(IShell shell, string dataFolder, AppLog log, UnityBridge? bridge = null, UnityDetector? detector = null, TimeSpan? timeout = null)
+    {
+        (_shell, _log) = (shell, log);
+        _bridge = bridge ?? new UnityBridge();
+        _projects = new ProjectList(Path.Combine(dataFolder, "projects.json"));
+        _detector = detector ?? new UnityDetector();
+        _settingsPath = Path.Combine(dataFolder, "bridge.json");
+        _settings = BridgeSettings.Load(_settingsPath);
+        _autoInstall = _settings.AutoInstall;
+        _tempFolder = Path.Combine(dataFolder, "temp");
+        _timeout = timeout ?? TimeSpan.FromSeconds(30);
+        _connectTimeout = timeout ?? TimeSpan.FromMinutes(3);
+
+        PackageMerger.DeleteOld(_tempFolder);
+        Destinations = [.. _projects.Load().Select(p => new Destination(p)), new Destination(null)];
+        SelectedDestination = Destinations[0];
+    }
+
+    public ObservableCollection<QueueItem> Queue { get; } = [];
+    public ObservableCollection<string> Conflicts { get; } = [];
+    public ObservableCollection<Destination> Destinations { get; }
+
+    public bool HasQueue => Queue.Count > 0;
+    public bool HasConflicts => Conflicts.Count > 0;
+    public bool IsProject => SelectedDestination?.Project is not null;
+    public string QueueLabel => $"インポートリスト　{Queue.Count}件";
+    public string ImportLabel => Queue.Count > 1 ? $"{Queue.Count}件を結合して読み込む" : "読み込む";
+    public string InstallPath => UnityBridge.ScriptRelativePath;
+
+    private bool NotBusy => !IsBusy;
+    private bool CanPrepare => !IsBusy && HasQueue;
+    private bool CanImport => CanPrepare && SelectedDestination is not null;
+
+    // ---- リスト
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private async Task AddFiles()
+    {
+        var paths = await _shell.PickPackagesAsync();
+        if (paths.Count == 0) return;
+        await Open(); // 確認中の表示と、追加できなかった理由を見せる
+        await AddPathsAsync(paths);
+    }
+
+    public Task AddPathsAsync(IReadOnlyList<string> paths) => RunAsync("ファイルを確認しています…", "Adding packages", async ct =>
+    {
+        var errors = new List<string>();
+        foreach (var path in paths)
+        {
+            if (Queue.Any(q => string.Equals(q.FilePath, path, StringComparison.OrdinalIgnoreCase))) continue;
+            if (!path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
+            {
+                _log.Warning($"Not a unitypackage. file=\"{Path.GetFileName(path)}\"");
+                errors.Add($"「{Path.GetFileName(path)}」はunitypackageではないため、追加しませんでした。");
+                continue;
+            }
+            try
+            {
+                Queue.Add(new QueueItem(await PackageReader.ReadAsync(path, ct)));
+                _log.Info($"Package added to the import list. file=\"{Path.GetFileName(path)}\"");
+            }
+            catch (PackageException ex)
+            {
+                _log.Warning($"Failed to read the package. file=\"{Path.GetFileName(path)}\"", ex);
+                errors.Add(ex.Message);
+            }
+            finally
+            {
+                QueueChanged();
+            }
+        }
+        return string.Join("\n", errors);
+    });
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private void Remove(QueueItem item)
+    {
+        Queue.Remove(item);
+        QueueChanged();
+    }
+
+    private bool CanMoveUp(QueueItem? item) => NotBusy && item is not null && Queue.IndexOf(item) > 0;
+
+    [RelayCommand(CanExecute = nameof(CanMoveUp))]
+    private void MoveUp(QueueItem item)
+    {
+        var index = Queue.IndexOf(item);
+        if (index <= 0) return;
+        Queue.Move(index, index - 1);
+        QueueChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private void Clear()
+    {
+        Queue.Clear();
+        QueueChanged();
+    }
+
+    private void QueueChanged()
+    {
+        ReadyFile = null;
+        Message = "";
+        _plan = HasQueue ? MergePlan.Create(Queue.Select(q => q.Package).ToList()) : null;
+
+        Conflicts.Clear();
+        foreach (var c in _plan?.Conflicts ?? [])
+        {
+            var reason = c.Kind == ConflictKind.DifferentContent ? "同じアセットで内容か保存先が違います" : "別のアセットが同じ保存先を使います";
+            Conflicts.Add($"{c.Path}\n{reason}（{string.Join("、", c.Packages)}）→ {c.Winner} を使います");
+        }
+
+        OnPropertyChanged(nameof(HasQueue));
+        OnPropertyChanged(nameof(HasConflicts));
+        OnPropertyChanged(nameof(QueueLabel));
+        OnPropertyChanged(nameof(ImportLabel));
+        MoveUpCommand.NotifyCanExecuteChanged();
+        ImportCommand.NotifyCanExecuteChanged();
+        PrepareDragCommand.NotifyCanExecuteChanged();
+    }
+
+    // ---- 読み込み先
+
+    partial void OnSelectedDestinationChanged(Destination? value)
+    {
+        Message = "";
+        OnPropertyChanged(nameof(IsProject));
+        RefreshConnection();
+    }
+
+    partial void OnAutoInstallChanged(bool value)
+    {
+        _settings.AutoInstall = value;
+        _settings.Save(_settingsPath);
+    }
+
+    /// <summary>起動中のUnityを調べ、開いているプロジェクトを一覧へ加える。</summary>
+    public async Task DetectAsync()
+    {
+        if (_detecting) return;
+        _detecting = true;
+        try
+        {
+            var running = await Task.Run(_detector.Find);
+            var added = false;
+            foreach (var unity in running.Where(r => !_hidden.Contains(r.Project.FolderPath) && FindDestination(r.Project) is null))
+            {
+                Destinations.Insert(Destinations.Count - 1, new Destination(unity.Project));
+                added = true;
+            }
+            foreach (var d in Destinations.Where(d => d.Project is not null))
+                d.ProcessId = running.FirstOrDefault(r => r.Project.IsSameFolder(d.Project!))?.ProcessId;
+            if (added) SaveProjects();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            // 検知できなくても、「プロジェクトを追加」からの手動の操作は続けられる
+        }
+        finally
+        {
+            _detecting = false;
+        }
+        if (!IsBusy) RefreshConnection();
+    }
+
+    private Destination? FindDestination(UnityProject project) => Destinations.FirstOrDefault(d => d.Project?.IsSameFolder(project) == true);
+
+    // 選択中のプロジェクトが起動していなければ選び直す。複数起動しているときは、取り違えを防ぐため利用者に選んでもらう
+    private void ChooseRunning()
+    {
+        if (SelectedDestination is { IsRunning: true }) return;
+        var running = Destinations.Where(d => d.IsRunning).ToList();
+        if (running.Count > 0) SelectedDestination = running.Count == 1 ? running[0] : null;
+    }
+
+    /// <summary>Unityの起動や終了を反映する。画面を開いている間、定期的に呼ばれる。</summary>
+    public void RefreshConnection()
+    {
+        if (SelectedDestination is null)
+        {
+            Connection = "Unityが複数開いています。読み込み先を選んでください。";
+            CanInstall = CanUninstall = false;
+            return;
+        }
+        if (SelectedDestination.Project is not { } project)
+        {
+            Connection = "Windowsが選んだUnityで開きます。複数開いている場合は、別のプロジェクトに入ることがあります。";
+            CanInstall = CanUninstall = false;
+            return;
+        }
+        try
+        {
+            var state = _bridge.GetState(project);
+            CanInstall = state != BridgeState.Installed;
+            CanUninstall = state != BridgeState.NotInstalled;
+            Connection = state switch
+            {
+                BridgeState.NotInstalled when _settings.IsExcluded(project) => "連携スクリプトを取り外したプロジェクトです。自動では追加しません。",
+                BridgeState.NotInstalled => "連携スクリプトがまだありません。読み込むときに追加できます。",
+                BridgeState.Outdated => "連携スクリプトの版が違います。読み込むときに更新できます。",
+                _ => _bridge.IsConnected(project) ? "接続済み" : "Unityと接続していません。プロジェクトを開くか、開いている場合はUnityの画面を一度クリックしてください。",
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            CanInstall = CanUninstall = false;
+            Connection = $"プロジェクトを確認できません。（{ex.Message}）";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private async Task AddProject()
+    {
+        if (await _shell.PickFolderAsync("Unityプロジェクトのフォルダを選ぶ") is not { } folder) return;
+        if (UnityProject.TryOpen(folder) is not { } project)
+        {
+            _log.Warning($"Not a Unity project. path=\"{folder}\"");
+            Message = "Unityプロジェクトではありません。AssetsとProjectSettingsが入っているフォルダを選んでください。";
+            return;
+        }
+
+        _hidden.Remove(project.FolderPath);
+        var existing = FindDestination(project);
+        if (existing is null)
+        {
+            existing = new Destination(project);
+            Destinations.Insert(Destinations.Count - 1, existing);
+            SaveProjects();
+        }
+        SelectedDestination = existing;
+        await DetectAsync();
+    }
+
+    /// <summary>一覧から外すだけで、プロジェクトのファイルには触れない。</summary>
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private void RemoveProject()
+    {
+        if (SelectedDestination is not { Project: not null } target) return;
+        _hidden.Add(target.Project.FolderPath);
+        SelectedDestination = Destinations.First(d => d != target);
+        Destinations.Remove(target);
+        SaveProjects();
+    }
+
+    private void SaveProjects() => _projects.Save(Destinations.Select(d => d.Project).OfType<UnityProject>());
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private void Install()
+    {
+        ChangeBridge(_bridge.Install, excluded: false, "連携スクリプトを追加しました。Unityが読み込むと接続されます。");
+        if (SelectedDestination?.ProcessId is { } pid) UnityBridge.BringToFront(pid);
+    }
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private void Uninstall() => ChangeBridge(_bridge.Uninstall, excluded: true, "連携スクリプトを取り外しました。このプロジェクトには自動で追加しません。");
+
+    private void ChangeBridge(Action<UnityProject> action, bool excluded, string done)
+    {
+        if (SelectedDestination?.Project is not { } project) return;
+        try
+        {
+            action(project);
+            _settings.SetExcluded(project, excluded);
+            _settings.Save(_settingsPath);
+            _log.Info($"Bridge script {(excluded ? "removed" : "installed")}. project=\"{project.Name}\"");
+            Message = done;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error($"Failed to change the project. project=\"{project.Name}\"", ex);
+            Message = $"プロジェクトを変更できませんでした。（{ex.Message}）";
+        }
+        RefreshConnection();
+    }
+
+    // ---- 読み込み
+
+    [RelayCommand]
+    private async Task Open()
+    {
+        IsOpen = true;
+        RefreshConnection();
+        await DetectAsync();
+        ChooseRunning();
+    }
+
+    [RelayCommand] private void Close() { _running?.Cancel(); IsOpen = false; }
+
+    [RelayCommand(CanExecute = nameof(CanImport))]
+    private Task Import() => RunAsync("読み込みの準備をしています…", "Import", async ct =>
+    {
+        var project = SelectedDestination?.Project;
+        if (project is not null && await ConnectAsync(project, SelectedDestination!, ct) is { } problem)
+        {
+            RefreshConnection();
+            return problem;
+        }
+
+        var file = await PrepareAsync(ct);
+        if (project is null)
+        {
+            if (await _shell.LaunchFileAsync(file))
+            {
+                _log.Info($"Package opened with the associated app. files={Queue.Count}");
+                return "Unityで開きました。";
+            }
+            _log.Warning("Failed to open the package with the associated app.");
+            return "開けませんでした。unitypackageの関連付けを確認してください。";
+        }
+
+        Message = "Unityの応答を待っています…";
+        if (await _bridge.SendAsync(project, file, _timeout, ct))
+        {
+            _log.Info($"Package sent to Unity. project=\"{project.Name}\" files={Queue.Count}");
+            return $"{project.Name} に渡しました。Unityのインポート画面で内容を確認してください。";
+        }
+        _log.Warning($"Unity did not respond. project=\"{project.Name}\"");
+        return "Unityが応答しなかったため、取り消しました。再生中やコンパイル中でないか確認して、もう一度試してください。";
+    });
+
+    /// <summary>必要なら連携スクリプトを追加し、接続できるまで待つ。</summary>
+    /// <returns>読み込めない理由。接続できればnull。</returns>
+    private async Task<string?> ConnectAsync(UnityProject project, Destination destination, CancellationToken ct)
+    {
+        const string useDrag = "「ドラッグで渡す」なら、このまま読み込めます。";
+
+        var state = _bridge.GetState(project);
+        if (state == BridgeState.Installed && _bridge.IsConnected(project)) return null;
+        if (state == BridgeState.NotInstalled && _settings.IsExcluded(project))
+        {
+            _log.Warning($"Import stopped. The bridge script was removed by the user. project=\"{project.Name}\"");
+            return $"連携スクリプトを取り外したプロジェクトです。「連携スクリプトを追加」を押すと使えます。{useDrag}";
+        }
+
+        await DetectAsync();
+        if (destination.ProcessId is not { } pid)
+        {
+            _log.Warning($"Import stopped. The project is not running. project=\"{project.Name}\"");
+            return $"{project.Name} が起動していないため、読み込めません。Unityで開いてから、もう一度試してください。";
+        }
+
+        if (state != BridgeState.Installed)
+        {
+            if (!AutoInstall && !await AskInstallAsync(project, state, ct))
+            {
+                _log.Info($"Import stopped. The bridge script was not allowed. project=\"{project.Name}\"");
+                return $"連携スクリプトを追加しませんでした。{useDrag}";
+            }
+            _bridge.Install(project);
+            _log.Info($"Bridge script installed. project=\"{project.Name}\"");
+            RefreshConnection();
+        }
+
+        Message = "Unityが連携スクリプトを読み込むのを待っています…";
+        UnityBridge.BringToFront(pid);
+        if (await _bridge.WaitForConnectionAsync(project, _connectTimeout, ct)) return null;
+        _log.Warning($"Import stopped. Unity did not load the bridge script. project=\"{project.Name}\"");
+        return $"Unityが連携スクリプトを読み込みませんでした。UnityのConsoleに赤いエラーがないか確認してください。{useDrag}";
+    }
+
+    private async Task<bool> AskInstallAsync(UnityProject project, BridgeState state, CancellationToken ct)
+    {
+        _answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RememberAnswer = false;
+        InstallQuestion = state == BridgeState.Outdated
+            ? $"{project.Name} の連携スクリプトを新しい版に更新しますか？"
+            : $"{project.Name} に連携スクリプトを追加しますか？";
+        try
+        {
+            var yes = await _answer.Task.WaitAsync(ct);
+            if (yes && RememberAnswer) AutoInstall = true;
+            return yes;
+        }
+        finally
+        {
+            InstallQuestion = "";
+            _answer = null;
+        }
+    }
+
+    [RelayCommand] private void AnswerInstall(bool yes) => _answer?.TrySetResult(yes);
+
+    [RelayCommand(CanExecute = nameof(CanPrepare))]
+    private Task PrepareDrag() => RunAsync("ファイルを準備しています…", "Preparing for dragging", async ct =>
+    {
+        await PrepareAsync(ct);
+        return "";
+    });
+
+    private async Task<string> PrepareAsync(CancellationToken ct) =>
+        ReadyFile ??= await PackageMerger.MergeAsync(_plan!, _tempFolder, ct);
+
+    /// <summary>時間のかかる処理を1つずつ実行し、返された文を画面に出す。</summary>
+    /// <param name="name">ログに書く、処理の名前。</param>
+    private async Task RunAsync(string progress, string name, Func<CancellationToken, Task<string>> work)
+    {
+        if (IsBusy) return;
+        using var cts = _running = new CancellationTokenSource();
+        IsBusy = true;
+        Message = progress;
+        _log.Info($"{name} started.");
+        try
+        {
+            Message = await work(cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            _log.Info($"{name} canceled.");
+            Message = "取り消しました。";
+        }
+        catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
+        {
+            _log.Error($"{name} failed.", ex);
+            Message = ex.Message;
+        }
+        finally
+        {
+            _running = null;
+            IsBusy = false;
+        }
+    }
+}

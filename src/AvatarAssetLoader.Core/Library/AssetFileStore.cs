@@ -1,0 +1,158 @@
+namespace AvatarAssetLoader.Core.Library;
+
+/// <summary>アセットの実体（ファイル）の出し入れ。元のファイルは変更しない。</summary>
+public sealed class AssetFileStore(string assetsFolder)
+{
+    private const string StagingPrefix = ".staging-";
+    private const int MaxNesting = 3; // 圧縮ファイルの中の圧縮ファイルを、何段まで展開するか
+
+    public string Folder => assetsFolder;
+
+    public string GetRoot(Asset asset) => asset.Storage == StorageMode.Copy ? CopyFolder(asset.Id) : asset.ReferencePath!;
+
+    private string CopyFolder(Guid id) => Path.Combine(assetsFolder, id.ToString());
+
+    /// <summary>
+    /// 管理フォルダへ取り込む。圧縮ファイルは、フォルダの中にあるものも含めて展開する。
+    /// すべて終わるまで正式な場所には置かず、失敗したら跡を残さない。
+    /// </summary>
+    /// <returns>展開できず、圧縮ファイルのまま取り込んだものの説明。</returns>
+    public Task<IReadOnlyList<string>> ImportAsync(Guid id, string sourcePath, IProgress<string>? progress = null, CancellationToken ct = default) =>
+        Task.Run(() => Import(id, sourcePath, progress, ct), ct);
+
+    private IReadOnlyList<string> Import(Guid id, string source, IProgress<string>? progress, CancellationToken ct)
+    {
+        var staging = Path.Combine(assetsFolder, StagingPrefix + id);
+        var warnings = new List<string>();
+        try
+        {
+            Directory.CreateDirectory(staging);
+            void Report(string file) => progress?.Report(Path.GetFileName(file));
+
+            if (Directory.Exists(source)) CopyFolderContents(source, staging, Report, ct);
+            else if (ArchiveExtractor.IsArchive(source)) ArchiveExtractor.Extract(source, staging, Report, ct);
+            else if (File.Exists(source)) CopyFile(source, Path.Combine(staging, Path.GetFileName(source)), ct);
+            else throw new LibraryException($"「{source}」が見つかりません。");
+
+            ExtractNested(staging, 1, warnings, Report, ct);
+            if (!Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any())
+                throw new LibraryException("中にファイルがないため、登録できません。");
+
+            Directory.Move(staging, CopyFolder(id));
+            return warnings;
+        }
+        catch (Exception ex)
+        {
+            DeleteFolder(staging);
+            if (ex is IOException or UnauthorizedAccessException)
+                throw new LibraryException($"ファイルを取り込めませんでした。（{ex.Message}）", ex);
+            throw;
+        }
+    }
+
+    private void CopyFolderContents(string source, string target, Action<string> onFile, CancellationToken ct)
+    {
+        var from = Path.GetFullPath(source);
+        var managed = Path.GetFullPath(assetsFolder);
+        if (IsSameOrInside(managed, from) || IsSameOrInside(from, managed))
+            throw new LibraryException("AvatarAssetLoaderの管理フォルダは登録できません。別のフォルダを選んでください。");
+
+        var files = new DirectoryInfo(from).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint }).ToList();
+        ArchiveExtractor.CheckFreeSpace(target, files.Sum(f => f.Length), Path.GetFileName(from));
+        foreach (var file in files)
+        {
+            onFile(file.Name);
+            CopyFile(file.FullName, Path.Combine(target, Path.GetRelativePath(from, file.FullName)), ct);
+        }
+    }
+
+    private static bool IsSameOrInside(string path, string parent)
+    {
+        var relative = Path.GetRelativePath(parent, path);
+        return relative == "." || (relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !Path.IsPathRooted(relative));
+    }
+
+    private static void CopyFile(string source, string target, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan))
+        using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
+            ArchiveExtractor.CopyStream(input, output, ct);
+        File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source));
+    }
+
+    // 取り込んだ中にある圧縮ファイルを、同じ場所に同じ名前のフォルダとして展開する
+    private static void ExtractNested(string folder, int depth, List<string> warnings, Action<string> onFile, CancellationToken ct)
+    {
+        if (depth > MaxNesting) return;
+        foreach (var archive in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(ArchiveExtractor.IsArchive).ToList())
+        {
+            var target = ArchiveExtractor.Unique(Path.Combine(Path.GetDirectoryName(archive)!, Path.GetFileNameWithoutExtension(archive)));
+            try
+            {
+                ArchiveExtractor.Extract(archive, target, onFile, ct);
+                File.Delete(archive); // 取り込み先に作った複製のほう。元のファイルではない
+                ExtractNested(target, depth + 1, warnings, onFile, ct);
+            }
+            catch (LibraryException ex)
+            {
+                DeleteFolder(target);
+                warnings.Add(ex.Message);
+            }
+        }
+    }
+
+    public Task<IReadOnlyList<AssetFile>> ListAsync(Asset asset) => Task.Run(() => List(GetRoot(asset)));
+
+    private static IReadOnlyList<AssetFile> List(string root)
+    {
+        if (File.Exists(root)) return [new AssetFile(root, Path.GetFileName(root), new FileInfo(root).Length)];
+        return new DirectoryInfo(root).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+            .Select(f => new AssetFile(f.FullName, Path.GetRelativePath(root, f.FullName), f.Length))
+            .OrderByDescending(f => f.IsPackage).ThenBy(f => f.RelativePath, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    public bool Exists(Asset asset) => Path.Exists(GetRoot(asset));
+
+    /// <summary>管理フォルダ内の実体を消す。参照方式では何もしない。</summary>
+    public void Delete(Asset asset)
+    {
+        if (asset.Storage != StorageMode.Copy) return;
+        // 外付けドライブを外したまま登録だけを消すと、ファイルが取り残される
+        if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(assetsFolder)))) throw new LibraryException($"保存場所のドライブが見つかりません。接続してからやり直してください。\n{assetsFolder}");
+        try
+        {
+            DeleteFolder(CopyFolder(asset.Id));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new LibraryException($"ファイルを削除できませんでした。Unityなどで使用中でないか確認してください。（{ex.Message}）", ex);
+        }
+    }
+
+    /// <summary>強制終了などで残った、1日以上前の取り込み途中のフォルダを消す。</summary>
+    public void DeleteAbandoned()
+    {
+        if (!Directory.Exists(assetsFolder)) return;
+        foreach (var folder in Directory.EnumerateDirectories(assetsFolder, StagingPrefix + "*"))
+        {
+            try
+            {
+                if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddDays(-1)) DeleteFolder(folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 次回に回す
+            }
+        }
+    }
+
+    private static void DeleteFolder(string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        // 読み取り専用のままだとWindowsで削除に失敗する
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(folder, true);
+    }
+}

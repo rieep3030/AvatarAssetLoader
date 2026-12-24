@@ -7,6 +7,6 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/AssetLoader.Core/Unity/AssetLoaderBridge.cs.txt" Link="AssetLoaderBridge.cs" />
+    <Compile Include="../../src/AvatarAssetLoader.Core/Unity/AvatarAssetLoaderBridge.cs.txt" Link="AvatarAssetLoaderBridge.cs" />
   </ItemGroup>
 </Project>
