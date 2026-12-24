@@ -98,7 +98,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(FetchCommand))]
-    [NotifyPropertyChangedFor(nameof(CanSearchInBrowser), nameof(CanRefresh))]
+    [NotifyPropertyChangedFor(nameof(HasCandidates), nameof(CanSearchInBrowser), nameof(CanRefresh))]
     private bool _useBooth;
 
     [ObservableProperty] private string? _category;
@@ -151,7 +151,7 @@ public sealed partial class EditorViewModel : ObservableObject
     public ObservableCollection<BoothCard> Candidates { get; } = [];
     public ObservableCollection<BoothChange> Changes { get; } = [];
 
-    public bool HasCandidates => Candidates.Count > 0 && Picked is null && !IsFetching;
+    public bool HasCandidates => UseBooth && Candidates.Count > 0 && Picked is null && !IsFetching;
     public bool CanUndo => Picked is not null && _filled is not null && !IsFetching;
     public bool CanRefresh => UseBooth && !IsFetching && Picked is not null && Picked.Id == _editing?.Info.BoothId;
     public bool CanSearchInBrowser => IsAutoFailed || !UseBooth || (!IsNew && BoothId.Trim().Length == 0);
