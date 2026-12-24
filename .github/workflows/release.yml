@@ -73,7 +73,7 @@ jobs:
   installer:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 8 # まれに環境ごと応答しなくなり、次の実行をふさぐため、短めにする
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
