@@ -177,12 +177,35 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool IsMatch(AssetItem asset) =>
         (SelectedAvatar is not { } a || a == All || asset.IsFor(a)) && asset.Matches(SearchText.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>一覧の並び順。「added」「title」「shop」に、「-asc」か「-desc」を付ける。</summary>
+    public string Sort
+    {
+        get => Theme.Sort;
+        set
+        {
+            if (value == Theme.Sort) return;
+            Theme.Sort = value;
+            Filter(SelectedAsset?.Asset.Id);
+        }
+    }
+
+    // 元の並びは追加日の新しい順。ショップ名が空のものは、どちらの向きでも最後に置く
+    private IEnumerable<AssetItem> Sorted() => Sort switch
+    {
+        "added-asc" => Enumerable.Reverse(_assets),
+        "title-asc" => _assets.OrderBy(a => a.Info.Title, StringComparer.CurrentCulture),
+        "title-desc" => _assets.OrderByDescending(a => a.Info.Title, StringComparer.CurrentCulture),
+        "shop-asc" => _assets.OrderBy(a => !a.HasShop).ThenBy(a => a.Info.Shop, StringComparer.CurrentCulture).ThenBy(a => a.Info.Title, StringComparer.CurrentCulture),
+        "shop-desc" => _assets.OrderBy(a => !a.HasShop).ThenByDescending(a => a.Info.Shop, StringComparer.CurrentCulture).ThenBy(a => a.Info.Title, StringComparer.CurrentCulture),
+        _ => _assets,
+    };
+
     private void Filter(Guid? select)
     {
         if (_reloading) return;
         _filtering = true;
         VisibleAssets.Clear();
-        foreach (var asset in _assets)
+        foreach (var asset in Sorted())
         {
             if (SelectedCategory is { } c && c.Name != All && asset.Info.Category != c.Name) continue;
             if (IsMatch(asset)) VisibleAssets.Add(asset);

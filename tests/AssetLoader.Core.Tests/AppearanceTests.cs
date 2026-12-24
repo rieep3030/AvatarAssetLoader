@@ -24,6 +24,16 @@ public sealed class AppearanceTests : TempFolder
     }
 
     [Fact]
+    public void 選んだ並び順が残り_前の版の設定では追加日の新しい順になる()
+    {
+        new AppearanceSettings { Sort = "title-asc" }.Save(Settings);
+        Assert.Equal("title-asc", AppearanceSettings.Load(Settings).Sort);
+
+        File.WriteAllText(Settings, """{"Accent":"red","Mode":"dark"}""");
+        Assert.Equal("added-desc", AppearanceSettings.Load(Settings).Sort);
+    }
+
+    [Fact]
     public void 壊れていれば既定に戻す()
     {
         new AppearanceSettings().Save(Settings);
