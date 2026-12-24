@@ -19,11 +19,16 @@ public static class AssetFolderMover
     /// <summary>選んだフォルダの中に作る、実体の置き場所。選んだフォルダにある他のファイルと混ざらないようにする。</summary>
     public static string TargetIn(string selectedFolder) => Path.Combine(Path.GetFullPath(selectedFolder), "AssetLoader", "assets");
 
-    public static long GetSize(string folder, CancellationToken ct = default)
+    /// <summary>保存場所全体の容量。</summary>
+    public static long GetSize(string folder, CancellationToken ct = default) => Directory.Exists(folder) ? Sum(Files(folder), ct) : 0;
+
+    /// <summary>アセット1件の容量。「.」で始まるものも、アセットの中身として数える。</summary>
+    public static long GetAssetSize(string folder, CancellationToken ct = default) => Sum(new DirectoryInfo(folder).EnumerateFiles("*", AllFiles), ct);
+
+    private static long Sum(IEnumerable<FileInfo> files, CancellationToken ct)
     {
-        if (!Directory.Exists(folder)) return 0;
         var size = 0L;
-        foreach (var file in Files(folder))
+        foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
             size += file.Length;

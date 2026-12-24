@@ -104,7 +104,7 @@ public sealed partial class StatsViewModel(AssetLibrary library) : ObservableObj
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (files.Exists(asset)) sizes[asset.Info.Category] = sizes.GetValueOrDefault(asset.Info.Category) + AssetFolderMover.GetSize(files.GetRoot(asset), ct);
+                if (files.Exists(asset)) sizes[asset.Info.Category] = sizes.GetValueOrDefault(asset.Info.Category) + AssetFolderMover.GetAssetSize(files.GetRoot(asset), ct);
                 else missing++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
