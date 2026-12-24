@@ -106,6 +106,8 @@ public sealed partial class ThemeViewModel : ObservableObject
         var palettes = app.Styles.OfType<FluentTheme>().Single().Palettes;
         palettes[ThemeVariant.Light].Accent = color.Light;
         palettes[ThemeVariant.Dark].Accent = color.Dark;
+        // 1つ入れるたびに画面全体へ知らせが回るため、変わるときだけ入れる
+        if (app.Resources.TryGetValue(TextKeys[0], out var current) && Equals(current, color.Text)) return;
         foreach (var key in TextKeys) app.Resources[key] = color.Text;
     }
 }

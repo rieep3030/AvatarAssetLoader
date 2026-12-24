@@ -51,7 +51,7 @@ jobs:
         run: |
           dotnet publish src/AssetLoader.App -c Release -r win-x64 --self-contained true \
             -p:Version="$VERSION" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
-            -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
+            -p:PublishReadyToRun=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
           zip -j "AssetLoader-v$VERSION-win-x64.zip" publish/AssetLoader.exe
 
       - name: リリースを公開
