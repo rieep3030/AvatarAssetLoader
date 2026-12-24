@@ -122,7 +122,7 @@ public sealed class Updater : IDisposable
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
-            throw new UpdateException("アップデートの情報がまだ公開されていません。", ex);
+            throw new UpdateException("アップデート情報はまだ公開されていません。", ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
@@ -130,7 +130,7 @@ public sealed class Updater : IDisposable
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            throw new UpdateException("アップデートの情報を読み取れませんでした。", ex);
+            throw new UpdateException("アップデート情報を読み込めませんでした。", ex);
         }
     }
 
@@ -188,7 +188,7 @@ public sealed class Updater : IDisposable
                 }
             }
             if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new UpdateException("ダウンロードしたファイルが、配布しているものと一致しませんでした。");
+                throw new UpdateException("ダウンロードしたファイルが、配布しているものと違っていました。もう一度お試しください。");
             File.Move(working, path, overwrite: true);
             return path;
         }

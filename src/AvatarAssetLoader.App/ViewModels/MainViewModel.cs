@@ -88,8 +88,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsLibraryEmpty => _assets.Count == 0;
     public bool IsNoMatch => _assets.Count > 0 && VisibleAssets.Count == 0;
     public string DeleteExplanation => DeleteTarget?.Asset.Storage == StorageMode.Reference
-        ? "AvatarAssetLoaderの登録だけを消します。元の場所にあるファイルは残ります。"
-        : "登録と、管理フォルダにコピーしたファイルを完全に削除します。元に戻せません。登録に使った元のファイルには触れません。";
+        ? "アセットの登録だけを削除します。参照先のファイルは残ります。"
+        : "アセットの登録と管理フォルダ内のコピーを削除します。元のファイルは残ります。この操作は元に戻せません。";
 
     private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || DeleteTarget is not null || Import.IsOpen;
 
@@ -256,8 +256,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (SelectedAsset != item) return;
             IsMissing = true;
             FilesNote = item.IsReference
-                ? $"元の場所にファイルが見つかりません。\n{item.Asset.ReferencePath}"
-                : "管理フォルダにファイルが見つかりません。";
+                ? $"元の場所にファイルが見つかりませんでした。\n{item.Asset.ReferencePath}"
+                : "管理フォルダにファイルが見つかりませんでした。";
             return;
         }
 
@@ -267,9 +267,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         FilesNote = (Files.Count, files.Count - Files.Count) switch
         {
             (0, 0) => "ファイルがありません。",
-            (0, var rest) => $"unitypackageはありません。ほかのファイル{rest}件は「フォルダを開く」で確認できます。",
+            (0, var rest) => $"unitypackageは入っていません。ほかの{rest}件のファイルは「フォルダを開く」から見られます。",
             (_, 0) => "",
-            (_, var rest) => $"ほかのファイル{rest}件は「フォルダを開く」で確認できます。",
+            (_, var rest) => $"ほかの{rest}件のファイルは「フォルダを開く」から見られます。",
         };
         UpdateQueued();
     }
@@ -308,7 +308,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task RelocateToFolder()
     {
-        if (SelectedAsset is { IsReference: true } item) SetLocation(item, await _shell.PickFolderAsync($"「{item.Info.Title}」の移動先を選ぶ"));
+        if (SelectedAsset is { IsReference: true } item) SetLocation(item, await _shell.PickFolderAsync($"「{item.Info.Title}」の新しい参照先を選んでください"));
     }
 
     [RelayCommand]
@@ -323,7 +323,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (File.Exists(path) && ArchiveExtractor.IsArchive(path))
         {
             _log.Warning($"An archive cannot be referenced. path=\"{path}\"");
-            Status = "圧縮ファイルは参照できません。展開したフォルダを選んでください。";
+            Status = "圧縮ファイルは参照先に指定できません。展開したフォルダを選んでください。";
             return;
         }
         Run(() =>
@@ -331,7 +331,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _library.Store.SetReferencePath(item.Asset.Id, Path.TrimEndingDirectorySeparator(path));
             Reload(item.Asset.Id);
             _log.Info($"Reference path changed. title=\"{item.Info.Title}\" path=\"{path}\"");
-            Status = "場所を更新しました。";
+            Status = "参照先を変更しました！";
         });
     }
 
@@ -448,7 +448,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Import.HasQueue)
         {
             _log.Warning("Storage change blocked. The import list is not empty.");
-            Status = "保存場所を変える前に、インポートリストを空にしてください。";
+            Status = "先にインポートリストを空にしてください。";
             return;
         }
         Status = "";
@@ -469,7 +469,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Receive(IReadOnlyList<string> paths)
     {
         _log.Info($"Files received. count={paths.Count}");
-        if (Import.IsOpen) Status = "読み込み画面を閉じてから、もう一度取り込んでください。";
+        if (Import.IsOpen) Status = "読み込み画面を閉じてから、もう一度お試しください。";
         else StartRegister(paths);
     }
 
@@ -479,7 +479,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // 保存場所を移している途中に登録すると、新しい場所へ移らない。アップデートでは、登録の途中でアプリが閉じる
         if (Storage is not null || Update.IsOpen)
         {
-            Status = "開いている画面を閉じてから、もう一度取り込んでください。";
+            Status = "開いている画面を閉じてから、もう一度お試しください。";
             return;
         }
         foreach (var path in paths) _pending.Enqueue(path); // 先に入れないと、画面を閉じた時点でアップデートのお知らせが出る
@@ -519,7 +519,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Status = message;
         }
         NextPending();
-        if (_pending.Count > 0) Status = $"登録待ちが、あと{_pending.Count}件あります。";
+        if (_pending.Count > 0) Status = $"登録待ちがあと{_pending.Count}件あります。";
     }
 
     [RelayCommand] private void AskDelete() => DeleteTarget = SelectedAsset;

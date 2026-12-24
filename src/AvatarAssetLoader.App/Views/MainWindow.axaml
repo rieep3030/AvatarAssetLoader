@@ -164,11 +164,11 @@
           </ListBox>
           <StackPanel IsVisible="{Binding IsNoMatch}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="条件に合うアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="検索語を減らすか、カテゴリと対応アバターを「すべて」に戻してください。" />
+            <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してみてください。" />
           </StackPanel>
           <StackPanel IsVisible="{Binding IsLibraryEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-            <TextBlock Text="まだアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="フォルダや圧縮ファイル（zip・rar・7z）をここへドロップすると登録できます。" />
+            <TextBlock Text="アセットはまだ登録されていません" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Classes="muted" Text="フォルダや圧縮ファイル（zip・rar・7z）をここにドロップして、登録してみましょう！" />
           </StackPanel>
         </Panel>
       </DockPanel>
@@ -200,7 +200,7 @@
             </StackPanel>
             <StackPanel>
               <TextBlock Classes="section" Text="ファイル" />
-              <TextBlock Classes="muted" Text="名前をつかんで、UnityのProjectウィンドウへドラッグできます。" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="{Binding Files.Count}" />
+              <TextBlock Classes="muted" Text="ファイル名をUnityのProjectウィンドウへドラッグしても読み込めます！" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="{Binding Files.Count}" />
               <ItemsControl ItemsSource="{Binding Files}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:FileItem">

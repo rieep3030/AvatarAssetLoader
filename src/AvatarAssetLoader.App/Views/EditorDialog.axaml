@@ -22,7 +22,7 @@
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <Panel VerticalAlignment="Center">
               <TextBlock Text="{Binding SourcePath}" TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding SourcePath}" />
-              <TextBlock Classes="muted" Text="フォルダか圧縮ファイル（zip・rar・7z）を選ぶか、ここへドロップしてください。" IsVisible="{Binding !HasSource}" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="フォルダや圧縮ファイル（zip・rar・7z）を選択するか、ここにドロップしてください。" IsVisible="{Binding !HasSource}" TextWrapping="Wrap" />
             </Panel>
             <Button Grid.Column="1" Content="フォルダを選ぶ" Command="{Binding PickFolderCommand}" />
             <Button Grid.Column="2" Content="ファイルを選ぶ" Command="{Binding PickFileCommand}" />
@@ -45,13 +45,13 @@
           <StackPanel Spacing="8">
             <TextBlock Classes="section" Text="名前" Margin="0" />
             <TextBox Classes="initial" Text="{Binding Title}" />
-            <TextBlock Classes="section" Text="URLまたは商品IDを入力" Margin="0" />
+            <TextBlock Classes="section" Text="BOOTHの商品情報" Margin="0" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Text="{Binding BoothId}" PlaceholderText="URLは貼り付けると取得します"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
+              <TextBox Text="{Binding BoothId}" PlaceholderText="商品ページのURLまたは商品ID（数字）を入力"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
               <Button Grid.Column="1" Content="取得" Command="{Binding FetchCommand}" />
             </Grid>
             <StackPanel IsVisible="{Binding IdCandidates.Count}" Spacing="6">
-              <TextBlock Text="名前に商品IDの候補が複数あります。どれか選んでください。" TextWrapping="Wrap" />
+              <TextBlock Text="商品IDの候補がいくつか見つかりました！ 1つ選んでください。" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding IdCandidates}">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
@@ -69,7 +69,7 @@
                 </StackPanel>
                 <Panel Grid.Column="2" VerticalAlignment="Center">
                 <Button Content="取り消し" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanUndo}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).UndoCommand}" />
-                <Button Content="取り直す" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanRefresh}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).RefreshCommand}" />
+                <Button Content="再取得" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanRefresh}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).RefreshCommand}" />
                 </Panel>
               </Grid>
             </Border>
@@ -85,7 +85,7 @@
                           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                           <TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Button Grid.Column="2" Content="これを使う" CommandParameter="{Binding}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseCommand}" />
+                        <Button Grid.Column="2" Content="この商品を選ぶ" CommandParameter="{Binding}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseCommand}" />
                       </Grid>
                     </Border>
                   </DataTemplate>
@@ -94,7 +94,7 @@
             </StackPanel>
             <TextBlock Classes="muted" Text="{Binding BoothMessage}" TextWrapping="Wrap" IsVisible="{Binding BoothMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <Button Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" IsVisible="{Binding CanSearchInBrowser}" />
-            <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="外すと、BOOTHとの通信と検索を止めます。" IsChecked="{Binding UseBooth}" />
+            <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="オフにすると、アプリ内での商品検索と情報の取得を停止します。ブラウザでの検索は引き続き使えます。" IsChecked="{Binding UseBooth}" />
             <TextBlock Classes="section" Text="ショップ" Margin="0" />
             <TextBox Text="{Binding Shop}" />
             <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -111,7 +111,7 @@
           <StackPanel Grid.Column="1" Spacing="8">
             <StackPanel Spacing="8" IsVisible="{Binding IsAvatar}">
               <TextBlock Classes="section" Text="アバター名" Margin="0" />
-              <TextBox Text="{Binding AvatarName}" PlaceholderText="対応アバターの一覧に出す短い名前" />
+              <TextBox Text="{Binding AvatarName}" PlaceholderText="対応アバターの一覧に表示する短い名前" />
             </StackPanel>
             <StackPanel Spacing="8" IsVisible="{Binding !IsAvatar}">
               <TextBlock Classes="section" Text="対応アバター" Margin="0" />
@@ -135,7 +135,7 @@
               <TextBlock Classes="section" Text="ファイルの保存" Margin="0" />
               <RadioButton GroupName="storage" IsChecked="{Binding IsCopy}" Content="管理フォルダへコピーする（圧縮ファイルは展開）" />
               <RadioButton GroupName="storage" IsChecked="{Binding IsReference}" IsEnabled="{Binding CanReference}" Content="元の場所を参照する" />
-              <TextBlock Classes="muted" Text="圧縮ファイルは、コピーでのみ登録できます。" IsVisible="{Binding !CanReference}" />
+              <TextBlock Classes="muted" Text="圧縮ファイルを登録するには「管理フォルダへコピーする」を選んでください。" IsVisible="{Binding !CanReference}" />
             </StackPanel>
           </StackPanel>
         </Grid>
@@ -145,12 +145,12 @@
     <!-- 取り直した内容との違い -->
     <DockPanel IsVisible="{Binding IsComparing}">
       <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
-        <TextBlock Classes="title" Text="BOOTHの情報を取り直す" />
-        <TextBlock Classes="muted" Text="今の登録と違うところです。反映するものに印を付けてください。" />
+        <TextBlock Classes="title" Text="BOOTHの情報を再取得" />
+        <TextBlock Classes="muted" Text="登録内容と異なる項目があります。反映する項目を選んでください。" />
         <Grid ColumnDefinitions="32,110,*,*" ColumnSpacing="10" Margin="8,4,26,0">
           <TextBlock Grid.Column="1" Classes="muted" Text="項目" />
-          <TextBlock Grid.Column="2" Classes="muted" Text="今の登録" />
-          <TextBlock Grid.Column="3" Classes="muted" Text="BOOTHの今の内容" />
+          <TextBlock Grid.Column="2" Classes="muted" Text="現在の登録" />
+          <TextBlock Grid.Column="3" Classes="muted" Text="BOOTHの最新情報" />
         </Grid>
       </StackPanel>
       <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,12,0,0">

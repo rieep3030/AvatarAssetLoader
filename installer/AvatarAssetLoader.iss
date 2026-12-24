@@ -108,7 +108,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Lines: TArrayOfString;
 begin
-  Result := 'この更新用のファイルは、今入っている版には使えません。「setup」と付いたファイルを使ってください。';
+  Result := 'このアップデート用ファイルは現在のバージョンには使えません。「setup」ファイルをお使いください。';
   if LoadStringsFromFile(ExpandConstant('{app}\base.txt'), Lines) then
     if GetArrayLength(Lines) > 0 then
       if Lines[0] = '{#Update}' then Result := '';

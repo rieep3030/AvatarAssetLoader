@@ -35,7 +35,7 @@ public class ManageTests : TempFolder
     [Fact]
     public void カテゴリの改名で受け付けないもの()
     {
-        Assert.Contains("既にあります", Assert.Throws<LibraryException>(() => _store.RenameCategory("衣装", "髪型")).Message);
+        Assert.Contains("すでにあります", Assert.Throws<LibraryException>(() => _store.RenameCategory("衣装", "髪型")).Message);
         Assert.Throws<LibraryException>(() => _store.RenameCategory("衣装", " "));
         Assert.Throws<LibraryException>(() => _store.RenameCategory("アバター", "本体"));
         Assert.Contains("衣装", _store.GetCategories());

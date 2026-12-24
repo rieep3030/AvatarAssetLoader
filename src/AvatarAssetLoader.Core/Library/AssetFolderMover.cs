@@ -43,8 +43,8 @@ public static class AssetFolderMover
     /// <summary>移せない場合は理由を返す。</summary>
     public static string? Check(string from, string to)
     {
-        if (IsSameOrInside(to, from) || IsSameOrInside(from, to)) return "今の保存場所と重なっています。別のフォルダを選んでください。";
-        if (Directory.Exists(to) && Directory.EnumerateFileSystemEntries(to).Any()) return $"移動先に既にファイルがあります。別のフォルダを選んでください。\n{to}";
+        if (IsSameOrInside(to, from) || IsSameOrInside(from, to)) return "現在の保存場所と重なっています。別のフォルダを選んでください。";
+        if (Directory.Exists(to) && Directory.EnumerateFileSystemEntries(to).Any()) return $"移動先にすでにファイルがあります。別のフォルダを選んでください。\n{to}";
         return null;
     }
 

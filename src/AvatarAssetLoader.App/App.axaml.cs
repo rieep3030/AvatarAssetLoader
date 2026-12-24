@@ -98,7 +98,7 @@ public class App : Application
         {
             Margin = new Thickness(24),
             TextWrapping = TextWrapping.Wrap,
-            Text = $"データを開けないため、起動できませんでした。\n\n{message}\n\nデータの場所: {dataFolder}",
+            Text = $"データを開けなかったため、アプリを起動できませんでした。\n\n{message}\n\nデータの場所: {dataFolder}",
         },
     };
 }
