@@ -119,7 +119,7 @@
             <Path Data="{StaticResource Icon.contrast}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="テーマ" />
-              <TextBlock Classes="muted" Text="「システム設定を利用」にすると、Windowsの設定に合わせて切り替わります" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="「システム設定を利用」にすると、Windowsの設定に合わせて切り替わります。" TextWrapping="Wrap" />
             </StackPanel>
             <ComboBox Grid.Column="2" SelectedIndex="{Binding ModeIndex}" MinWidth="190" VerticalAlignment="Center" AutomationProperties.Name="テーマ">
               <ComboBoxItem Content="システム設定を利用" />
@@ -167,7 +167,7 @@
             <Path Data="{StaticResource Icon.shopping_bag}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="BOOTHから商品情報を取得する" />
-              <TextBlock Classes="muted" Text="オフにすると、BOOTHとの通信と検索をしなくなります" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="オフにすると、アプリ内での商品検索と情報の取得を停止します。ブラウザでの検索は引き続き使えます。" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding UseBooth}" AutomationProperties.Name="BOOTHから商品情報を取得する" />
           </Grid>
@@ -177,7 +177,7 @@
             <Path Data="{StaticResource Icon.image}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="画像を圧縮して保存する" />
-              <TextBlock Classes="muted" Text="画像を横幅600pxに縮めて、容量を節約します。保存済みの画像は次回の起動時に圧縮します" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="画像の幅を最大600pxに抑えて、容量を節約します。保存済みの画像は次回の起動時に圧縮します。" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding CompressImages}" AutomationProperties.Name="画像を圧縮して保存する" />
           </Grid>
@@ -189,7 +189,7 @@
             <Path Data="{StaticResource Icon.deployed_code}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="連携スクリプトを確認せずに追加・更新する" />
-              <TextBlock Classes="muted" Text="オフにすると、追加や更新の前に確認します" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="オフにすると、追加や更新の前に確認します。" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding Import.AutoInstall}" AutomationProperties.Name="連携スクリプトを確認せずに追加・更新する" />
           </Grid>
@@ -211,7 +211,7 @@
             <Path Data="{StaticResource Icon.update}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="起動時にアップデートを確認する" />
-              <TextBlock Classes="muted" Text="その日の最初の起動時に確認します。オフにすると、ボタンを押したときだけ確認します" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="毎日、最初の起動時に確認します。オフにすると、「アップデートを確認」を押したときだけ確認します。" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding Update.CheckOnStartup}" AutomationProperties.Name="起動時にアップデートを確認する" />
           </Grid>

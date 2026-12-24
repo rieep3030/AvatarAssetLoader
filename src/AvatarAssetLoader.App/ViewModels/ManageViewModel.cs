@@ -55,18 +55,18 @@ public sealed partial class ManageViewModel : ObservableObject
         get
         {
             if (!IsDelete) return "";
-            if (IsBlocked) return "このアバターは本体が登録されています。先に一覧から本体のアセットを削除してください。";
+            if (IsBlocked) return "このアバターの本体が登録されています。先にアセット一覧から本体を削除してください。";
             if (_count == 0) return "使っているアセットはありません。";
             return _avatar is null
-                ? $"{_count}件のアセットを選んだカテゴリへ移動してから、削除します。"
-                : $"{_count}件のアセットの対応アバターから外れます。アセットの登録とファイルは消えません。";
+                ? $"{_count}件のアセットを選択したカテゴリに移し、カテゴリ「{_name}」を削除します。"
+                : $"{_count}件のアセットの対応アバターから「{_name}」を外します。アセットの登録とファイルは残ります。";
         }
     }
 
     /// <summary>改名先と同じ名前のアバターがあり、1つにまとまる場合の説明。</summary>
     public string MergeNote =>
         _avatar is not null && _avatars.FirstOrDefault(a => a.Id != _avatar.Id && SameAvatarName(a.Name, NewName.Trim())) is { } other
-            ? $"「{other.Name}」はすでに登録されています。変更すると1つにまとまり、元に戻せません。"
+            ? $"「{other.Name}」はすでに登録されています。名前を変更すると、2つのアバターが統合されます。この操作は元に戻せません。"
             : "";
 
     // DBのCOLLATE NOCASEに合わせ、半角英字だけ大文字と小文字を区別しない

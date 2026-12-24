@@ -73,7 +73,7 @@ public static class ArchiveExtractor
     }
 
     private static LibraryException PasswordRequired(string name, Exception? inner = null) =>
-        new($"「{name}」にはパスワードが付いています。お手数ですが、展開してからフォルダで登録してください。", inner);
+        new($"「{name}」にはパスワードが付いています。ファイルを展開し、展開先のフォルダを登録してください。", inner);
 
     // 日本語Windowsで作られたzipはShift_JIS、それ以外はUTF-8のことが多い。UTF-8として正しければUTF-8とみなす
     private static string DecodeName(byte[] bytes, int index, int count)

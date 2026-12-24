@@ -66,8 +66,8 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     public string VersionLabel => IsDone ? (Previous.Length > 0 ? $"{Previous} → {Version}" : Version)
         : _found is null ? $"現在のバージョン: {Version}" : $"{_found.Version}（現在は {Version}）";
     public string Explanation => IsInstalled
-        ? "アップデートが終わると、アプリが自動で再起動します。登録したデータはそのままなのでご安心ください。インポートリストは空になります。"
-        : "zip版をお使いのため、自動アップデートはできません。お手数ですが、配布ページからダウンロードしてください。";
+        ? "アップデート後にアプリが自動で再起動します。登録データは残りますが、インポートリストは空になります。"
+        : "zip版は自動アップデートに対応していません。配布ページから最新版をダウンロードしてください。";
 
     /// <summary>設定画面に出す、確認の結果。</summary>
     public string Status
@@ -103,7 +103,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         {
             _log.Warning($"Update was not installed. version={pending}");
             _updater.UseFull = true;
-            Error = "アップデートできませんでした…。現在のバージョンはそのまま使えます。";
+            Error = "アップデートできませんでした。現在のバージョンはそのまま使えます。";
             Show(UpdateStep.Failed);
         }
 

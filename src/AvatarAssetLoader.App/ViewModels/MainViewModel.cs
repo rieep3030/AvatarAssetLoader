@@ -88,8 +88,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsLibraryEmpty => _assets.Count == 0;
     public bool IsNoMatch => _assets.Count > 0 && VisibleAssets.Count == 0;
     public string DeleteExplanation => DeleteTarget?.Asset.Storage == StorageMode.Reference
-        ? "AvatarAssetLoaderの登録だけを削除します。元の場所のファイルは消えません。"
-        : "登録と、管理フォルダにコピーしたファイルを完全に削除します。この操作は元に戻せません。登録に使った元のファイルは消えません。";
+        ? "アセットの登録だけを削除します。参照先のファイルは残ります。"
+        : "アセットの登録と管理フォルダ内のコピーを削除します。元のファイルは残ります。この操作は元に戻せません。";
 
     private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || DeleteTarget is not null || Import.IsOpen;
 
@@ -308,7 +308,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task RelocateToFolder()
     {
-        if (SelectedAsset is { IsReference: true } item) SetLocation(item, await _shell.PickFolderAsync($"「{item.Info.Title}」の移動先を選んでください"));
+        if (SelectedAsset is { IsReference: true } item) SetLocation(item, await _shell.PickFolderAsync($"「{item.Info.Title}」の新しい参照先を選んでください"));
     }
 
     [RelayCommand]
@@ -323,7 +323,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (File.Exists(path) && ArchiveExtractor.IsArchive(path))
         {
             _log.Warning($"An archive cannot be referenced. path=\"{path}\"");
-            Status = "圧縮ファイルは参照登録できません。展開したフォルダを選んでください。";
+            Status = "圧縮ファイルは参照先に指定できません。展開したフォルダを選んでください。";
             return;
         }
         Run(() =>
@@ -331,7 +331,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _library.Store.SetReferencePath(item.Asset.Id, Path.TrimEndingDirectorySeparator(path));
             Reload(item.Asset.Id);
             _log.Info($"Reference path changed. title=\"{item.Info.Title}\" path=\"{path}\"");
-            Status = "場所を変更しました！";
+            Status = "参照先を変更しました！";
         });
     }
 

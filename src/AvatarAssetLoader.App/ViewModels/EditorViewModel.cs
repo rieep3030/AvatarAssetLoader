@@ -315,7 +315,7 @@ public sealed partial class EditorViewModel : ObservableObject
             foreach (var c in found) Candidates.Add(new BoothCard(c.Id, c.Name, c.Shop, c.Category, c.ImageUrl));
             OnPropertyChanged(nameof(HasCandidates));
             IsAutoFailed = found.Count == 0;
-            BoothMessage = found.Count == 0 ? "BOOTHでは見つかりませんでした…。ブラウザで探すか、手入力でも登録できます。" : "";
+            BoothMessage = found.Count == 0 ? "BOOTHで商品が見つかりませんでした。ブラウザで検索するか、商品情報を手入力してください。" : "";
             await LoadCandidateImagesAsync(ct);
         }
         catch (OperationCanceledException)
@@ -465,7 +465,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
         SameNote = same.Count == 0 ? "" : $"変更のない項目: {string.Join("、", same)}";
         IsComparing = Changes.Count > 0;
-        BoothMessage = Changes.Count > 0 ? "" : "BOOTHの情報から変更はありませんでした！";
+        BoothMessage = Changes.Count > 0 ? "" : "登録内容はBOOTHの最新情報と一致しています。";
 
         void Add(string name, string current, string latest, Action apply)
         {
@@ -562,9 +562,9 @@ public sealed partial class EditorViewModel : ObservableObject
         AvatarNote = (named, listed) switch
         {
             (0, 0) => "",
-            (0, _) => $"商品ページから、対応アバターを{listed}件選んでおきました！",
-            (_, 0) => $"ファイル名から、対応アバターを{named}件選んでおきました！",
-            _ => $"ファイル名と商品ページから、対応アバターを{named + listed}件選んでおきました！",
+            (0, _) => $"商品ページから、対応アバターを{listed}件選びました！",
+            (_, 0) => $"ファイル名から、対応アバターを{named}件選びました！",
+            _ => $"ファイル名と商品ページから、対応アバターを{named + listed}件選びました！",
         };
     }
 
@@ -698,7 +698,7 @@ public sealed partial class EditorViewModel : ObservableObject
             _log.Info($"Asset registered. title=\"{info.Title}\" storage={mode}");
             if (warnings.Count > 0) _log.Warning($"Some archives were not extracted. title=\"{info.Title}\" count={warnings.Count}");
             await WaitImageAsync(cts.Token);
-            _closed(asset.Id, warnings.Count == 0 ? "登録しました！" : $"登録しました！ 一部は展開できず、圧縮ファイルのままです: {string.Join(" ", warnings)}");
+            _closed(asset.Id, warnings.Count == 0 ? "登録しました！" : $"登録しましたが、次のファイルは展開できなかったため、圧縮したまま保存しました。\n{string.Join(" ", warnings)}");
         }
         catch (OperationCanceledException)
         {
@@ -752,7 +752,7 @@ public sealed partial class EditorViewModel : ObservableObject
         boothId = null;
         if (Title.Trim().Length == 0) return "名前を入力してください。";
         if (Category is null) return "カテゴリを選んでください。";
-        if (IsAvatar && AvatarName.Trim().Length == 0) return "アバター名を入力してください。衣装などの対応アバターを選ぶときに使います！";
+        if (IsAvatar && AvatarName.Trim().Length == 0) return "アバター名を入力してください。衣装などの対応アバターを選ぶときに使います。";
         if (BoothId.Trim().Length == 0) return null;
         if (BoothLink.ParseId(BoothId) is not { } id) return "BOOTHの商品ページのURLか、商品ID（数字）を入力してください。";
         boothId = id;

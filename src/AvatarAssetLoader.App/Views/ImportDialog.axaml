@@ -29,13 +29,13 @@
         </StackPanel>
         <TextBlock Classes="muted" IsVisible="{Binding CanInstall}" TextWrapping="Wrap"
                    Text="{Binding InstallPath, StringFormat='追加するのは、プロジェクト内の {0} の1ファイルです。'}" />
-        <CheckBox IsChecked="{Binding AutoInstall}" Content="連携スクリプトは確認せずに追加・更新する" IsEnabled="{Binding !IsBusy}" />
+        <CheckBox IsChecked="{Binding AutoInstall}" Content="連携スクリプトを確認せずに追加・更新する" IsEnabled="{Binding !IsBusy}" />
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,14,0,0">
         <Border IsVisible="{Binding ReadyFile, Converter={x:Static ObjectConverters.IsNotNull}}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                 CornerRadius="6" Background="{DynamicResource Base}" Padding="14,12" Cursor="Hand" PointerPressed="OnDragPressed">
-          <TextBlock Text="ここからUnityのProjectウィンドウへドラッグしてください！" TextWrapping="Wrap" HorizontalAlignment="Center" />
+          <TextBlock Text="ここからUnityのProjectウィンドウへドラッグしてください。" TextWrapping="Wrap" HorizontalAlignment="Center" />
         </Border>
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
@@ -53,7 +53,7 @@
         <StackPanel Spacing="12">
           <StackPanel>
             <TextBlock Classes="section" Text="読み込むファイル" Margin="0,0,0,2" />
-            <TextBlock Classes="muted" Text="まだファイルがありません！ 「ファイルを追加」から選ぶか、ここにドロップしてください。" IsVisible="{Binding !HasQueue}" />
+            <TextBlock Classes="muted" Text="ファイルはまだ追加されていません。 「ファイルを追加」から選ぶか、ここにドロップしてください。" IsVisible="{Binding !HasQueue}" />
             <ItemsControl ItemsSource="{Binding Queue}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:QueueItem">
@@ -73,7 +73,7 @@
           </StackPanel>
           <Border Classes="warn" IsVisible="{Binding HasConflicts}">
             <StackPanel Spacing="6">
-              <TextBlock Text="中身が重なるパッケージがあります。下にあるほうが優先されます。順番は「上へ」で変えられます。" FontWeight="SemiBold" />
+              <TextBlock Text="競合する場合は、下のパッケージが優先されます。「上へ」で順番を変えられます。" FontWeight="SemiBold" />
               <ItemsControl ItemsSource="{Binding Conflicts}">
                 <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" Margin="0,3" /></DataTemplate></ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -88,12 +88,12 @@
     <Border Classes="dialog" Width="500">
       <StackPanel Spacing="14">
         <TextBlock Text="{Binding InstallQuestion}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <TextBlock TextWrapping="Wrap" Text="追加すると、このプロジェクトに直接読み込めるようになります！ 追加後は、そのまま読み込みに進みます。" />
+        <TextBlock TextWrapping="Wrap" Text="連携スクリプトの設定が完了すると、このプロジェクトにアセットを読み込みます。" />
         <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding InstallPath, StringFormat='対象: {0}（1ファイル）。あとから取り外せます。'}" />
-        <CheckBox IsChecked="{Binding RememberAnswer}" Content="次回から確認せずに追加する（すべてのプロジェクト）" />
+        <CheckBox IsChecked="{Binding RememberAnswer}" Content="次回から確認せずに追加・更新する（すべてのプロジェクト）" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-          <Button Content="追加しない" Command="{Binding AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
-          <Button Classes="accent" Content="追加して読み込む" Command="{Binding AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>True</x:Boolean></Button.CommandParameter></Button>
+          <Button Content="キャンセル" Command="{Binding AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
+          <Button Classes="accent" Content="続けて読み込む" Command="{Binding AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>True</x:Boolean></Button.CommandParameter></Button>
         </StackPanel>
       </StackPanel>
     </Border>

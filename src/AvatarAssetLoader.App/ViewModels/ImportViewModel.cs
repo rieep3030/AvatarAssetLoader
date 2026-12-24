@@ -267,9 +267,9 @@ public sealed partial class ImportViewModel : ObservableObject
             Connection = state switch
             {
                 BridgeState.NotInstalled when _settings.IsExcluded(project) => "連携スクリプトを取り外したプロジェクトです。自動では追加しません。",
-                BridgeState.NotInstalled => "連携スクリプトがまだ入っていません。読み込むときに追加できます。",
-                BridgeState.Outdated => "連携スクリプトのバージョンが違います。読み込むときに更新できます。",
-                _ => _bridge.IsConnected(project) ? "接続済み" : "Unityとつながっていません。プロジェクトを開いてください。すでに開いているときは、Unityの画面を一度クリックしてみてください。",
+                BridgeState.NotInstalled => "連携スクリプトはまだ追加されていません。読み込むときに追加できます。",
+                BridgeState.Outdated => "連携スクリプトの更新が必要です。読み込むときに更新できます。",
+                _ => _bridge.IsConnected(project) ? "接続済み" : "Unityに接続できていません。プロジェクトを開いてください。すでに開いているときは、Unityの画面を一度クリックしてみてください。",
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -318,7 +318,7 @@ public sealed partial class ImportViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private void Install()
     {
-        ChangeBridge(_bridge.Install, excluded: false, "連携スクリプトを追加しました！ Unityが読み込むと接続されます。");
+        ChangeBridge(_bridge.Install, excluded: false, "連携スクリプトを追加しました！ Unityがスクリプトを読み込むと接続されます。");
         if (SelectedDestination?.ProcessId is { } pid) UnityBridge.BringToFront(pid);
     }
 
@@ -407,7 +407,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (destination.ProcessId is not { } pid)
         {
             _log.Warning($"Import stopped. The project is not running. project=\"{project.Name}\"");
-            return $"{project.Name} が起動していません。Unityで開いてから、もう一度お試しください。";
+            return $"Unityで「{project.Name}」を開いてから、もう一度お試しください。";
         }
 
         if (state != BridgeState.Installed)
@@ -415,7 +415,7 @@ public sealed partial class ImportViewModel : ObservableObject
             if (!AutoInstall && !await AskInstallAsync(project, state, ct))
             {
                 _log.Info($"Import stopped. The bridge script was not allowed. project=\"{project.Name}\"");
-                return $"連携スクリプトを追加しませんでした。{useDrag}";
+                return $"読み込みをキャンセルしました。{useDrag}";
             }
             _bridge.Install(project);
             _log.Info($"Bridge script installed. project=\"{project.Name}\"");

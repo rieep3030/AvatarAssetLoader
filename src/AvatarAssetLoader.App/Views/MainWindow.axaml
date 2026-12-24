@@ -163,11 +163,11 @@
             </ListBox.ItemTemplate>
           </ListBox>
           <StackPanel IsVisible="{Binding IsNoMatch}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-            <TextBlock Text="アセットが見つかりませんでした…" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="検索ワードを減らすか、カテゴリと対応アバターを「すべて」に戻してみてください。" />
+            <TextBlock Text="条件に合うアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してみてください。" />
           </StackPanel>
           <StackPanel IsVisible="{Binding IsLibraryEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-            <TextBlock Text="まだアセットがありません！" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="アセットはまだ登録されていません" FontWeight="SemiBold" HorizontalAlignment="Center" />
             <TextBlock Classes="muted" Text="フォルダや圧縮ファイル（zip・rar・7z）をここにドロップして、登録してみましょう！" />
           </StackPanel>
         </Panel>
