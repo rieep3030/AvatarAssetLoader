@@ -96,9 +96,10 @@ jobs:
           & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.7z "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: インストール、更新、アンインストールを確かめる
-        timeout-minutes: 8 # 止まったときも、次の手順で記録を残す
+      # 環境ごと止まると記録が残らないため、どこまで進んだかが分かるように分ける
+      - name: 確認で使う処理を用意
         run: |
+          Set-Content "$env:RUNNER_TEMP\check.ps1" @'
           $ErrorActionPreference = "Stop"
           $source = "publish\AvatarAssetLoader.exe"
           $archive = "publish\AvatarAssetLoader.7z"
@@ -136,31 +137,6 @@ jobs:
             $false
           }
 
-          Check "本体入りで入る" ((Run $offline) -eq 0 -and (IsSame))
-          Check "スタートメニューに出る" (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\AvatarAssetLoader.lnk")
-          $p = StartApp
-          Check "起動する" $true
-          Stop-Process $p; $p.WaitForExit()
-
-          Move-Item $data "$env:LOCALAPPDATA\AssetLoader"
-          Set-Content "$env:LOCALAPPDATA\AssetLoader\mark.txt" "x"
-          $p = StartApp
-          Check "前の名前のデータを移す" ((Test-Path "$data\mark.txt") -and -not (Test-Path "$env:LOCALAPPDATA\AssetLoader"))
-
-          $server = Start-Process python -ArgumentList "-m", "http.server", "8123", "--bind", "127.0.0.1", "--directory", "publish" -PassThru
-          Start-Sleep 3
-          Check "起動中でも、ダウンロードして更新できる" ((Run $online) -eq 0 -and (IsSame))
-          Check "更新の前にアプリを閉じる" $p.WaitForExit(1000)
-          Set-Content $exe "古い版の代わり"
-          Check "ダウンロードしたものに置き換わる" ((Run $online) -eq 0 -and (IsSame))
-
-          Copy-Item $archive original.7z
-          Add-Content $archive "x"
-          Check "中身が違えば入れない" ((Run $online) -ne 0)
-          Move-Item original.7z $archive -Force
-          Check "入れなかったときは、前のexeが残る" (IsSame)
-          Stop-Process $server
-          Check "配布元につながらなければ入れない" ((Run $online) -ne 0 -and (IsSame))
           $menu = "HKCU:\Software\Classes\SystemFileAssociations"
           $types = ".zip", ".7z", ".rar", ".unitypackage"
           function MenuCount { @($types | Where-Object { Test-Path "$menu\$_\shell\AvatarAssetLoader\shell\import\command" }).Count }
@@ -175,6 +151,55 @@ jobs:
             if ($command -notmatch '^"(.+?)" "%1"$') { throw "コマンドの形が違う: $command" }
             Start-Process $Matches[1] -ArgumentList "`"$path`""
           }
+          '@
+
+      - name: インストールと起動を確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
+          Check "本体入りで入る" ((Run $offline) -eq 0 -and (IsSame))
+          Check "スタートメニューに出る" (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\AvatarAssetLoader.lnk")
+          $p = StartApp
+          Check "起動する" $true
+          Stop-Process $p; $p.WaitForExit()
+
+          Move-Item $data "$env:LOCALAPPDATA\AssetLoader"
+          Set-Content "$env:LOCALAPPDATA\AssetLoader\mark.txt" "x"
+          $p = StartApp
+          Check "前の名前のデータを移す" ((Test-Path "$data\mark.txt") -and -not (Test-Path "$env:LOCALAPPDATA\AssetLoader"))
+          Stop-Process $p; $p.WaitForExit()
+
+      - name: ダウンロードしての更新を確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
+          $p = StartApp
+          $server = Start-Process python -ArgumentList "-m", "http.server", "8123", "--bind", "127.0.0.1", "--directory", "publish" -PassThru
+          Start-Sleep 3
+          Check "起動中でも、ダウンロードして更新できる" ((Run $online) -eq 0 -and (IsSame))
+          Check "更新の前にアプリを閉じる" $p.WaitForExit(1000)
+          Set-Content $exe "古い版の代わり"
+          Check "ダウンロードしたものに置き換わる" ((Run $online) -eq 0 -and (IsSame))
+          Stop-Process $server
+
+      - name: 入れてはいけない場合を確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
+          $server = Start-Process python -ArgumentList "-m", "http.server", "8123", "--bind", "127.0.0.1", "--directory", "publish" -PassThru
+          Start-Sleep 3
+          Copy-Item $archive original.7z
+          Add-Content $archive "x"
+          Check "中身が違えば入れない" ((Run $online) -ne 0)
+          Move-Item original.7z $archive -Force
+          Check "入れなかったときは、前のexeが残る" (IsSame)
+          Stop-Process $server
+          Check "配布元につながらなければ入れない" ((Run $online) -ne 0 -and (IsSame))
+
+      - name: 右クリックメニューからの取り込みを確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
           Check "右クリックメニューに4種類が入る" ((MenuCount) -eq 4)
           $zips = 1..5 | ForEach-Object { $z = "$PWD\見本 $_.zip"; Compress-Archive installer\AvatarAssetLoader.iss $z; $z }
           Set-Content "$data\booth.json" '{"Enabled":false}' # BOOTHへ通信しない
@@ -183,17 +208,30 @@ jobs:
           $zips[1..4] | ForEach-Object { Import $_ }
           Check "開いているときは、同じアプリが全部受け取る" (WaitReceived 5)
           Get-Process AvatarAssetLoader | Stop-Process -PassThru | Wait-Process
+
+      - name: 右クリックメニューの選択を確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
           Check "選ばなければ、右クリックメニューから外す" ((Run $offline '/MERGETASKS="!contextmenu"') -eq 0 -and (MenuCount) -eq 0)
           Check "選ばなかったことは、次に入れたときも残る" ((Run $offline) -eq 0 -and (MenuCount) -eq 0)
           Check "選び直すと入る" ((Run $offline '/MERGETASKS="contextmenu"') -eq 0 -and (MenuCount) -eq 4)
 
           Check "ふつうに入れたときは、アプリを開かない" (-not (Get-Process AvatarAssetLoader -ErrorAction SilentlyContinue))
 
+      - name: アプリからの更新を確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
           $p = StartApp
           Check "アプリからの更新で、閉じて入れ替える" ((Run $offline "/UPDATE=1") -eq 0 -and $p.WaitForExit(1000) -and (IsSame))
           Check "終わると開き直す" (IsReopened)
           Check "更新に失敗しても、前の版を開き直す" ((Run $online "/UPDATE=1") -ne 0 -and (IsReopened))
 
+      - name: アンインストールを確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
           Check "アンインストールできる" ((Run "$app\unins000.exe") -eq 0)
           foreach ($i in 1..20) { if (Test-Path $exe) { Start-Sleep 1 } }
           Check "右クリックメニューから消える" (-not ($types | Where-Object { Test-Path "$menu\$_\shell\AvatarAssetLoader" }))
