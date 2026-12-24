@@ -96,9 +96,9 @@ public sealed class BoothClient : IDisposable
         try
         {
             using var response = await client.GetAsync(url, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) throw new BoothException("この商品IDの商品は見つかりませんでした。非公開か、販売が終了した可能性があります。");
-            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new BoothException("BOOTHへのアクセスが制限されています。時間をおいてから試してください。");
-            if (!response.IsSuccessStatusCode) throw new BoothException($"BOOTHから取得できませんでした（HTTP {(int)response.StatusCode}）。");
+            if (response.StatusCode == HttpStatusCode.NotFound) throw new BoothException("この商品IDの商品は見つかりませんでした。非公開か、販売が終了した可能性があります。", Status(response));
+            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new BoothException("BOOTHへのアクセスが制限されています。時間をおいてから試してください。", Status(response));
+            if (!response.IsSuccessStatusCode) throw new BoothException($"BOOTHから取得できませんでした（HTTP {(int)response.StatusCode}）。", Status(response));
             return await response.Content.ReadAsByteArrayAsync(ct);
         }
         catch (HttpRequestException ex)
@@ -114,6 +114,9 @@ public sealed class BoothClient : IDisposable
             _nextRequest = DateTime.UtcNow + _interval;
         }
     }
+
+    // ログで原因を見分けられるようにする
+    private static HttpRequestException Status(HttpResponseMessage response) => new($"HTTP {(int)response.StatusCode}", null, response.StatusCode);
 
     // 公開仕様ではないため、名前以外の項目は欠けていても読めるようにする
     private static BoothItem Parse(int id, byte[] json)

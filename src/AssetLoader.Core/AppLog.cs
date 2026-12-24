@@ -50,11 +50,15 @@ public sealed class AppLog
     private static string Name(Exception ex) =>
         ex is AggregateException || ex.GetType().Assembly == typeof(AppLog).Assembly ? ex.GetType().ToString() : $"{ex.GetType()}: {ex.Message}";
 
-    private static string Summarize(Exception ex) => ex.InnerException is { } inner ? $"{Name(ex)} ---> {Summarize(inner)}" : Name(ex);
+    // AggregateExceptionには、原因が複数入っていることがある
+    private static IEnumerable<Exception> Causes(Exception ex) =>
+        ex is AggregateException all ? all.InnerExceptions : ex.InnerException is { } inner ? [inner] : [];
+
+    private static string Summarize(Exception ex) => Name(ex) + string.Concat(Causes(ex).Select(cause => $" ---> {Summarize(cause)}"));
 
     private static string Describe(Exception ex)
     {
-        var inner = ex.InnerException is { } cause ? $"{Environment.NewLine} ---> {Describe(cause)}{Environment.NewLine}   --- End of inner exception ---" : "";
+        var inner = string.Concat(Causes(ex).Select(cause => $"{Environment.NewLine} ---> {Describe(cause)}{Environment.NewLine}   --- End of inner exception ---"));
         var stack = ex.StackTrace is { } trace ? Environment.NewLine + trace : "";
         return Name(ex) + inner + stack;
     }

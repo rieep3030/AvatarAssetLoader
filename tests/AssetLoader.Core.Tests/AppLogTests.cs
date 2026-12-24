@@ -53,6 +53,16 @@ public sealed class AppLogTests : TempFolder
     }
 
     [Fact]
+    public void まとめて届いた例外をすべて残す()
+    {
+        var log = new AppLog(Root, new Clock());
+        var all = new AggregateException(new IOException("first"), new AggregateException(new IOException("second"), new IOException("third")));
+        log.Error("Failed.", all);
+        log.Warning("Failed.", all);
+        Assert.All(log.Entries, e => Assert.All(new[] { "first", "second", "third" }, word => Assert.Contains(word, e.Text)));
+    }
+
+    [Fact]
     public void 七日を過ぎた記録だけを消す()
     {
         Directory.CreateDirectory(Logs);

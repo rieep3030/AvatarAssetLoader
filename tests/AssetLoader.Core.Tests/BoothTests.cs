@@ -74,6 +74,7 @@ public sealed class BoothTests : TempFolder
         using var client = Client();
         var ex = await Assert.ThrowsAsync<BoothException>(() => client.GetItemAsync(1));
         Assert.Contains(expected, ex.Message);
+        Assert.Equal($"HTTP {(int)status}", ex.InnerException?.Message); // ログに残す理由
         Assert.Single(_handler.Requests); // 自動で再試行しない
 
         _handler.Respond = _ => Json(ItemJson);
