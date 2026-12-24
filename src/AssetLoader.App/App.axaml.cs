@@ -28,7 +28,7 @@ public class App : Application
             var dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AssetLoader");
             var log = new AppLog(dataFolder);
             LogUnhandled(log);
-            log.Info($"起動しました（{Version}、{Environment.OSVersion}）");
+            log.Info($"App started. version={Version} os=\"{Environment.OSVersion}\"");
             var window = new MainWindow();
             try
             {
@@ -39,7 +39,7 @@ public class App : Application
             }
             catch (Exception ex) when (ex is SqliteException or LibraryException or IOException or UnauthorizedAccessException)
             {
-                log.Error(ex);
+                log.Fatal("Startup failed.", ex);
                 desktop.MainWindow = StartupError(dataFolder, ex.Message);
             }
         }
@@ -50,9 +50,9 @@ public class App : Application
     // 記録だけを行い、終了するかどうかの動作は変えない
     private static void LogUnhandled(AppLog log)
     {
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) log.Error(ex); };
-        TaskScheduler.UnobservedTaskException += (_, e) => log.Error(e.Exception);
-        Dispatcher.UIThread.UnhandledException += (_, e) => log.Error(e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) log.Fatal("Unhandled exception.", ex); };
+        TaskScheduler.UnobservedTaskException += (_, e) => log.Error("Unobserved task exception.", e.Exception); // アプリは止まらない
+        Dispatcher.UIThread.UnhandledException += (_, e) => log.Fatal("Unhandled exception.", e.Exception);
     }
 
     // データを壊さないよう、開けないときは何も書き換えずに知らせるだけにする

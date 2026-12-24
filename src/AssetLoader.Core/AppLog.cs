@@ -1,19 +1,20 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 
 namespace AssetLoader.Core;
 
-public enum LogLevel { Info, Warning, Error }
+/// <summary>Fatalは、想定していないエラーで止まったときと、起動できなかったときに使う。</summary>
+public enum LogLevel { Info, Warning, Error, Fatal }
 
-public sealed record LogEntry(DateTime Time, LogLevel Level, string Text)
+/// <param name="Zone">地域の名前（例: Asia/Tokyo）。</param>
+public sealed record LogEntry(DateTimeOffset Time, string Zone, LogLevel Level, string Text)
 {
     public override string ToString() =>
-        $"{Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture)} {Level switch { LogLevel.Info => "情報", LogLevel.Warning => "注意", _ => "エラー" }}　{Text}";
+        $"{Time.ToString("yyyy-MM-dd HH:mm:ss.fff zzz", CultureInfo.InvariantCulture)} [{Zone}] {Level switch { LogLevel.Info => "INFO ", LogLevel.Warning => "WARN ", LogLevel.Error => "ERROR", _ => "FATAL" }} {Text}";
 }
 
-/// <summary>不具合を調べるための記録。画面用に新しいものを覚え、設定に応じて日ごとのファイルにも残す。</summary>
-/// <remarks>認証情報とUnityの起動引数は渡さないこと。記録できないことを理由に、元の処理を止めない。</remarks>
+/// <summary>不具合を調べるための記録。画面用に新しいものを覚え、日ごとのファイルにも残す。</summary>
+/// <remarks>文は英語で書く。認証情報とUnityの起動引数は渡さないこと。記録できないことを理由に、元の処理を止めない。</remarks>
 public sealed class AppLog
 {
     public const int MaxEntries = 1000;
@@ -21,44 +22,52 @@ public sealed class AppLog
 
     private readonly Lock _lock = new();
     private readonly Queue<LogEntry> _entries = new();
-    private readonly string _settingsPath;
-    private readonly Func<DateTime> _now;
+    private readonly TimeProvider _time;
+    private readonly string _zone;
 
-    public AppLog(string dataFolder, Func<DateTime>? now = null)
+    public AppLog(string dataFolder, TimeProvider? time = null)
     {
         Folder = Path.Combine(dataFolder, "logs");
-        _settingsPath = Path.Combine(dataFolder, "log.json");
-        _now = now ?? (() => DateTime.Now);
-        WritesFile = LoadSettings();
+        _time = time ?? TimeProvider.System;
+        // Windowsでの名前（Tokyo Standard Time）は、広く使われる名前（Asia/Tokyo）に直す
+        var id = _time.LocalTimeZone.Id;
+        _zone = TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) ? iana : id;
         DeleteOld();
     }
 
-    private sealed record Settings(bool WritesFile);
-
     public string Folder { get; }
-
-    /// <summary>ファイルにも残すか。</summary>
-    public bool WritesFile { get; private set; }
-
-    /// <summary>記録が加わったとき。どのスレッドからも呼ばれる。</summary>
-    public event Action<LogEntry>? Added;
 
     public IReadOnlyList<LogEntry> Entries { get { lock (_lock) return [.. _entries]; } }
 
     public void Info(string text) => Write(LogLevel.Info, text);
-    public void Warning(string text) => Write(LogLevel.Warning, text);
-    public void Error(Exception ex) => Write(LogLevel.Error, ex.ToString());
+    public void Warning(string text, Exception? ex = null) => Write(LogLevel.Warning, ex is null ? text : $"{text} {Summarize(ex)}");
+    public void Error(string text, Exception ex) => Write(LogLevel.Error, $"{text} {Describe(ex)}");
+
+    /// <summary>この記録があった日のファイルは、自動では消さない。</summary>
+    public void Fatal(string text, Exception ex) => Write(LogLevel.Fatal, $"{text} {Describe(ex)}");
+
+    // このアプリの例外の文は、画面に出すための日本語なので書かない。どこで起きたかは、呼び出しの記録で分かる
+    private static string Name(Exception ex) =>
+        ex is AggregateException || ex.GetType().Assembly == typeof(AppLog).Assembly ? ex.GetType().ToString() : $"{ex.GetType()}: {ex.Message}";
+
+    private static string Summarize(Exception ex) => ex.InnerException is { } inner ? $"{Name(ex)} ---> {Summarize(inner)}" : Name(ex);
+
+    private static string Describe(Exception ex)
+    {
+        var inner = ex.InnerException is { } cause ? $"{Environment.NewLine} ---> {Describe(cause)}{Environment.NewLine}   --- End of inner exception ---" : "";
+        var stack = ex.StackTrace is { } trace ? Environment.NewLine + trace : "";
+        return Name(ex) + inner + stack;
+    }
 
     private void Write(LogLevel level, string text)
     {
-        var entry = new LogEntry(_now(), level, text);
         lock (_lock)
         {
+            var entry = new LogEntry(_time.GetLocalNow(), _zone, level, text);
             _entries.Enqueue(entry);
             if (_entries.Count > MaxEntries) _entries.Dequeue();
-            if (WritesFile) Append(entry);
+            Append(entry);
         }
-        Added?.Invoke(entry);
     }
 
     private void Append(LogEntry entry)
@@ -74,32 +83,7 @@ public sealed class AppLog
         }
     }
 
-    /// <summary>画面用の記録を空にする。ファイルは消さない。</summary>
-    public void Clear() { lock (_lock) _entries.Clear(); }
-
-    /// <summary>ファイルに残すかどうかを変えて、保存する。</summary>
-    public void SetWritesFile(bool value)
-    {
-        lock (_lock) WritesFile = value;
-        Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-        var working = _settingsPath + ".tmp";
-        File.WriteAllText(working, JsonSerializer.Serialize(new Settings(value)));
-        File.Move(working, _settingsPath, overwrite: true);
-    }
-
-    private bool LoadSettings()
-    {
-        try
-        {
-            return !File.Exists(_settingsPath) || JsonSerializer.Deserialize<Settings>(File.ReadAllText(_settingsPath))?.WritesFile == true;
-        }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-        {
-            return false; // 止めていた可能性があるため、残さない側に倒す
-        }
-    }
-
-    /// <summary>このクラスが付けた名前のファイルだけを、日付で判断して消す。</summary>
+    /// <summary>このクラスが付けた名前のファイルだけを、日付で判断して消す。重大なエラーがあった日のものは残す。</summary>
     private void DeleteOld()
     {
         try
@@ -108,7 +92,8 @@ public sealed class AppLog
             foreach (var path in Directory.GetFiles(Folder, "*.log"))
             {
                 if (DateTime.TryParseExact(Path.GetFileNameWithoutExtension(path), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
-                    && day < _now().Date.AddDays(-DaysToKeep)) File.Delete(path);
+                    && day < _time.GetLocalNow().Date.AddDays(-DaysToKeep)
+                    && !File.ReadLines(path).Any(line => line.Contains("] FATAL ", StringComparison.Ordinal))) File.Delete(path);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

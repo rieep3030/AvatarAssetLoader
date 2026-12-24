@@ -1,7 +1,6 @@
 using AssetLoader.ViewModels;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -13,10 +12,11 @@ public partial class SettingsDialog : UserControl
     {
         InitializeComponent();
         Pages.AddHandler(KeyDownEvent, OnPagesKeyDown, RoutingStrategies.Tunnel);
-        // 開いたときに、いちばん新しい記録を見せる
         LogPage.PropertyChanged += (_, e) =>
         {
-            if (e.Property == IsVisibleProperty && LogPage.IsVisible) Dispatcher.UIThread.Post(() => LogList.ScrollIntoView(LogList.ItemCount - 1), DispatcherPriority.Background);
+            if (e.Property != IsVisibleProperty || !LogPage.IsVisible) return;
+            (DataContext as SettingsViewModel)?.Log.RefreshCommand.Execute(null);
+            ShowNewestLog();
         };
     }
 
@@ -29,17 +29,8 @@ public partial class SettingsDialog : UserControl
         e.Handled = true;
     }
 
-    private async void OnCopyClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is not SettingsViewModel vm || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-        vm.Log.Error = "";
-        try
-        {
-            await clipboard.SetTextAsync(string.Join(Environment.NewLine, vm.Log.Entries));
-        }
-        catch (Exception ex)
-        {
-            vm.Log.Error = $"コピーできませんでした。{ex.Message}"; // ほかのアプリが使用中のときなど。例外の種類はOSによって異なる
-        }
-    }
+    // 読み直した後に、いちばん新しい記録を見せる
+    private void OnRefreshClick(object? sender, RoutedEventArgs e) => ShowNewestLog();
+
+    private void ShowNewestLog() => Dispatcher.UIThread.Post(() => LogList.ScrollIntoView(LogList.ItemCount - 1), DispatcherPriority.Background);
 }

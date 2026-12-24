@@ -113,7 +113,7 @@ public sealed partial class ImportViewModel : ObservableObject
         await AddPathsAsync(paths);
     }
 
-    public Task AddPathsAsync(IReadOnlyList<string> paths) => RunAsync("ファイルを確認しています…", async ct =>
+    public Task AddPathsAsync(IReadOnlyList<string> paths) => RunAsync("ファイルを確認しています…", "Adding packages", async ct =>
     {
         var errors = new List<string>();
         foreach (var path in paths)
@@ -121,15 +121,18 @@ public sealed partial class ImportViewModel : ObservableObject
             if (Queue.Any(q => string.Equals(q.FilePath, path, StringComparison.OrdinalIgnoreCase))) continue;
             if (!path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
             {
+                _log.Warning($"Not a unitypackage. file=\"{Path.GetFileName(path)}\"");
                 errors.Add($"「{Path.GetFileName(path)}」はunitypackageではないため、追加しませんでした。");
                 continue;
             }
             try
             {
                 Queue.Add(new QueueItem(await PackageReader.ReadAsync(path, ct)));
+                _log.Info($"Package added to the import list. file=\"{Path.GetFileName(path)}\"");
             }
             catch (PackageException ex)
             {
+                _log.Warning($"Failed to read the package. file=\"{Path.GetFileName(path)}\"", ex);
                 errors.Add(ex.Message);
             }
             finally
@@ -194,11 +197,6 @@ public sealed partial class ImportViewModel : ObservableObject
         Message = "";
         OnPropertyChanged(nameof(IsProject));
         RefreshConnection();
-    }
-
-    partial void OnMessageChanged(string value)
-    {
-        if (value.Length > 0) _log.Info(value);
     }
 
     partial void OnAutoInstallChanged(bool value)
@@ -287,6 +285,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (await _shell.PickFolderAsync("Unityプロジェクトのフォルダを選ぶ") is not { } folder) return;
         if (UnityProject.TryOpen(folder) is not { } project)
         {
+            _log.Warning($"Not a Unity project. path=\"{folder}\"");
             Message = "Unityプロジェクトではありません。AssetsとProjectSettingsが入っているフォルダを選んでください。";
             return;
         }
@@ -334,11 +333,12 @@ public sealed partial class ImportViewModel : ObservableObject
             action(project);
             _settings.SetExcluded(project, excluded);
             _settings.Save(_settingsPath);
+            _log.Info($"Bridge script {(excluded ? "removed" : "installed")}. project=\"{project.Name}\"");
             Message = done;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _log.Error(ex);
+            _log.Error($"Failed to change the project. project=\"{project.Name}\"", ex);
             Message = $"プロジェクトを変更できませんでした。（{ex.Message}）";
         }
         RefreshConnection();
@@ -358,7 +358,7 @@ public sealed partial class ImportViewModel : ObservableObject
     [RelayCommand] private void Close() { _running?.Cancel(); IsOpen = false; }
 
     [RelayCommand(CanExecute = nameof(CanImport))]
-    private Task Import() => RunAsync("読み込みの準備をしています…", async ct =>
+    private Task Import() => RunAsync("読み込みの準備をしています…", "Import", async ct =>
     {
         var project = SelectedDestination?.Project;
         if (project is not null && await ConnectAsync(project, SelectedDestination!, ct) is { } problem)
@@ -369,12 +369,24 @@ public sealed partial class ImportViewModel : ObservableObject
 
         var file = await PrepareAsync(ct);
         if (project is null)
-            return await _shell.LaunchFileAsync(file) ? "Unityで開きました。" : "開けませんでした。unitypackageの関連付けを確認してください。";
+        {
+            if (await _shell.LaunchFileAsync(file))
+            {
+                _log.Info($"Package opened with the associated app. files={Queue.Count}");
+                return "Unityで開きました。";
+            }
+            _log.Warning("Failed to open the package with the associated app.");
+            return "開けませんでした。unitypackageの関連付けを確認してください。";
+        }
 
         Message = "Unityの応答を待っています…";
-        return await _bridge.SendAsync(project, file, _timeout, ct)
-            ? $"{project.Name} に渡しました。Unityのインポート画面で内容を確認してください。"
-            : "Unityが応答しなかったため、取り消しました。再生中やコンパイル中でないか確認して、もう一度試してください。";
+        if (await _bridge.SendAsync(project, file, _timeout, ct))
+        {
+            _log.Info($"Package sent to Unity. project=\"{project.Name}\" files={Queue.Count}");
+            return $"{project.Name} に渡しました。Unityのインポート画面で内容を確認してください。";
+        }
+        _log.Warning($"Unity did not respond. project=\"{project.Name}\"");
+        return "Unityが応答しなかったため、取り消しました。再生中やコンパイル中でないか確認して、もう一度試してください。";
     });
 
     /// <summary>必要なら連携スクリプトを追加し、接続できるまで待つ。</summary>
@@ -386,25 +398,35 @@ public sealed partial class ImportViewModel : ObservableObject
         var state = _bridge.GetState(project);
         if (state == BridgeState.Installed && _bridge.IsConnected(project)) return null;
         if (state == BridgeState.NotInstalled && _settings.IsExcluded(project))
+        {
+            _log.Warning($"Import stopped. The bridge script was removed by the user. project=\"{project.Name}\"");
             return $"連携スクリプトを取り外したプロジェクトです。「連携スクリプトを追加」を押すと使えます。{useDrag}";
+        }
 
         await DetectAsync();
         if (destination.ProcessId is not { } pid)
+        {
+            _log.Warning($"Import stopped. The project is not running. project=\"{project.Name}\"");
             return $"{project.Name} が起動していないため、読み込めません。Unityで開いてから、もう一度試してください。";
+        }
 
         if (state != BridgeState.Installed)
         {
             if (!AutoInstall && !await AskInstallAsync(project, state, ct))
+            {
+                _log.Info($"Import stopped. The bridge script was not allowed. project=\"{project.Name}\"");
                 return $"連携スクリプトを追加しませんでした。{useDrag}";
+            }
             _bridge.Install(project);
+            _log.Info($"Bridge script installed. project=\"{project.Name}\"");
             RefreshConnection();
         }
 
         Message = "Unityが連携スクリプトを読み込むのを待っています…";
         UnityBridge.BringToFront(pid);
-        return await _bridge.WaitForConnectionAsync(project, _connectTimeout, ct)
-            ? null
-            : $"Unityが連携スクリプトを読み込みませんでした。UnityのConsoleに赤いエラーがないか確認してください。{useDrag}";
+        if (await _bridge.WaitForConnectionAsync(project, _connectTimeout, ct)) return null;
+        _log.Warning($"Import stopped. Unity did not load the bridge script. project=\"{project.Name}\"");
+        return $"Unityが連携スクリプトを読み込みませんでした。UnityのConsoleに赤いエラーがないか確認してください。{useDrag}";
     }
 
     private async Task<bool> AskInstallAsync(UnityProject project, BridgeState state, CancellationToken ct)
@@ -430,7 +452,7 @@ public sealed partial class ImportViewModel : ObservableObject
     [RelayCommand] private void AnswerInstall(bool yes) => _answer?.TrySetResult(yes);
 
     [RelayCommand(CanExecute = nameof(CanPrepare))]
-    private Task PrepareDrag() => RunAsync("ファイルを準備しています…", async ct =>
+    private Task PrepareDrag() => RunAsync("ファイルを準備しています…", "Preparing for dragging", async ct =>
     {
         await PrepareAsync(ct);
         return "";
@@ -440,23 +462,26 @@ public sealed partial class ImportViewModel : ObservableObject
         ReadyFile ??= await PackageMerger.MergeAsync(_plan!, _tempFolder, ct);
 
     /// <summary>時間のかかる処理を1つずつ実行し、返された文を画面に出す。</summary>
-    private async Task RunAsync(string progress, Func<CancellationToken, Task<string>> work)
+    /// <param name="name">ログに書く、処理の名前。</param>
+    private async Task RunAsync(string progress, string name, Func<CancellationToken, Task<string>> work)
     {
         if (IsBusy) return;
         using var cts = _running = new CancellationTokenSource();
         IsBusy = true;
         Message = progress;
+        _log.Info($"{name} started.");
         try
         {
             Message = await work(cts.Token);
         }
         catch (OperationCanceledException)
         {
+            _log.Info($"{name} canceled.");
             Message = "取り消しました。";
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
         {
-            _log.Error(ex);
+            _log.Error($"{name} failed.", ex);
             Message = ex.Message;
         }
         finally
