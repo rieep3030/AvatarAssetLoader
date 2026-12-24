@@ -11,20 +11,22 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private static readonly string[] Modes = ["system", "light", "dark"]; // 画面の選択肢と同じ順
 
     private readonly string _boothSettingsPath;
+    private readonly IShell _shell;
     private readonly Action _closed;
 
-    /// <summary>左の欄で選んでいる項目。0は設定、1は統計情報、2はデバッグログ。</summary>
+    /// <summary>左の欄で選んでいる項目。0は設定、1は統計情報、2はデバッグログ、3はアプリの詳細。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSettingsPage), nameof(IsStatsPage), nameof(IsLogPage))]
+    [NotifyPropertyChangedFor(nameof(IsSettingsPage), nameof(IsStatsPage), nameof(IsLogPage), nameof(IsAboutPage))]
     private int _selectedPage;
 
     [ObservableProperty] private string _storageFolder;
     [ObservableProperty] private bool _useBooth;
     [ObservableProperty] private string _error = "";
+    [ObservableProperty] private string _linkError = "";
 
-    public SettingsViewModel(ThemeViewModel theme, ImportViewModel import, StatsViewModel stats, LogViewModel log, string boothSettingsPath, string storageFolder, ICommand openStorage, Action closed)
+    public SettingsViewModel(ThemeViewModel theme, ImportViewModel import, StatsViewModel stats, LogViewModel log, IShell shell, string boothSettingsPath, string storageFolder, ICommand openStorage, Action closed)
     {
-        (Theme, Import, Stats, Log, _boothSettingsPath, _storageFolder, OpenStorageCommand, _closed) = (theme, import, stats, log, boothSettingsPath, storageFolder, openStorage, closed);
+        (Theme, Import, Stats, Log, _shell, _boothSettingsPath, _storageFolder, OpenStorageCommand, _closed) = (theme, import, stats, log, shell, boothSettingsPath, storageFolder, openStorage, closed);
         try
         {
             _useBooth = BoothSettings.Load(boothSettingsPath).Enabled;
@@ -44,6 +46,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public bool IsSettingsPage => SelectedPage == 0;
     public bool IsStatsPage => SelectedPage == 1;
     public bool IsLogPage => SelectedPage == 2;
+    public bool IsAboutPage => SelectedPage == 3;
 
     public int ModeIndex
     {
@@ -51,7 +54,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set { if (value >= 0) Theme.Mode = Modes[value]; } // 画面を閉じるとき、選択なしの-1が届くことがある
     }
 
-    public string Version { get; } = $"AssetLoader　{App.Version}";
+    public string Version { get; } = App.Version;
+
+    public static readonly Uri Repository = new("https://github.com/rieep3030/AvatarAssetLoader");
+    public static readonly Uri Contributor = new("https://github.com/rieep3030");
 
     public void Dispose()
     {
@@ -77,6 +83,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             Error = $"設定を保存できませんでした。{ex.Message}";
         }
     }
+
+    [RelayCommand]
+    private async Task OpenLink(Uri url) => LinkError = await _shell.OpenUrlAsync(url) ? "" : "ブラウザを開けませんでした。";
 
     [RelayCommand] private void Close() => _closed();
 }

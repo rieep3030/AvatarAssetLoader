@@ -422,7 +422,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OpenSettings()
     {
         Status = "";
-        Settings = new SettingsViewModel(Theme, Import, new StatsViewModel(_library), new LogViewModel(_log, _shell), _boothSettingsPath, _library.Files.Folder, OpenStorageCommand, () => Settings = null);
+        Settings = new SettingsViewModel(Theme, Import, new StatsViewModel(_library), new LogViewModel(_log, _shell), _shell, _boothSettingsPath, _library.Files.Folder, OpenStorageCommand, () => Settings = null);
     }
 
     [RelayCommand]
