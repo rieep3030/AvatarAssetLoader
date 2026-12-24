@@ -278,6 +278,7 @@
       </Border>
     </Border>
     <Border Background="#99000000" IsVisible="{Binding Import.IsOpen}"><v:ImportDialog x:Name="ImportView" DataContext="{Binding Import}" /></Border>
+    <Border Background="#99000000" IsVisible="{Binding Update.IsOpen}"><v:UpdateDialog x:Name="UpdateView" DataContext="{Binding Update}" /></Border>
 
     <!-- 操作の結果。しばらくすると消える（MainWindow.axaml.cs） -->
     <Border IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"

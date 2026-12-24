@@ -9,4 +9,5 @@ public interface IShell
     Task<bool> LaunchFileAsync(string path);
     Task<bool> OpenFolderAsync(string path);
     Task<bool> OpenUrlAsync(Uri url);
+    void Exit();
 }

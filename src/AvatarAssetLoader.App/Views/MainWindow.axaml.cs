@@ -69,6 +69,10 @@ public partial class MainWindow : Window, IShell
         {
             if (args.PropertyName == nameof(vm.Import.IsOpen) && vm.Import.IsOpen) FocusDialog(ImportView);
         };
+        vm.Update.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(vm.Update.IsOpen) or nameof(vm.Update.IsFailed) && vm.Update.IsOpen) FocusDialog(UpdateView);
+        };
     }
 
     // 開いた画面の「initial」を付けた部品へ入力先を移す。後ろの一覧がキー操作で動くのも防ぐ
@@ -180,6 +184,7 @@ public partial class MainWindow : Window, IShell
     public Task<bool> LaunchFileAsync(string path) => Launcher.LaunchFileInfoAsync(new FileInfo(path));
     public Task<bool> OpenFolderAsync(string path) => Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
     public Task<bool> OpenUrlAsync(Uri url) => Launcher.LaunchUriAsync(url);
+    public void Exit() => Close();
 
     private static List<string> LocalPaths(IEnumerable<IStorageItem> items) => items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
 }

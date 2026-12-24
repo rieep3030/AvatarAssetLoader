@@ -1,0 +1,247 @@
+using AvatarAssetLoader.Core;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace AvatarAssetLoader.ViewModels;
+
+public enum UpdateStep { Found, Downloading, Failed, Done }
+
+/// <summary>アップデートの確認と、お知らせの画面。</summary>
+public sealed partial class UpdateViewModel : ObservableObject, IDisposable
+{
+    private readonly Updater _updater;
+    private readonly string _settingsPath;
+    private readonly AppVersion? _current;
+    private readonly IShell _shell;
+    private readonly AppLog _log;
+    private readonly Func<bool> _isBusy;
+    private readonly Func<bool> _isInSettings;
+    private readonly Action<string> _install;
+    private readonly CancellationTokenSource _closing = new();
+    private CancellationTokenSource? _download;
+    private UpdateInfo? _found;
+    private bool _isWaiting; // ほかの画面が閉じるのを待っている
+    private string _checkResult = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFound), nameof(IsDownloading), nameof(IsFailed), nameof(IsDone), nameof(Heading), nameof(VersionLabel), nameof(Explanation), nameof(CanInstall), nameof(CanOpenPage), nameof(CanRetry))]
+    private UpdateStep _step;
+
+    [ObservableProperty] private bool _isOpen;
+    [ObservableProperty] private double _progress;
+    [ObservableProperty] private string _error = "";
+    [ObservableProperty] private IReadOnlyList<string> _notes = [];
+    [ObservableProperty] private bool _checkOnStartup;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VersionLabel))]
+    private string _previous = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CheckCommand))]
+    [NotifyPropertyChangedFor(nameof(Status))]
+    private bool _isChecking;
+
+    /// <param name="isInstalled">インストーラーで入れたものか。zipのexeは入れ替えず、配布ページを開く。</param>
+    /// <param name="isBusy">設定以外の画面を開いているか、処理の途中か。その間はお知らせを出さず、入れ替えも始めない。</param>
+    /// <param name="isInSettings">設定画面を開いているか。その間は、「更新を確認」を押したときだけお知らせを出す。</param>
+    public UpdateViewModel(Updater updater, string settingsPath, string version, bool isInstalled, IShell shell, AppLog log, Func<bool> isBusy, Func<bool> isInSettings, Action<string>? install = null)
+    {
+        (_updater, _settingsPath, _shell, _log, _isBusy, _isInSettings, _install) = (updater, settingsPath, shell, log, isBusy, isInSettings, install ?? updater.StartInstaller);
+        (Version, _current, IsInstalled) = (version, AppVersion.Parse(version), isInstalled);
+        _checkOnStartup = UpdateSettings.Load(settingsPath).CheckOnStartup;
+    }
+
+    public string Version { get; }
+    public bool IsInstalled { get; }
+
+    public bool IsFound => Step == UpdateStep.Found;
+    public bool IsDownloading => Step == UpdateStep.Downloading;
+    public bool IsFailed => Step == UpdateStep.Failed;
+    public bool IsDone => Step == UpdateStep.Done;
+    public bool CanInstall => IsFound && IsInstalled;
+    public bool CanOpenPage => IsFound && !IsInstalled;
+    public bool CanRetry => IsFailed;
+
+    public string Heading => IsDone ? "アップデートが完了しました！" : "アップデートを確認しました！";
+    public string VersionLabel => IsDone ? (Previous.Length > 0 ? $"{Previous} → {Version}" : Version)
+        : _found is null ? $"今は {Version}" : $"{_found.Version}（今は {Version}）";
+    public string Explanation => IsInstalled
+        ? "更新すると、アプリを閉じて入れ替え、開き直します。登録したデータは変わりません。インポートリストは空になります。"
+        : "zipで使っているため、自動では入れ替えられません。配布ページからダウンロードしてください。";
+
+    /// <summary>設定画面に出す、確認の結果。</summary>
+    public string Status
+    {
+        get
+        {
+            if (IsChecking) return "確認しています…";
+            var last = UpdateSettings.Load(_settingsPath).LastChecked?.ToLocalTime();
+            var date = last is null ? "まだ確認していません" : $"最後の確認: {(last.Value.Date == DateTime.Today ? "今日" : last.Value.ToString("M/d"))} {last.Value:H:mm}";
+            return $"今の版: {Version}　{date}" + (_checkResult.Length > 0 ? $"　{_checkResult}" : "");
+        }
+    }
+
+    /// <summary>起動したときに行う。前の更新の結果を出し、1日に1回、アップデートを確かめる。</summary>
+    /// <param name="hasData">前から使っているか。初めて入れたときは、更新内容を出さない。</param>
+    public async Task StartAsync(bool hasData)
+    {
+        _updater.Clean();
+        if (_current is null) return; // 開発中に動かしたとき
+        var settings = UpdateSettings.Load(_settingsPath);
+        var (last, pending) = (AppVersion.Parse(settings.LastVersion), AppVersion.Parse(settings.Pending));
+        if (settings.LastVersion != Version || settings.Pending is not null)
+            Save(s => (s.LastVersion, s.Pending) = (Version, null));
+
+        if (last != _current && (last is not null || hasData) && _current.CompareTo(last) > 0)
+        {
+            _log.Info($"App updated. from={settings.LastVersion ?? "unknown"} to={Version}");
+            Notes = ReleaseNotes.Read(last, _current);
+            Previous = last?.ToString() ?? "";
+            if (Notes.Count > 0) Show(UpdateStep.Done);
+        }
+        else if (pending is not null && _current.CompareTo(pending) < 0)
+        {
+            _log.Warning($"Update was not installed. version={pending}");
+            Error = "アップデートを入れられませんでした。今の版は、そのまま使えます。";
+            Show(UpdateStep.Failed);
+        }
+
+        if (settings.IsDue(DateTimeOffset.Now)) await CheckAsync(isManual: false);
+    }
+
+    private bool CanCheck => !IsChecking;
+
+    [RelayCommand(CanExecute = nameof(CanCheck))]
+    private Task Check() => CheckAsync(isManual: true);
+
+    private async Task CheckAsync(bool isManual)
+    {
+        if (IsChecking) return;
+        IsChecking = true;
+        try
+        {
+            if (_current is null) throw new UpdateException("開発中の版のため、確認できません。");
+            _found = await _updater.CheckAsync(_current, _closing.Token);
+            Save(s => s.LastChecked = DateTimeOffset.Now);
+            OnPropertyChanged(nameof(VersionLabel));
+            _checkResult = _found is null ? "最新です" : $"{_found.Version} に更新できます";
+            _log.Info($"Update checked. found={_found?.Version.ToString() ?? "none"}");
+            if (_found is null) return;
+            Show(UpdateStep.Found, isManual);
+        }
+        catch (UpdateException ex)
+        {
+            // 自動で確かめたときは、使う人の操作ではないため、記録だけにする
+            _log.Warning("Update check failed.", ex);
+            _checkResult = isManual ? ex.Message : "";
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            IsChecking = false;
+        }
+    }
+
+    // ---- お知らせ
+
+    /// <summary>ほかの画面を開いていなければ出す。開いていれば、閉じるまで待つ。</summary>
+    private void Show(UpdateStep step, bool isManual = false)
+    {
+        _isWaiting = IsOpen || _isBusy() || (_isInSettings() && !isManual);
+        if (!IsOpen) Step = step;
+        if (!_isWaiting) IsOpen = true;
+    }
+
+    /// <summary>ほかの画面が閉じたときに呼ぶ。</summary>
+    public void ShowWaiting()
+    {
+        if (_isWaiting && !IsOpen) Show(Step);
+    }
+
+    /// <summary>「後で」「閉じる」とEsc。ダウンロード中なら取り消す。</summary>
+    [RelayCommand]
+    private void Close()
+    {
+        if (IsDownloading)
+        {
+            _download?.Cancel();
+            return;
+        }
+        IsOpen = false;
+        Error = "";
+        // 更新内容などを出している間に見つかっていれば、続けて知らせる
+        if (!_isWaiting) return;
+        Step = UpdateStep.Found;
+        ShowWaiting();
+    }
+
+    [RelayCommand]
+    private async Task OpenPage()
+    {
+        if (await _shell.OpenUrlAsync(new Uri(Updater.ReleasesUrl))) Close();
+        else Error = "ブラウザを開けませんでした。";
+    }
+
+    /// <summary>「更新する」と「もう一度試す」。</summary>
+    [RelayCommand]
+    private async Task Install()
+    {
+        if (IsDownloading) return;
+        (Error, Progress, Step) = ("", 0, UpdateStep.Downloading);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        _download = cancel;
+        try
+        {
+            _found ??= await _updater.CheckAsync(_current!, cancel.Token) ?? throw new UpdateException("今の版が最新です。");
+            OnPropertyChanged(nameof(VersionLabel));
+            var version = _found.Version.ToString();
+            var path = await _updater.DownloadAsync(_found, new Progress<double>(x => Progress = x), cancel.Token);
+            if (_isBusy()) throw new UpdateException("ほかの処理が終わってから、もう一度試してください。");
+            Save(s => s.Pending = version);
+            _log.Info($"Update started. version={version}");
+            _install(path);
+            _shell.Exit();
+        }
+        catch (OperationCanceledException)
+        {
+            if (_closing.IsCancellationRequested) return;
+            Step = UpdateStep.Found;
+            Close();
+        }
+        catch (UpdateException ex)
+        {
+            _log.Error("Update failed.", ex);
+            Save(s => s.Pending = null);
+            Error = $"{ex.Message}今の版は、そのまま使えます。";
+            Step = UpdateStep.Failed;
+        }
+        finally
+        {
+            _download = null;
+        }
+    }
+
+    // ---- 設定
+
+    partial void OnCheckOnStartupChanged(bool value) => Save(s => s.CheckOnStartup = value);
+
+    private void Save(Action<UpdateSettings> change)
+    {
+        try
+        {
+            var settings = UpdateSettings.Load(_settingsPath);
+            change(settings);
+            settings.Save(_settingsPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warning("Failed to save the update settings.", ex); // 次に開いたときに同じお知らせが出るだけなので、続ける
+        }
+    }
+
+    public void Dispose()
+    {
+        _closing.Cancel();
+        _updater.Dispose();
+    }
+}
