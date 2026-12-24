@@ -34,6 +34,10 @@ OutputBaseFilename={#Name}-v{#AppVersion}-setup-offline
 #else
 OutputBaseFilename={#Name}-v{#AppVersion}-setup
 #endif
+#ifndef Offline
+; 7zを展開する方式。既定のままでは展開できない
+ArchiveExtraction=enhanced/nopassword
+#endif
 
 [Languages]
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
