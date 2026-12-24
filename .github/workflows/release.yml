@@ -73,7 +73,8 @@ jobs:
   installer:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { try: [1, 2, 3, 4] } }
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
@@ -237,6 +238,11 @@ jobs:
           Check "右クリックメニューから消える" (-not ($types | Where-Object { Test-Path "$menu\$_\shell\AvatarAssetLoader" }))
           Check "exeが消え、登録データは残る" (-not (Test-Path $exe) -and (Test-Path "$data\library.db") -and (Test-Path "$data\mark.txt"))
 
+      - name: 閉じたアプリの記録
+        if: always()
+        run: |
+          Get-ChildItem setup-*.log | ForEach-Object { "== $($_.Name)"; Select-String "RestartManager|application|Shutting|Restart" $_ | ForEach-Object Line }
+
       - name: 失敗したときの記録
         if: failure()
         run: |
@@ -245,7 +251,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: installer
+          name: installer-${{ matrix.try }}
           path: installer/output/*.exe
           retention-days: 1
 
