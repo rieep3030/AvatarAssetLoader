@@ -53,7 +53,15 @@ public sealed partial class StatsViewModel(AssetLibrary library) : ObservableObj
         PackageCount = Size = Counting;
 
         var files = library.Files;
-        var size = await Task.Run(() => GetSize(files.Folder));
+        string size;
+        try
+        {
+            size = await Task.Run(() => GetSize(files.Folder, ct), ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // 画面を離れたか、数え直しが始まった
+        }
         if (ct.IsCancellationRequested) return;
         Size = size;
 
@@ -82,13 +90,13 @@ public sealed partial class StatsViewModel(AssetLibrary library) : ObservableObj
         return [.. groups.Select(g => new StatsRow(g.Key, g.Count(), groups[0].Count()))];
     }
 
-    private static string GetSize(string folder)
+    private static string GetSize(string folder, CancellationToken ct)
     {
         // 外付けドライブを外しているときに、0と表示しない
         if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(folder)))) return Unknown;
         try
         {
-            return FileSize.Format(AssetFolderMover.GetSize(folder));
+            return FileSize.Format(AssetFolderMover.GetSize(folder, ct));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

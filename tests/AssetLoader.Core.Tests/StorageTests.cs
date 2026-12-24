@@ -177,4 +177,13 @@ public class StorageTests : TempFolder
     {
         public void Report(MoveProgress value) => action(value);
     }
+
+    [Fact]
+    public void 容量の計算を途中で止められる()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "size")).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "12345");
+        Assert.Equal(5, AssetFolderMover.GetSize(folder));
+        Assert.Throws<OperationCanceledException>(() => AssetFolderMover.GetSize(folder, new CancellationToken(true)));
+    }
 }
