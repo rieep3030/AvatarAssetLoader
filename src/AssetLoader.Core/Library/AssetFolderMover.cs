@@ -19,7 +19,17 @@ public static class AssetFolderMover
     /// <summary>選んだフォルダの中に作る、実体の置き場所。選んだフォルダにある他のファイルと混ざらないようにする。</summary>
     public static string TargetIn(string selectedFolder) => Path.Combine(Path.GetFullPath(selectedFolder), "AssetLoader", "assets");
 
-    public static long GetSize(string folder) => Directory.Exists(folder) ? Files(folder).Sum(f => f.Length) : 0;
+    public static long GetSize(string folder, CancellationToken ct = default)
+    {
+        if (!Directory.Exists(folder)) return 0;
+        var size = 0L;
+        foreach (var file in Files(folder))
+        {
+            ct.ThrowIfCancellationRequested();
+            size += file.Length;
+        }
+        return size;
+    }
 
     // 取り込み途中で残ったフォルダは移さない
     private static IEnumerable<FileInfo> Files(string folder) =>
