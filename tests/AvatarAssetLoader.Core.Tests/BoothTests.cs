@@ -147,6 +147,141 @@ public sealed class BoothTests : TempFolder
         Assert.False(BoothSettings.Load(path).Enabled);
     }
 
+    [Fact]
+    public async Task 検索結果の上位5件を読む()
+    {
+        _handler.Respond = _ => Json(string.Concat(Enumerable.Range(1, 7).Select(i => Card(i, $"見本 &amp; 衣装{i}"))));
+        using var client = Client();
+        var found = await client.SearchAsync("見本 衣装");
+
+        Assert.Equal([1, 2, 3, 4, 5], found.Select(c => c.Id));
+        Assert.Equal(new BoothCandidate(1, "見本 & 衣装1", "見本工房", "3D衣装", "https://booth.pximg.net/1.jpg"), found[0]);
+        Assert.Equal("https://booth.pm/ja/search/%E8%A6%8B%E6%9C%AC%20%E8%A1%A3%E8%A3%85", _handler.Requests.Single().AbsoluteUri);
+        Assert.False(Directory.Exists(Path.Combine(Root, "booth"))); // 保存しない
+    }
+
+    [Fact]
+    public async Task 見つからなければ_つながった英語を分けて1回だけ検索し直す()
+    {
+        _handler.Respond = r => Json(r.AbsoluteUri.Contains("%20") ? Card(1, "Sample Dress") : NoResult);
+        using var client = Client();
+        Assert.Equal(1, (await client.SearchAsync("SampleDress")).Single().Id);
+        Assert.Equal(2, _handler.Requests.Count);
+
+        _handler.Respond = _ => Json(NoResult);
+        Assert.Empty(await client.SearchAsync("見本"));
+        Assert.Equal(3, _handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("<html>booth.pm</html>")]
+    [InlineData("<li class=\"item-card \"></li>")]
+    public async Task 検索結果の形式が変わった場合は_見つからない場合と区別する(string body)
+    {
+        _handler.Respond = _ => Json(body);
+        using var client = Client();
+        Assert.Contains("形式が変わった", (await Assert.ThrowsAsync<BoothException>(() => client.SearchAsync("a"))).Message);
+    }
+
+    [Theory]
+    [InlineData("見本セーラー アバターA", "見本セーラー")]
+    [InlineData("Sample AVATARB Dress", "Sample Dress")]
+    [InlineData("アバターA", "アバターA")] // 除くと何も残らない
+    public void 検索語からアバター名を除く(string words, string expected) => Assert.Equal(expected, BoothLink.RemoveNames(words, ["アバターA", "AvatarB"]));
+
+    [Theory]
+    [InlineData("アリス対応", "アリス", true)]
+    [InlineData("アリスト", "アリス", false)]
+    [InlineData("for alice.", "Alice", true)]
+    [InlineData("Malice / Alice", "Alice", true)]
+    [InlineData("Malice", "Alice", false)]
+    [InlineData("【雪】対応", "雪", true)]
+    [InlineData("Alice対応", "Alice", true)]
+    [InlineData("a", "", false)]
+    public void アバター名が単語として含まれるか(string text, string name, bool expected) => Assert.Equal(expected, BoothLink.ContainsName(text, name));
+
+    [Fact]
+    public async Task 商品ページからアバターを探す()
+    {
+        _handler.Respond = _ => Json(ItemJson.Replace("保存しない説明", "アリス対応").Replace("\"tags\"", "\"variations\":[{\"name\":\"ベル用\"},{\"name\":null}],\"tags\""));
+        using var client = Client();
+        string[] names = ["アリス", "ベル", "カノン"];
+        Assert.Equal(["アリス", "ベル"], (await client.GetItemAsync(1234567)).FindAvatars(names));
+        Assert.Equal(["ベル"], (await client.GetItemAsync(1234567)).FindAvatars(names)); // 説明は保存しないため、種類の名前だけで探す
+    }
+
+    [Fact]
+    public async Task 前の版で保存した商品情報も読める()
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "booth"));
+        File.WriteAllText(Path.Combine(Root, "booth", "5.json"), """{"Id":5,"Name":"前の版","Shop":"","Category":"","Tags":["a"],"ImageUrl":null}""");
+        using var client = Client();
+        Assert.Empty((await client.GetItemAsync(5)).FindAvatars(["ベル"]));
+        Assert.Equal("前の版", client.FindItem(5)?.Name);
+        Assert.Null(client.FindItem(6));
+        Assert.Empty(_handler.Requests);
+    }
+
+    [Fact]
+    public async Task 取り直した内容は_保存するまで前の内容を変えない()
+    {
+        _handler.Respond = _ => Json(ItemJson);
+        using var client = Client();
+        await client.GetItemAsync(1234567);
+
+        _handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+        await Assert.ThrowsAsync<BoothException>(() => client.FetchItemAsync(1234567));
+
+        _handler.Respond = _ => Json(ItemJson.Replace("テスト衣装", "新しい名前"));
+        var item = await client.FetchItemAsync(1234567);
+        Assert.Equal("新しい名前", item.Name);
+        Assert.Equal("テスト衣装", client.FindItem(1234567)?.Name);
+        await client.SaveItemAsync(item);
+        Assert.Equal("新しい名前", client.FindItem(1234567)?.Name);
+    }
+
+    [Fact]
+    public async Task 画像は小さくして保存し_保存済みのものも小さくする()
+    {
+        var folder = Path.Combine(Root, "booth");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "7.image"), [1, 2, 3, 4]);
+        File.WriteAllBytes(Path.Combine(folder, "8.image"), [1]);
+        _handler.Respond = _ => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3, 4]) };
+        using var client = new BoothClient(folder, _handler, TimeSpan.Zero, image => image.Length > 2 ? image[..2] : image);
+
+        Assert.Equal(1, await client.ShrinkSavedImagesAsync());
+        Assert.Equal([1, 2], File.ReadAllBytes(client.FindImage(7)!));
+        Assert.Equal(0, await client.ShrinkSavedImagesAsync());
+        Assert.Empty(_handler.Requests);
+
+        await client.GetImageAsync(new BoothItem(9, "a", "", "", [], "https://booth.pximg.net/a.jpg"));
+        Assert.Equal([1, 2], File.ReadAllBytes(client.FindImage(9)!));
+
+        Assert.Equal([1, 2, 3, 4], await client.DownloadImageAsync("https://booth.pximg.net/a.jpg"));
+        Assert.Null(await client.DownloadImageAsync("https://example.com/a.jpg"));
+        await client.SaveImageAsync(7, [5, 6, 7]);
+        Assert.Equal([5, 6], File.ReadAllBytes(client.FindImage(7)!));
+    }
+
+    [Fact]
+    public void 圧縮の設定は最初からオンで_通信の設定と別に保存される()
+    {
+        var path = Path.Combine(Root, "booth.json");
+        File.WriteAllText(path, """{"Enabled":false}"""); // 前の版で保存したもの
+        Assert.True(BoothSettings.Load(path).CompressImages);
+        new BoothSettings { CompressImages = false }.Save(path);
+        Assert.Equal((true, false), (BoothSettings.Load(path).Enabled, BoothSettings.Load(path).CompressImages));
+    }
+
+    private const string NoResult = "<h2>条件に一致する商品は見つかりませんでした。</h2>";
+
+    private static string Card(int id, string name) => $"""
+        <li class="item-card l-card " data-product-id="{id}"><a class="js-thumbnail-image" data-original="https://booth.pximg.net/{id}.jpg"></a>
+        <a class="item-card__category-anchor nav-reverse" href="x">3D衣装</a><a class="item-card__title-anchor--multiline nav" href="x">{name}</a>
+        <div class="item-card__shop-name">見本工房</div></li>
+        """;
+
     private static HttpResponseMessage Json(string text) => new() { Content = new StringContent(text, Encoding.UTF8, "application/json") };
 
     private sealed class FakeHandler : HttpMessageHandler

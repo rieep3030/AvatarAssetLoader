@@ -8,6 +8,9 @@ public sealed class BoothSettings
     /// <summary>登録画面でBOOTHから商品情報を取得する。</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>代表画像を小さくして保存する。</summary>
+    public bool CompressImages { get; set; } = true;
+
     public static BoothSettings Load(string filePath)
     {
         try
@@ -16,7 +19,7 @@ public sealed class BoothSettings
         }
         catch (JsonException)
         {
-            return new() { Enabled = false }; // 止めていた可能性があるため、通信しない側に倒す
+            return new() { Enabled = false, CompressImages = false }; // 止めていた可能性があるため、通信も圧縮もしない側に倒す
         }
     }
 
