@@ -45,7 +45,7 @@ public sealed partial class StorageViewModel : ObservableObject
 
     public bool HasTarget => Target.Length > 0;
     public bool CanChoose => !IsBusy && !IsAskingDelete;
-    public string OldExplanation => $"元の場所に残っているファイル（{FileSize.Format(_moved.Sum(f => f.Length))}）を削除しますか？ 削除すると元に戻せません。\n{_oldFolder}";
+    public string OldExplanation => $"元の場所に残っているファイル（{FileSize.Format(_moved.Sum(f => f.Length))}）を削除しますか？ この操作は元に戻せません。\n{_oldFolder}";
 
     private async Task LoadSizeAsync()
     {
@@ -93,17 +93,17 @@ public sealed partial class StorageViewModel : ObservableObject
         try
         {
             _oldFolder = Current;
-            _moved = await _library.MoveFilesAsync(Target, new Progress<MoveProgress>(p => (Percent, Progress) = (p.Percent, $"コピーして照合しています… {p.FileName}")), cts.Token);
+            _moved = await _library.MoveFilesAsync(Target, new Progress<MoveProgress>(p => (Percent, Progress) = (p.Percent, $"ファイルをコピーしています… {p.FileName}")), cts.Token);
             Current = _library.Files.Folder;
             _log.Info($"Storage folder changed. path=\"{Current}\" files={_moved.Count}");
             Target = "";
-            if (_moved.Count == 0) _closed("保存場所を変更しました。");
+            if (_moved.Count == 0) _closed("保存場所を変更しました！");
             else IsAskingDelete = true;
         }
         catch (OperationCanceledException)
         {
             _log.Info("Storage move canceled.");
-            Error = "取り消しました。保存場所は変わっていません。";
+            Error = "キャンセルしました。保存場所は変わっていません。";
         }
         catch (Exception ex) when (ex is LibraryException or IOException or UnauthorizedAccessException)
         {
@@ -127,7 +127,7 @@ public sealed partial class StorageViewModel : ObservableObject
         {
             var left = await AssetFolderMover.DeleteOldAsync(_oldFolder, _moved);
             _log.Info($"Old files deleted. path=\"{_oldFolder}\" left={left}");
-            _closed(left == 0 ? "保存場所を変更し、元のファイルを削除しました。" : $"保存場所を変更しました。コピー後に変わったファイル{left}件は、元の場所に残しています。");
+            _closed(left == 0 ? "保存場所を変更して、元のファイルを削除しました！" : $"保存場所を変更しました。コピー後に変わったファイル{left}件は、元の場所に残しています。");
         }
         catch (LibraryException ex)
         {
@@ -145,7 +145,7 @@ public sealed partial class StorageViewModel : ObservableObject
     private void KeepOld()
     {
         _log.Info($"Old files kept. path=\"{_oldFolder}\"");
-        _closed($"保存場所を変更しました。元のファイルは残しています: {_oldFolder}");
+        _closed($"保存場所を変更しました！ 元のファイルは残してあります: {_oldFolder}");
     }
 
     /// <summary>移動中なら中止し、そうでなければ閉じる。</summary>

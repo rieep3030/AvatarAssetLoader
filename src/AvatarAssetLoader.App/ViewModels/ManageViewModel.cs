@@ -55,18 +55,18 @@ public sealed partial class ManageViewModel : ObservableObject
         get
         {
             if (!IsDelete) return "";
-            if (IsBlocked) return "このアバターは本体が登録されています。先に、一覧で本体のアセットを削除してください。";
+            if (IsBlocked) return "このアバターは本体が登録されています。先に一覧から本体のアセットを削除してください。";
             if (_count == 0) return "使っているアセットはありません。";
             return _avatar is null
-                ? $"{_count}件のアセットを、選んだカテゴリへ移してから削除します。"
-                : $"{_count}件のアセットの対応アバターから外れます。アセットの登録とファイルは残ります。";
+                ? $"{_count}件のアセットを選んだカテゴリへ移動してから、削除します。"
+                : $"{_count}件のアセットの対応アバターから外れます。アセットの登録とファイルは消えません。";
         }
     }
 
     /// <summary>改名先と同じ名前のアバターがあり、1つにまとまる場合の説明。</summary>
     public string MergeNote =>
         _avatar is not null && _avatars.FirstOrDefault(a => a.Id != _avatar.Id && SameAvatarName(a.Name, NewName.Trim())) is { } other
-            ? $"「{other.Name}」は登録済みです。変更すると1つにまとまり、元には分けられません。"
+            ? $"「{other.Name}」はすでに登録されています。変更すると1つにまとまり、元に戻せません。"
             : "";
 
     // DBのCOLLATE NOCASEに合わせ、半角英字だけ大文字と小文字を区別しない
@@ -87,7 +87,7 @@ public sealed partial class ManageViewModel : ObservableObject
             _closed(null, null);
             return;
         }
-        Run($"「{_name}」を「{name}」に変更しました。", name, () =>
+        Run($"「{_name}」を「{name}」に変更しました！", name, () =>
         {
             if (_avatar is not null) _store.RenameAvatar(_avatar.Id, name);
             else _store.RenameCategory(_name, name);
@@ -97,8 +97,8 @@ public sealed partial class ManageViewModel : ObservableObject
     private void Add(string name)
     {
         if (name.Length == 0) Error = "名前を入力してください。";
-        else if (name == MainViewModel.All || _store.GetCategories().Contains(name)) Error = $"「{name}」は既にあります。別の名前を入力してください。";
-        else Run($"カテゴリ「{name}」を追加しました。", name, () => _store.AddCategory(name));
+        else if (name == MainViewModel.All || _store.GetCategories().Contains(name)) Error = $"「{name}」はすでに使われています。別の名前を入力してください。";
+        else Run($"カテゴリ「{name}」を追加しました！", name, () => _store.AddCategory(name));
     }
 
     private bool CanDelete => CanConfirmDelete && (!NeedsDestination || Destination is not null);

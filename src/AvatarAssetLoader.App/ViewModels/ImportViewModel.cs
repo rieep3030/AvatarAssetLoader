@@ -122,7 +122,7 @@ public sealed partial class ImportViewModel : ObservableObject
             if (!path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
             {
                 _log.Warning($"Not a unitypackage. file=\"{Path.GetFileName(path)}\"");
-                errors.Add($"「{Path.GetFileName(path)}」はunitypackageではないため、追加しませんでした。");
+                errors.Add($"「{Path.GetFileName(path)}」はunitypackageではないので、追加しませんでした。");
                 continue;
             }
             try
@@ -267,9 +267,9 @@ public sealed partial class ImportViewModel : ObservableObject
             Connection = state switch
             {
                 BridgeState.NotInstalled when _settings.IsExcluded(project) => "連携スクリプトを取り外したプロジェクトです。自動では追加しません。",
-                BridgeState.NotInstalled => "連携スクリプトがまだありません。読み込むときに追加できます。",
-                BridgeState.Outdated => "連携スクリプトの版が違います。読み込むときに更新できます。",
-                _ => _bridge.IsConnected(project) ? "接続済み" : "Unityと接続していません。プロジェクトを開くか、開いている場合はUnityの画面を一度クリックしてください。",
+                BridgeState.NotInstalled => "連携スクリプトがまだ入っていません。読み込むときに追加できます。",
+                BridgeState.Outdated => "連携スクリプトのバージョンが違います。読み込むときに更新できます。",
+                _ => _bridge.IsConnected(project) ? "接続済み" : "Unityとつながっていません。プロジェクトを開いてください。すでに開いているときは、Unityの画面を一度クリックしてみてください。",
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -318,7 +318,7 @@ public sealed partial class ImportViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private void Install()
     {
-        ChangeBridge(_bridge.Install, excluded: false, "連携スクリプトを追加しました。Unityが読み込むと接続されます。");
+        ChangeBridge(_bridge.Install, excluded: false, "連携スクリプトを追加しました！ Unityが読み込むと接続されます。");
         if (SelectedDestination?.ProcessId is { } pid) UnityBridge.BringToFront(pid);
     }
 
@@ -373,7 +373,7 @@ public sealed partial class ImportViewModel : ObservableObject
             if (await _shell.LaunchFileAsync(file))
             {
                 _log.Info($"Package opened with the associated app. files={Queue.Count}");
-                return "Unityで開きました。";
+                return "Unityで開きました！";
             }
             _log.Warning("Failed to open the package with the associated app.");
             return "開けませんでした。unitypackageの関連付けを確認してください。";
@@ -383,10 +383,10 @@ public sealed partial class ImportViewModel : ObservableObject
         if (await _bridge.SendAsync(project, file, _timeout, ct))
         {
             _log.Info($"Package sent to Unity. project=\"{project.Name}\" files={Queue.Count}");
-            return $"{project.Name} に渡しました。Unityのインポート画面で内容を確認してください。";
+            return $"{project.Name} に送りました！ Unityのインポート画面で内容を確認してください。";
         }
         _log.Warning($"Unity did not respond. project=\"{project.Name}\"");
-        return "Unityが応答しなかったため、取り消しました。再生中やコンパイル中でないか確認して、もう一度試してください。";
+        return "Unityから応答がなかったため、中止しました。再生中やコンパイル中でないか確認して、もう一度お試しください。";
     });
 
     /// <summary>必要なら連携スクリプトを追加し、接続できるまで待つ。</summary>
@@ -407,7 +407,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (destination.ProcessId is not { } pid)
         {
             _log.Warning($"Import stopped. The project is not running. project=\"{project.Name}\"");
-            return $"{project.Name} が起動していないため、読み込めません。Unityで開いてから、もう一度試してください。";
+            return $"{project.Name} が起動していません。Unityで開いてから、もう一度お試しください。";
         }
 
         if (state != BridgeState.Installed)
@@ -434,7 +434,7 @@ public sealed partial class ImportViewModel : ObservableObject
         _answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         RememberAnswer = false;
         InstallQuestion = state == BridgeState.Outdated
-            ? $"{project.Name} の連携スクリプトを新しい版に更新しますか？"
+            ? $"{project.Name} の連携スクリプトを新しいバージョンに更新しますか？"
             : $"{project.Name} に連携スクリプトを追加しますか？";
         try
         {
@@ -477,7 +477,7 @@ public sealed partial class ImportViewModel : ObservableObject
         catch (OperationCanceledException)
         {
             _log.Info($"{name} canceled.");
-            Message = "取り消しました。";
+            Message = "キャンセルしました。";
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
         {

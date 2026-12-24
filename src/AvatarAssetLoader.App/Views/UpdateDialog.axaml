@@ -15,7 +15,7 @@
       <StackPanel Spacing="8" IsVisible="{Binding IsDownloading}">
         <TextBlock Text="{Binding Progress, StringFormat='ダウンロードしています… {0:0%}'}" />
         <ProgressBar Value="{Binding Progress}" Maximum="1" MinWidth="0" AutomationProperties.Name="ダウンロードの進み具合" />
-        <TextBlock Classes="muted" Text="終わると、アプリを閉じて入れ替え、開き直します。" TextWrapping="Wrap" />
+        <TextBlock Classes="muted" Text="ダウンロードが終わると、アプリが自動で再起動します。" TextWrapping="Wrap" />
       </StackPanel>
 
       <StackPanel Spacing="8" IsVisible="{Binding IsDone}">
@@ -37,10 +37,10 @@
       <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" TextWrapping="Wrap" /></Border>
 
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Classes="initial" Content="後で" Command="{Binding CloseCommand}" IsVisible="{Binding IsFound}" />
+        <Button Classes="initial" Content="あとで" Command="{Binding CloseCommand}" IsVisible="{Binding IsFound}" />
         <Button Content="キャンセル" Command="{Binding CloseCommand}" IsVisible="{Binding IsDownloading}" />
         <Button Classes="initial" Content="閉じる" Command="{Binding CloseCommand}" IsVisible="{Binding IsFailed}" />
-        <Button Classes="accent" Content="更新する" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" />
+        <Button Classes="accent" Content="アップデートする" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" />
         <Button Classes="accent" Content="配布ページを開く" Command="{Binding OpenPageCommand}" IsVisible="{Binding CanOpenPage}" />
         <Button Classes="accent" Content="もう一度試す" Command="{Binding InstallCommand}" IsVisible="{Binding CanRetry}" />
         <Button Classes="accent initial" Content="閉じる" Command="{Binding CloseCommand}" IsVisible="{Binding IsDone}" />

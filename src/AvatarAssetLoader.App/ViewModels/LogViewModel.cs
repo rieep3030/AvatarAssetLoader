@@ -17,7 +17,7 @@ public sealed partial class LogViewModel(AppLog log, IShell shell) : ObservableO
     private async Task OpenFolder()
     {
         Error = "";
-        if (!Directory.Exists(log.Folder)) Error = "ログのファイルは、まだありません。";
+        if (!Directory.Exists(log.Folder)) Error = "ログはまだありません。";
         else if (!await shell.OpenFolderAsync(log.Folder)) Error = "フォルダを開けませんでした。";
     }
 }

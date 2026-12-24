@@ -45,7 +45,7 @@ public static class PackageMerger
         var package = plan.Packages[index];
         var now = new FileInfo(package.FilePath);
         if (!now.Exists || now.Length != package.Length || now.LastWriteTimeUtc != package.LastWriteTimeUtc)
-            throw new PackageException($"「{package.Name}」が確認後に変更されました。リストに入れ直してください。");
+            throw new PackageException($"「{package.Name}」が途中で変更されたようです。リストに入れ直してください。");
 
         var folders = new HashSet<string>();
         foreach (var (guid, part, entry) in PackageReader.Entries(package.FilePath, ct))

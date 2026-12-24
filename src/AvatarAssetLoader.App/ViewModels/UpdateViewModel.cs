@@ -64,10 +64,10 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
 
     public string Heading => IsDone ? "アップデートが完了しました！" : "アップデートを確認しました！";
     public string VersionLabel => IsDone ? (Previous.Length > 0 ? $"{Previous} → {Version}" : Version)
-        : _found is null ? $"今は {Version}" : $"{_found.Version}（今は {Version}）";
+        : _found is null ? $"現在のバージョン: {Version}" : $"{_found.Version}（現在は {Version}）";
     public string Explanation => IsInstalled
-        ? "更新すると、アプリを閉じて入れ替え、開き直します。登録したデータは変わりません。インポートリストは空になります。"
-        : "zipで使っているため、自動では入れ替えられません。配布ページからダウンロードしてください。";
+        ? "アップデートが終わると、アプリが自動で再起動します。登録したデータはそのままなのでご安心ください。インポートリストは空になります。"
+        : "zip版をお使いのため、自動アップデートはできません。お手数ですが、配布ページからダウンロードしてください。";
 
     /// <summary>設定画面に出す、確認の結果。</summary>
     public string Status
@@ -76,8 +76,8 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         {
             if (IsChecking) return "確認しています…";
             var last = UpdateSettings.Load(_settingsPath).LastChecked?.ToLocalTime();
-            var date = last is null ? "まだ確認していません" : $"最後の確認: {(last.Value.Date == DateTime.Today ? "今日" : last.Value.ToString("M/d"))} {last.Value:H:mm}";
-            return $"今の版: {Version}　{date}" + (_checkResult.Length > 0 ? $"　{_checkResult}" : "");
+            var date = last is null ? "まだ確認していません" : $"前回の確認: {(last.Value.Date == DateTime.Today ? "今日" : last.Value.ToString("M/d"))} {last.Value:H:mm}";
+            return $"現在のバージョン: {Version}　{date}" + (_checkResult.Length > 0 ? $"　{_checkResult}" : "");
         }
     }
 
@@ -103,7 +103,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         {
             _log.Warning($"Update was not installed. version={pending}");
             _updater.UseFull = true;
-            Error = "アップデートを入れられませんでした。今の版は、そのまま使えます。";
+            Error = "アップデートできませんでした…。現在のバージョンはそのまま使えます。";
             Show(UpdateStep.Failed);
         }
 
@@ -121,11 +121,11 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         IsChecking = true;
         try
         {
-            if (_current is null) throw new UpdateException("開発中の版のため、確認できません。");
+            if (_current is null) throw new UpdateException("開発中のバージョンなので、アップデートは確認できません。");
             _found = await _updater.CheckAsync(_current, _closing.Token);
             Save(s => s.LastChecked = DateTimeOffset.Now);
             OnPropertyChanged(nameof(VersionLabel));
-            _checkResult = _found is null ? "最新です" : $"{_found.Version} に更新できます";
+            _checkResult = _found is null ? "最新です！" : $"{_found.Version} にアップデートできます！";
             _log.Info($"Update checked. found={_found?.Version.ToString() ?? "none"}");
             if (_found is null) return;
             Show(UpdateStep.Found, isManual);
@@ -193,11 +193,11 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         _download = cancel;
         try
         {
-            _found ??= await _updater.CheckAsync(_current!, cancel.Token) ?? throw new UpdateException("今の版が最新です。");
+            _found ??= await _updater.CheckAsync(_current!, cancel.Token) ?? throw new UpdateException("お使いのバージョンが最新です！");
             OnPropertyChanged(nameof(VersionLabel));
             var version = _found.Version.ToString();
             var path = await _updater.DownloadAsync(_found, new Progress<double>(x => Progress = x), cancel.Token);
-            if (_isBusy()) throw new UpdateException("ほかの処理が終わってから、もう一度試してください。");
+            if (_isBusy()) throw new UpdateException("ほかの処理が終わってから、もう一度お試しください。");
             Save(s => s.Pending = version);
             _log.Info($"Update started. version={version}");
             _install(path);
@@ -213,7 +213,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         {
             _log.Error("Update failed.", ex);
             Save(s => s.Pending = null);
-            Error = $"{ex.Message}今の版は、そのまま使えます。";
+            Error = $"{ex.Message}現在のバージョンはそのまま使えます。";
             Step = UpdateStep.Failed;
         }
         finally

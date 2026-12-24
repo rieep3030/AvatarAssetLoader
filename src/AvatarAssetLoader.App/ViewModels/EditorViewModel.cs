@@ -229,11 +229,11 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         var words = SearchWords;
         if (words.Length == 0) BoothMessage = "検索する名前を入力してください。";
-        else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました。商品ページのURLを貼り付けてください。BOOTHの商品でなければ、空欄のまま登録できます。";
+        else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました！ 商品ページのURLを貼り付けてください。BOOTHの商品でなければ、空欄のままで大丈夫です。";
         else
         {
             _log.Warning("Failed to open the browser.");
-            BoothMessage = "ブラウザを開けませんでした。BOOTHで商品を探し、商品ページのURLを貼り付けてください。";
+            BoothMessage = "ブラウザを開けませんでした。お手数ですが、BOOTHで商品を探してURLを貼り付けてください。";
         }
     }
 
@@ -315,7 +315,7 @@ public sealed partial class EditorViewModel : ObservableObject
             foreach (var c in found) Candidates.Add(new BoothCard(c.Id, c.Name, c.Shop, c.Category, c.ImageUrl));
             OnPropertyChanged(nameof(HasCandidates));
             IsAutoFailed = found.Count == 0;
-            BoothMessage = found.Count == 0 ? "BOOTHで見つかりませんでした。ブラウザで探すか、このまま手入力で登録できます。" : "";
+            BoothMessage = found.Count == 0 ? "BOOTHでは見つかりませんでした…。ブラウザで探すか、手入力でも登録できます。" : "";
             await LoadCandidateImagesAsync(ct);
         }
         catch (OperationCanceledException)
@@ -326,7 +326,7 @@ public sealed partial class EditorViewModel : ObservableObject
             if (ct.IsCancellationRequested) return;
             _log.Warning("BOOTH search failed.", ex);
             IsAutoFailed = true;
-            BoothMessage = $"{ex.Message} このまま手入力で登録できます。";
+            BoothMessage = $"{ex.Message} 手入力でも登録できます。";
         }
     }
 
@@ -402,7 +402,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private async Task RefreshAsync(int id, CancellationToken ct)
     {
         _log.Info($"BOOTH refresh started. item={id}");
-        BoothMessage = "BOOTHから今の内容を取得しています…";
+        BoothMessage = "BOOTHから最新の情報を取得しています…";
         try
         {
             var item = await _booth.FetchItemAsync(id, ct);
@@ -463,9 +463,9 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         else same.Add("画像");
 
-        SameNote = same.Count == 0 ? "" : $"変わらない項目: {string.Join("、", same)}";
+        SameNote = same.Count == 0 ? "" : $"変更のない項目: {string.Join("、", same)}";
         IsComparing = Changes.Count > 0;
-        BoothMessage = Changes.Count > 0 ? "" : "BOOTHの今の内容と、違いはありませんでした。";
+        BoothMessage = Changes.Count > 0 ? "" : "BOOTHの情報から変更はありませんでした！";
 
         void Add(string name, string current, string latest, Action apply)
         {
@@ -485,7 +485,7 @@ public sealed partial class EditorViewModel : ObservableObject
             count++;
         }
         CloseChanges();
-        if (count > 0) BoothMessage = $"{count}項目を反映しました。「保存する」を押すと、登録が変わります。";
+        if (count > 0) BoothMessage = $"{count}項目を反映しました！ 「保存する」を押すと確定します。";
     }
 
     [RelayCommand]
@@ -535,7 +535,7 @@ public sealed partial class EditorViewModel : ObservableObject
             _log.Warning($"BOOTH lookup failed. item={id}", ex);
             IsFetching = false;
             IsAutoFailed = Picked is null; // 画像だけの失敗では、探し直さなくてよい
-            BoothMessage = $"{ex.Message} このまま手入力で登録できます。";
+            BoothMessage = $"{ex.Message} 手入力でも登録できます。";
         }
     }
 
@@ -562,9 +562,9 @@ public sealed partial class EditorViewModel : ObservableObject
         AvatarNote = (named, listed) switch
         {
             (0, 0) => "",
-            (0, _) => $"商品ページに名前があった{listed}件に、印を付けました。",
-            (_, 0) => $"ファイル名にあった{named}件に、印を付けました。",
-            _ => $"ファイル名と商品ページにあった{named + listed}件に、印を付けました。",
+            (0, _) => $"商品ページから、対応アバターを{listed}件選んでおきました！",
+            (_, 0) => $"ファイル名から、対応アバターを{named}件選んでおきました！",
+            _ => $"ファイル名と商品ページから、対応アバターを{named + listed}件選んでおきました！",
         };
     }
 
@@ -688,7 +688,7 @@ public sealed partial class EditorViewModel : ObservableObject
                 await SaveRefreshedAsync(cts.Token);
                 await WaitImageAsync(cts.Token);
                 _log.Info($"Asset updated. title=\"{info.Title}\"");
-                _closed(_editing.Id, "保存しました。");
+                _closed(_editing.Id, "保存しました！");
                 return;
             }
 
@@ -698,12 +698,12 @@ public sealed partial class EditorViewModel : ObservableObject
             _log.Info($"Asset registered. title=\"{info.Title}\" storage={mode}");
             if (warnings.Count > 0) _log.Warning($"Some archives were not extracted. title=\"{info.Title}\" count={warnings.Count}");
             await WaitImageAsync(cts.Token);
-            _closed(asset.Id, warnings.Count == 0 ? "登録しました。" : $"登録しました。一部は圧縮ファイルのままです: {string.Join(" ", warnings)}");
+            _closed(asset.Id, warnings.Count == 0 ? "登録しました！" : $"登録しました！ 一部は展開できず、圧縮ファイルのままです: {string.Join(" ", warnings)}");
         }
         catch (OperationCanceledException)
         {
             _log.Info("Registration canceled.");
-            Error = "取り消しました。";
+            Error = "キャンセルしました。";
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -752,7 +752,7 @@ public sealed partial class EditorViewModel : ObservableObject
         boothId = null;
         if (Title.Trim().Length == 0) return "名前を入力してください。";
         if (Category is null) return "カテゴリを選んでください。";
-        if (IsAvatar && AvatarName.Trim().Length == 0) return "アバター名を入力してください。衣装などの対応アバターを選ぶときに使います。";
+        if (IsAvatar && AvatarName.Trim().Length == 0) return "アバター名を入力してください。衣装などの対応アバターを選ぶときに使います！";
         if (BoothId.Trim().Length == 0) return null;
         if (BoothLink.ParseId(BoothId) is not { } id) return "BOOTHの商品ページのURLか、商品ID（数字）を入力してください。";
         boothId = id;

@@ -113,7 +113,7 @@ public class StorageTests : TempFolder
         Directory.CreateDirectory(New);
         Assert.Null(AssetFolderMover.Check(Old, New));
         File.WriteAllText(Path.Combine(New, "x"), "x");
-        Assert.Contains("既にファイル", (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New))).Message);
+        Assert.Contains("すでにファイル", (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New))).Message);
         Assert.Equal(["x"], Directory.GetFiles(New).Select(Path.GetFileName));
     }
 

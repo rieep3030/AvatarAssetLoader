@@ -253,7 +253,7 @@ public sealed partial class BoothClient : IDisposable
         string Read(Regex regex) => WebUtility.HtmlDecode(regex.Match(card).Groups[1].Value).Trim();
     }
 
-    private const string SearchChanged = "BOOTHの検索結果を読み取れませんでした。BOOTH側の形式が変わった可能性があります。";
+    private const string SearchChanged = "BOOTHの検索結果を読み取れませんでした。BOOTHのページの形式が変わったのかもしれません。";
 
     [GeneratedRegex("data-product-id=\"([0-9]{1,8})\"")]
     private static partial Regex CardIdRegex();
@@ -277,8 +277,8 @@ public sealed partial class BoothClient : IDisposable
         try
         {
             using var response = await client.GetAsync(url, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) throw new BoothException("この商品IDの商品は見つかりませんでした。非公開か、販売が終了した可能性があります。", Status(response));
-            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new BoothException("BOOTHへのアクセスが制限されています。時間をおいてから試してください。", Status(response));
+            if (response.StatusCode == HttpStatusCode.NotFound) throw new BoothException("この商品IDの商品は見つかりませんでした。非公開か、販売が終わっているかもしれません。", Status(response));
+            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new BoothException("BOOTHへのアクセスが一時的に制限されています。少し時間をおいてお試しください。", Status(response));
             if (!response.IsSuccessStatusCode) throw new BoothException($"BOOTHから取得できませんでした（HTTP {(int)response.StatusCode}）。", Status(response));
             return await response.Content.ReadAsByteArrayAsync(ct);
         }
@@ -288,7 +288,7 @@ public sealed partial class BoothClient : IDisposable
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
-            throw new BoothException("BOOTHからの応答がありませんでした。時間をおいてから試してください。", ex);
+            throw new BoothException("BOOTHから応答がありませんでした。少し時間をおいてお試しください。", ex);
         }
         finally
         {
@@ -319,7 +319,7 @@ public sealed partial class BoothClient : IDisposable
         }
     }
 
-    private const string FormatChanged = "BOOTHの商品情報を読み取れませんでした。BOOTH側の形式が変わった可能性があります。";
+    private const string FormatChanged = "BOOTHの商品情報を読み取れませんでした。BOOTHのページの形式が変わったのかもしれません。";
 
     private static JsonElement Child(JsonElement parent, string name) =>
         parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : default;

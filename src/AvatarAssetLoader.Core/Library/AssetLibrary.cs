@@ -34,7 +34,7 @@ public sealed class AssetLibrary : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             if (!Directory.Exists(oldFolder)) Directory.Move(newFolder, oldFolder);
-            throw new LibraryException($"前の版のデータを、新しい場所へ移せませんでした。データはそのままです。前の版（AssetLoader）や、データの場所を開いているアプリを閉じてから、もう一度起動してください。\n移動先: {newFolder}\n（{ex.Message}）", ex);
+            throw new LibraryException($"以前のバージョンのデータを引き継げませんでした。データは元の場所に残っています。以前のバージョン（AssetLoader）や、データの場所を開いているアプリを閉じて、もう一度起動してください。\n移動先: {newFolder}\n（{ex.Message}）", ex);
         }
     }
 
@@ -46,7 +46,7 @@ public sealed class AssetLibrary : IDisposable
     {
         // 外付けドライブなどがつながっていないと、空の状態として切り替わり、登録済みのファイルを見失う
         if (!Directory.Exists(Files.Folder) && Store.GetAssets().Any(a => a.Storage == StorageMode.Copy))
-            throw new LibraryException($"今の保存場所が見つかりません。ドライブがつながっているか確認してください。\n{Files.Folder}");
+            throw new LibraryException($"現在の保存場所が見つかりません。ドライブが接続されているか確認してください。\n{Files.Folder}");
 
         var moved = await AssetFolderMover.CopyAsync(Files.Folder, newFolder, progress, ct);
         try

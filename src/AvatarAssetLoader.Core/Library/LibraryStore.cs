@@ -33,7 +33,7 @@ public sealed class LibraryStore : IDisposable
     {
         var version = Convert.ToInt32(Command("PRAGMA user_version").ExecuteScalar(), CultureInfo.InvariantCulture);
         if (version == SchemaVersion) return;
-        if (version > SchemaVersion) throw new LibraryException("データが新しい版のAvatarAssetLoaderで作られています。新しい版で開いてください。");
+        if (version > SchemaVersion) throw new LibraryException("このデータは、より新しいバージョンのAvatarAssetLoaderで作られています。新しいバージョンで開いてください。");
 
         if (version == 1) Backup(Path.ChangeExtension(filePath, ".v1.db"));
         using var transaction = _db.BeginTransaction();
@@ -143,7 +143,7 @@ public sealed class LibraryStore : IDisposable
         newName = newName.Trim();
         CheckCategoryChange(name);
         if (newName.Length == 0) throw new LibraryException("新しい名前を入力してください。");
-        if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」は既にあります。まとめる場合は、「{name}」を削除して移動先に選んでください。");
+        if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」はすでにあります。まとめたいときは、「{name}」を削除して、移動先に「{newName}」を選んでください。");
 
         using var transaction = _db.BeginTransaction();
         Command("INSERT INTO categories (name, sort_order, color, pinned) SELECT $new, sort_order, color, pinned FROM categories WHERE name = $name", transaction, ("$new", newName), ("$name", name)).ExecuteNonQuery();
@@ -255,7 +255,7 @@ public sealed class LibraryStore : IDisposable
 
         // 同じ名前が既にあればそれと結び付け、なければ今の名前を変える。改名は紐付く衣装すべてに反映される
         var existing = Command("SELECT asset_id FROM avatars WHERE name = $name", transaction, ("$name", name)).ExecuteScalar();
-        if (existing is string owner && owner != id.ToString()) throw new LibraryException($"アバター「{name}」は、別のアセットとして登録済みです。");
+        if (existing is string owner && owner != id.ToString()) throw new LibraryException($"アバター「{name}」は、すでに別のアセットとして登録されています。");
 
         if (existing is null && Command("UPDATE avatars SET name = $name WHERE asset_id = $id", transaction, idParameter, ("$name", name)).ExecuteNonQuery() > 0) return;
 
