@@ -2,6 +2,7 @@ using AvatarAssetLoader.Core.Library;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using SkiaSharp;
 
 namespace AvatarAssetLoader.ViewModels;
 
@@ -55,6 +56,23 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
         {
             return null; // 画像の破損は種類ごとに例外が異なる。画像がなくても使えるため表示だけ諦める
         }
+    }
+
+    /// <summary>画像を幅600以下のWebPにする。</summary>
+    /// <returns>読めない画像や、小さくならない画像は、受け取ったものをそのまま返す。</returns>
+    public static byte[] ShrinkImage(byte[] image)
+    {
+        const int maxWidth = 600;
+        using var data = SKData.CreateCopy(image);
+        using var codec = SKCodec.Create(data);
+        if (codec is null || (codec.EncodedFormat == SKEncodedImageFormat.Webp && codec.Info.Width <= maxWidth)) return image;
+
+        using var bitmap = SKBitmap.Decode(codec);
+        if (bitmap is null) return image;
+        var width = Math.Min(maxWidth, bitmap.Width);
+        using var small = bitmap.Resize(new SKSizeI(width, Math.Max(1, (int)((long)bitmap.Height * width / bitmap.Width))), new SKSamplingOptions(SKCubicResampler.Mitchell));
+        using var result = small?.Encode(SKEncodedImageFormat.Webp, 80);
+        return result is not null && result.Size < image.Length ? result.ToArray() : image;
     }
 
     /// <summary>検索語がすべて、いずれかの項目に含まれるか。</summary>

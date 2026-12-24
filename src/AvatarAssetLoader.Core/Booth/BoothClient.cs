@@ -1,26 +1,46 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace AvatarAssetLoader.Core.Booth;
 
 /// <summary>登録に使う商品情報。商品説明は保存しない。</summary>
-public sealed record BoothItem(int Id, string Name, string Shop, string Category, IReadOnlyList<string> Tags, string? ImageUrl);
+/// <param name="Variations">商品の種類の名前。対応アバターごとに分かれていることが多い。</param>
+public sealed record BoothItem(int Id, string Name, string Shop, string Category, IReadOnlyList<string> Tags, string? ImageUrl, IReadOnlyList<string>? Variations = null)
+{
+    /// <summary>対応アバターを探すための商品説明。取得した直後だけ持ち、保存しない。</summary>
+    [JsonIgnore] public string Description { get; init; } = "";
+
+    /// <summary>商品ページに名前があるアバター。</summary>
+    public IReadOnlyList<string> FindAvatars(IEnumerable<string> names)
+    {
+        string[] texts = [Name, Description, .. Tags, .. Variations ?? []];
+        return names.Where(n => texts.Any(t => BoothLink.ContainsName(t, n))).ToList();
+    }
+}
+
+/// <summary>検索で見つかった商品。</summary>
+public sealed record BoothCandidate(int Id, string Name, string Shop, string Category, string? ImageUrl);
 
 /// <summary>商品情報を取得できない場合の例外。メッセージはそのまま画面に出す。</summary>
 public sealed class BoothException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
-/// 商品IDを指定して、商品情報と代表画像1枚を取得する。
+/// 商品の検索と、商品情報・代表画像1枚の取得を行う。
 /// サーバーに負担をかけないよう、通信の間隔を空け、取得済みのものは保存した内容を返す。
 /// </summary>
-public sealed class BoothClient : IDisposable
+public sealed partial class BoothClient : IDisposable
 {
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(3);
+    public const int MaxCandidates = 5;
     private const int MaxJsonBytes = 2 * 1024 * 1024;
     private const int MaxImageBytes = 10 * 1024 * 1024;
 
     private readonly string _folder;
     private readonly TimeSpan _interval;
+    private readonly Func<byte[], byte[]> _shrink;
     private readonly HttpClient _json;
     private readonly HttpClient _image;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -28,9 +48,11 @@ public sealed class BoothClient : IDisposable
 
     /// <param name="folder">取得した情報と画像の保存先。</param>
     /// <param name="handler">テストで通信を置き換えるときに指定する。</param>
-    public BoothClient(string folder, HttpMessageHandler? handler = null, TimeSpan? interval = null)
+    /// <param name="shrink">画像を保存する前に小さくする処理。小さくしない場合は、受け取ったものをそのまま返す。</param>
+    public BoothClient(string folder, HttpMessageHandler? handler = null, TimeSpan? interval = null, Func<byte[], byte[]>? shrink = null)
     {
         _folder = folder;
+        _shrink = shrink ?? (image => image);
         _interval = interval ?? DefaultInterval;
         handler ??= new SocketsHttpHandler { UseCookies = false };
         _json = Create(handler, MaxJsonBytes);
@@ -47,12 +69,93 @@ public sealed class BoothClient : IDisposable
     /// <summary>保存済みの代表画像。なければnull。</summary>
     public string? FindImage(int id) => File.Exists(ImagePath(id)) ? ImagePath(id) : null;
 
-    public async Task<BoothItem> GetItemAsync(int id, CancellationToken ct = default)
+    /// <summary>
+    /// 名前で検索し、上位の商品を返す。読むのは1ページだけ。
+    /// 見つからず、英語の語がつながっている場合に限り、語を分けてもう一度だけ検索する。
+    /// </summary>
+    public async Task<IReadOnlyList<BoothCandidate>> SearchAsync(string words, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            if (ReadSaved(id) is { } saved) return saved;
+            var found = await SearchPageAsync(words, ct);
+            var split = BoothLink.SplitWords(words);
+            return found.Count > 0 || split == words ? found : await SearchPageAsync(split, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>画像を取得する。保存はしない。</summary>
+    /// <returns>BOOTHの画像でなければnull。</returns>
+    public async Task<byte[]?> DownloadImageAsync(string? url, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            return ImageUri(url) is { } uri ? await DownloadAsync(_image, uri, ct) : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>取得した画像を、その商品の代表画像として保存する。</summary>
+    public async Task SaveImageAsync(int id, byte[] image, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await WriteAsync(ImagePath(id), _shrink(image), ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>保存済みの画像を小さくする。通信はしない。</summary>
+    /// <returns>小さくした数。使用中などで変えられないものは、元のまま残す。</returns>
+    public async Task<int> ShrinkSavedImagesAsync(CancellationToken ct = default)
+    {
+        if (!Directory.Exists(_folder)) return 0;
+        var count = 0;
+        foreach (var path in Directory.GetFiles(_folder, "*.image"))
+        {
+            await _gate.WaitAsync(ct);
+            try
+            {
+                var image = await File.ReadAllBytesAsync(path, ct);
+                var small = _shrink(image);
+                if (small.Length >= image.Length) continue;
+                await WriteAsync(path, small, ct);
+                count++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 次に起動したときに、もう一度試す
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        return count;
+    }
+
+    /// <summary>保存済みの商品情報。なければnull。</summary>
+    public BoothItem? FindItem(int id) => ReadSaved(id);
+
+    /// <param name="refresh">保存済みでも、BOOTHから取得し直す。</param>
+    public async Task<BoothItem> GetItemAsync(int id, CancellationToken ct = default, bool refresh = false)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (!refresh && ReadSaved(id) is { } saved) return saved;
 
             var bytes = await DownloadAsync(_json, new Uri(BoothLink.ItemPage(id) + ".json"), ct);
             var item = Parse(id, bytes);
@@ -72,9 +175,9 @@ public sealed class BoothClient : IDisposable
         try
         {
             if (FindImage(item.Id) is { } saved) return saved;
-            if (!Uri.TryCreate(item.ImageUrl, UriKind.Absolute, out var url) || url.Scheme != "https" || url.Host != "booth.pximg.net") return null;
+            if (ImageUri(item.ImageUrl) is not { } url) return null;
 
-            await WriteAsync(ImagePath(item.Id), await DownloadAsync(_image, url, ct), ct);
+            await WriteAsync(ImagePath(item.Id), _shrink(await DownloadAsync(_image, url, ct)), ct);
             return ImagePath(item.Id);
         }
         finally
@@ -88,6 +191,46 @@ public sealed class BoothClient : IDisposable
         _json.Dispose();
         _image.Dispose();
     }
+
+    private static Uri? ImageUri(string? text) =>
+        Uri.TryCreate(text, UriKind.Absolute, out var url) && url.Scheme == "https" && url.Host == "booth.pximg.net" ? url : null;
+
+    private async Task<IReadOnlyList<BoothCandidate>> SearchPageAsync(string words, CancellationToken ct)
+    {
+        var html = Encoding.UTF8.GetString(await DownloadAsync(_json, BoothLink.SearchPage(words), ct));
+        // 商品がないページと、形式が変わって読めないページを区別する
+        var cards = html.Split("<li class=\"item-card").Skip(1).Take(MaxCandidates).ToList();
+        if (cards.Count == 0) return html.Contains("商品は見つかりませんでした", StringComparison.Ordinal) ? [] : throw new BoothException(SearchChanged);
+
+        var found = cards.Select(ParseCard).OfType<BoothCandidate>().ToList();
+        return found.Count > 0 ? found : throw new BoothException(SearchChanged);
+    }
+
+    private static BoothCandidate? ParseCard(string card)
+    {
+        if (!int.TryParse(CardIdRegex().Match(card).Groups[1].Value, out var id)) return null;
+        var name = Read(CardNameRegex());
+        return name.Length == 0 ? null : new BoothCandidate(id, name, Read(CardShopRegex()), Read(CardCategoryRegex()), Read(CardImageRegex()) is { Length: > 0 } image ? image : null);
+
+        string Read(Regex regex) => WebUtility.HtmlDecode(regex.Match(card).Groups[1].Value).Trim();
+    }
+
+    private const string SearchChanged = "BOOTHの検索結果を読み取れませんでした。BOOTH側の形式が変わった可能性があります。";
+
+    [GeneratedRegex("data-product-id=\"([0-9]{1,8})\"")]
+    private static partial Regex CardIdRegex();
+
+    [GeneratedRegex("item-card__title-anchor[^>]*>([^<]*)<")]
+    private static partial Regex CardNameRegex();
+
+    [GeneratedRegex("class=\"item-card__shop-name\"[^>]*>([^<]*)<")]
+    private static partial Regex CardShopRegex();
+
+    [GeneratedRegex("item-card__category-anchor[^>]*>([^<]*)<")]
+    private static partial Regex CardCategoryRegex();
+
+    [GeneratedRegex("data-original=\"([^\"]+)\"")]
+    private static partial Regex CardImageRegex();
 
     private async Task<byte[]> DownloadAsync(HttpClient client, Uri url, CancellationToken ct)
     {
@@ -128,8 +271,9 @@ public sealed class BoothClient : IDisposable
             if (Text(root, "name") is not { Length: > 0 } name) throw new BoothException(FormatChanged);
 
             var tags = Items(root, "tags").Select(t => Text(t, "name")).OfType<string>().ToList();
+            var variations = Items(root, "variations").Select(v => Text(v, "name")).OfType<string>().Where(v => v.Length > 0).ToList();
             var image = Items(root, "images").Select(i => Text(i, "original")).FirstOrDefault(i => i is not null);
-            return new BoothItem(id, name, Text(Child(root, "shop"), "name") ?? "", Text(Child(root, "category"), "name") ?? "", tags, image);
+            return new BoothItem(id, name, Text(Child(root, "shop"), "name") ?? "", Text(Child(root, "category"), "name") ?? "", tags, image, variations) { Description = Text(root, "description") ?? "" };
         }
         catch (JsonException ex)
         {

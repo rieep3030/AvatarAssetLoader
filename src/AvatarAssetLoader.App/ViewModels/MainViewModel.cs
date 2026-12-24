@@ -48,12 +48,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         (_shell, _log) = (shell, log);
         _library = new AssetLibrary(dataFolder);
-        _booth = new BoothClient(Path.Combine(dataFolder, "booth"));
         _boothSettingsPath = Path.Combine(dataFolder, "booth.json");
+        _booth = new BoothClient(Path.Combine(dataFolder, "booth"), shrink: image => BoothSettings.Load(_boothSettingsPath).CompressImages ? AssetItem.ShrinkImage(image) : image);
         Import = new ImportViewModel(shell, dataFolder, log);
         Theme = new ThemeViewModel(Path.Combine(dataFolder, "appearance.json"));
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
         Reload(null);
+        _ = ShrinkImagesAsync();
+    }
+
+    private async Task ShrinkImagesAsync()
+    {
+        try
+        {
+            if (!BoothSettings.Load(_boothSettingsPath).CompressImages) return;
+            var count = await Task.Run(() => _booth.ShrinkSavedImagesAsync());
+            if (count > 0) _log.Info($"Saved images compressed. count={count}");
+        }
+        catch (Exception ex)
+        {
+            _log.Warning("Failed to compress saved images.", ex); // 元の画像のまま使える
+        }
     }
 
     public ImportViewModel Import { get; }

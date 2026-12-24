@@ -125,7 +125,9 @@ public sealed partial class EditorViewModel : ObservableObject
         if (!value) StopFetch();
         try
         {
-            new BoothSettings { Enabled = value }.Save(_boothSettingsPath);
+            var settings = BoothSettings.Load(_boothSettingsPath);
+            settings.Enabled = value;
+            settings.Save(_boothSettingsPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
