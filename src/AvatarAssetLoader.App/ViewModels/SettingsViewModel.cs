@@ -25,9 +25,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _linkError = "";
 
-    public SettingsViewModel(ThemeViewModel theme, ImportViewModel import, StatsViewModel stats, LogViewModel log, IShell shell, string boothSettingsPath, string storageFolder, ICommand openStorage, Action closed)
+    public SettingsViewModel(ThemeViewModel theme, ImportViewModel import, StatsViewModel stats, LogViewModel log, UpdateViewModel update, IShell shell, string boothSettingsPath, string storageFolder, ICommand openStorage, Action closed)
     {
-        (Theme, Import, Stats, Log, _shell, _boothSettingsPath, _storageFolder, OpenStorageCommand, _closed) = (theme, import, stats, log, shell, boothSettingsPath, storageFolder, openStorage, closed);
+        (Theme, Import, Stats, Log, Update, _shell, _boothSettingsPath, _storageFolder, OpenStorageCommand, _closed) = (theme, import, stats, log, update, shell, boothSettingsPath, storageFolder, openStorage, closed);
         try
         {
             var booth = BoothSettings.Load(boothSettingsPath);
@@ -43,6 +43,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public ImportViewModel Import { get; }
     public StatsViewModel Stats { get; }
     public LogViewModel Log { get; }
+    public UpdateViewModel Update { get; }
     public ICommand OpenStorageCommand { get; }
 
     public bool IsSettingsPage => SelectedPage == 0;

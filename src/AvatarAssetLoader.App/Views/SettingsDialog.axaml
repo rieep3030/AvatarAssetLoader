@@ -194,6 +194,28 @@
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding Import.AutoInstall}" AutomationProperties.Name="連携スクリプトを確認せずに追加・更新する" />
           </Grid>
         </Border>
+
+        <TextBlock Classes="section" Text="更新" />
+        <Border Classes="row">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+            <Path Data="{StaticResource Icon.update}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
+            <StackPanel Grid.Column="1">
+              <TextBlock Text="アップデート" />
+              <TextBlock Classes="muted" Text="{Binding Update.Status}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="2" Content="更新を確認" Command="{Binding Update.CheckCommand}" />
+          </Grid>
+        </Border>
+        <Border Classes="row">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+            <Path Data="{StaticResource Icon.update}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
+            <StackPanel Grid.Column="1">
+              <TextBlock Text="起動したときにアップデートを確かめる" />
+              <TextBlock Classes="muted" Text="1日の最初の起動で確かめます。オフにすると、ボタンを押したときだけ確かめます" TextWrapping="Wrap" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="2" IsChecked="{Binding Update.CheckOnStartup}" AutomationProperties.Name="起動したときにアップデートを確かめる" />
+          </Grid>
+        </Border>
       </StackPanel></Grid>
     </ScrollViewer>
 

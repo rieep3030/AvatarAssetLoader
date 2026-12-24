@@ -53,6 +53,7 @@ public class App : Application
                 window.DataContext = main;
                 desktop.MainWindow = window;
                 desktop.Exit += (_, _) => main.Dispose();
+                window.Opened += (_, _) => _ = main.StartUpdateAsync();
             }
             catch (Exception ex) when (ex is SqliteException or LibraryException or IOException or UnauthorizedAccessException)
             {
