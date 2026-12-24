@@ -486,6 +486,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Editor = null;
         if (saved is not null)
         {
+            // 取り直した画像を読み直す
+            if (_assets.FirstOrDefault(a => a.Asset.Id == saved)?.Info.BoothId is { } id) _images.Remove(id);
             Run(() => Reload(saved));
             Status = message;
         }
@@ -529,7 +531,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? null : Import.ImportCommand);
         if (DeleteTarget is not null || Storage is not null || Settings is not null) return false;
         if (Manage is not null) return Execute(Manage.IsRename ? Manage.RenameCommand : null);
-        return Editor is not null && Execute(Editor.SaveCommand);
+        return Editor is not null && Execute(Editor.IsComparing ? Editor.ApplyChangesCommand : Editor.SaveCommand);
     }
 
     private static bool Execute(ICommand? command, object? parameter = null)

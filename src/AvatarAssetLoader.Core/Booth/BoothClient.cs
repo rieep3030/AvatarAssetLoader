@@ -43,6 +43,7 @@ public sealed partial class BoothClient : IDisposable
     private readonly Func<byte[], byte[]> _shrink;
     private readonly HttpClient _json;
     private readonly HttpClient _image;
+    private readonly Dictionary<int, BoothItem> _recent = []; // 保存しない商品説明を、使っている間だけ持つ
     private readonly SemaphoreSlim _gate = new(1, 1);
     private DateTime _nextRequest = DateTime.MinValue;
 
@@ -182,6 +183,7 @@ public sealed partial class BoothClient : IDisposable
         await _gate.WaitAsync(ct);
         try
         {
+            if (_recent.TryGetValue(id, out var recent)) return recent;
             if (ReadSaved(id) is { } saved) return saved;
 
             var item = await DownloadItemAsync(id, ct);
@@ -221,7 +223,11 @@ public sealed partial class BoothClient : IDisposable
     private async Task<BoothItem> DownloadItemAsync(int id, CancellationToken ct) =>
         Parse(id, await DownloadAsync(_json, new Uri(BoothLink.ItemPage(id) + ".json"), ct));
 
-    private Task WriteItemAsync(BoothItem item, CancellationToken ct) => WriteAsync(ItemPath(item.Id), JsonSerializer.SerializeToUtf8Bytes(item), ct);
+    private async Task WriteItemAsync(BoothItem item, CancellationToken ct)
+    {
+        await WriteAsync(ItemPath(item.Id), JsonSerializer.SerializeToUtf8Bytes(item), ct);
+        _recent[item.Id] = item;
+    }
 
     private static Uri? ImageUri(string? text) =>
         Uri.TryCreate(text, UriKind.Absolute, out var url) && url.Scheme == "https" && url.Host == "booth.pximg.net" ? url : null;

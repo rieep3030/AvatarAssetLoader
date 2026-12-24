@@ -45,11 +45,16 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
     public bool HasMemo => Info.Memo.Length > 0;
 
     /// <returns>読めない画像ならnull。</returns>
-    public static Bitmap? LoadImage(string path)
+    public static Bitmap? LoadImage(string path) => LoadImage(() => File.OpenRead(path));
+
+    /// <returns>読めない画像ならnull。</returns>
+    public static Bitmap? LoadImage(byte[] image) => LoadImage(() => new MemoryStream(image));
+
+    private static Bitmap? LoadImage(Func<Stream> open)
     {
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = open();
             return Bitmap.DecodeToWidth(stream, 292); // 表示幅146の2倍
         }
         catch (Exception)

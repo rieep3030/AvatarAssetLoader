@@ -15,6 +15,28 @@ public sealed partial class AvatarChoice(string name, bool isChecked) : Observab
     [ObservableProperty] private bool _isChecked = isChecked;
 }
 
+/// <summary>BOOTHの商品。検索の候補と、選んだ商品に使う。</summary>
+public sealed partial class BoothCard(int id, string name, string shop, string category, string? imageUrl) : ObservableObject
+{
+    public int Id { get; } = id;
+    public string Name { get; } = name;
+    public string Detail { get; } = string.Join("・", new[] { shop, category }.Where(t => t.Length > 0));
+    public string? ImageUrl { get; } = imageUrl;
+    [ObservableProperty] private Bitmap? _image;
+}
+
+/// <summary>取り直したときに、今の登録と違う項目。</summary>
+public sealed partial class BoothChange(string name, string current, string latest, bool isChecked, Action apply) : ObservableObject
+{
+    public string Name { get; } = name;
+    public string Current { get; } = current;
+    public string Latest { get; } = latest;
+    public Bitmap? CurrentImage { get; init; }
+    public Bitmap? LatestImage { get; init; }
+    public Action Apply { get; } = apply;
+    [ObservableProperty] private bool _isChecked = isChecked;
+}
+
 /// <summary>アセットの新規登録と編集。</summary>
 public sealed partial class EditorViewModel : ObservableObject
 {
@@ -33,7 +55,18 @@ public sealed partial class EditorViewModel : ObservableObject
     private Task _fetch = Task.CompletedTask;
     private int? _fetchId;
     private bool _isItemPending;
-    private (string Shop, string? Category, string? Tags)? _filled; // 自動入力しなかった項目はnull
+    private Filled? _filled;
+
+    // 検索。候補の後に、候補の画像を1枚ずつ取得する
+    private CancellationTokenSource? _searchCancel;
+    private bool _isSearched;
+
+    // 取り直した内容。保存するときに書き込む
+    private BoothItem? _newItem;
+    private byte[]? _newImage;
+
+    /// <summary>自動で入力した内容と、元の内容。カテゴリとタグは、入力しなかった場合はnull。</summary>
+    private sealed record Filled(string Title, string Shop, string? Category, string? Tags, IReadOnlyList<AvatarChoice> Avatars, string OldTitle, string OldShop);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSource))]
@@ -44,10 +77,28 @@ public sealed partial class EditorViewModel : ObservableObject
     [ObservableProperty] private string _shop = "";
     [ObservableProperty] private string _boothId = "";
     [ObservableProperty] private string _boothMessage = "";
-    [ObservableProperty] private Bitmap? _boothImage;
+    [ObservableProperty] private string _avatarNote = "";
+
+    /// <summary>入力に使った商品。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCandidates), nameof(CanUndo), nameof(CanRefresh))]
+    private BoothCard? _picked;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCandidates), nameof(CanUndo), nameof(CanRefresh))]
+    private bool _isFetching;
+
+    /// <summary>自動で取得できなかったか。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSearchInBrowser))]
+    private bool _isAutoFailed;
+
+    [ObservableProperty] private bool _isComparing;
+    [ObservableProperty] private string _sameNote = "";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(FetchCommand))]
+    [NotifyPropertyChangedFor(nameof(HasCandidates), nameof(CanSearchInBrowser), nameof(CanRefresh))]
     private bool _useBooth;
 
     [ObservableProperty] private string? _category;
@@ -87,7 +138,7 @@ public sealed partial class EditorViewModel : ObservableObject
         AvatarName = info.AvatarName ?? "";
         Tags = string.Join(" ", info.Tags);
         Memo = info.Memo;
-        if (info.BoothId is { } id && booth.FindImage(id) is { } image) BoothImage = AssetItem.LoadImage(image);
+        ShowRegistered();
     }
 
     public ObservableCollection<string> Categories { get; }
@@ -95,6 +146,15 @@ public sealed partial class EditorViewModel : ObservableObject
 
     /// <summary>フォルダ名に複数あった商品IDの候補。</summary>
     public ObservableCollection<int> IdCandidates { get; } = [];
+
+    /// <summary>検索で見つかった商品。</summary>
+    public ObservableCollection<BoothCard> Candidates { get; } = [];
+    public ObservableCollection<BoothChange> Changes { get; } = [];
+
+    public bool HasCandidates => UseBooth && Candidates.Count > 0 && Picked is null && !IsFetching;
+    public bool CanUndo => Picked is not null && _filled is not null && !IsFetching;
+    public bool CanRefresh => UseBooth && !IsFetching && Picked is not null && Picked.Id == _editing?.Info.BoothId;
+    public bool CanSearchInBrowser => IsAutoFailed || !UseBooth || (!IsNew && BoothId.Trim().Length == 0);
 
     public bool IsNew => _editing is null;
     public string Heading => IsNew ? "アセットを登録" : "アセットを編集";
@@ -113,16 +173,24 @@ public sealed partial class EditorViewModel : ObservableObject
         var same = id is null ? null : _existing.FirstOrDefault(a => a.Info.BoothId == id && a.Id != _editing?.Id);
         Notice = same is null ? "" : $"同じ商品IDの「{same.Info.Title}」が登録済みです。";
         FetchCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanSearchInBrowser));
 
         if (id is not null && id == _fetchId) return;
+        (_newItem, _newImage) = (null, null);
         StopFetch();
+        ShowRegistered();
         // 商品ページのURLを貼り付けたときは、そのまま取得する。IDの手入力は途中の可能性があるため、ボタンを待つ
         if (id is not null && UseBooth && value.Contains('/')) StartFetch(id.Value);
     }
 
     partial void OnUseBoothChanged(bool value)
     {
-        if (!value) StopFetch();
+        if (!value)
+        {
+            StopSearch();
+            StopFetch();
+            ShowRegistered();
+        }
         try
         {
             var settings = BoothSettings.Load(_boothSettingsPath);
@@ -156,9 +224,9 @@ public sealed partial class EditorViewModel : ObservableObject
     [RelayCommand]
     private async Task SearchBooth()
     {
-        var words = Title.Trim();
+        var words = SearchWords;
         if (words.Length == 0) BoothMessage = "検索する名前を入力してください。";
-        else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました。商品ページのURLを、商品IDの欄に貼り付けてください。BOOTHの商品でなければ、空欄のまま登録できます。";
+        else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました。商品ページのURLを貼り付けてください。BOOTHの商品でなければ、空欄のまま登録できます。";
         else
         {
             _log.Warning("Failed to open the browser.");
@@ -168,9 +236,12 @@ public sealed partial class EditorViewModel : ObservableObject
 
     private void StartFetch(int id)
     {
+        StopSearch(); // 候補の画像を待たずに取得する
         StopFetch();
         _fetchId = id;
         _isItemPending = true;
+        IsFetching = true;
+        IsAutoFailed = false;
         _fetchCancel = new CancellationTokenSource();
         _fetch = FetchAsync(id, _fetchCancel.Token);
     }
@@ -182,8 +253,255 @@ public sealed partial class EditorViewModel : ObservableObject
         _fetchId = null;
         _isItemPending = false;
         BoothMessage = "";
-        BoothImage = null;
+        Picked = null;
+        IsFetching = false;
+        CloseChanges();
     }
+
+    /// <summary>登録済みの商品のままなら、その内容を出す。</summary>
+    private void ShowRegistered()
+    {
+        if (_editing?.Info is not { BoothId: { } id } info || BoothLink.ParseId(BoothId) != id) return;
+        var item = FindSaved(id);
+        Picked = new BoothCard(id, item?.Name ?? info.Title, item?.Shop ?? info.Shop, item?.Category ?? "", item?.ImageUrl) { Image = _booth.FindImage(id) is { } image ? AssetItem.LoadImage(image) : null };
+    }
+
+    private BoothItem? FindSaved(int id)
+    {
+        try
+        {
+            return _booth.FindItem(id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warning($"Failed to read the saved BOOTH item. item={id}", ex);
+            return null;
+        }
+    }
+
+    // ---- 検索
+
+    private string SearchWords => BoothLink.RemoveNames(Title.Trim(), Avatars.Select(a => a.Name));
+
+    private void StartSearch()
+    {
+        StopSearch();
+        _isSearched = true;
+        Candidates.Clear();
+        OnPropertyChanged(nameof(HasCandidates));
+        _searchCancel = new CancellationTokenSource();
+        _ = SearchAsync(SearchWords, _searchCancel.Token);
+    }
+
+    private void StopSearch()
+    {
+        _searchCancel?.Cancel();
+        _searchCancel = null;
+    }
+
+    private async Task SearchAsync(string words, CancellationToken ct)
+    {
+        _log.Info($"BOOTH search started. words=\"{words}\"");
+        BoothMessage = "BOOTHで商品を探しています…";
+        IsAutoFailed = false;
+        try
+        {
+            var found = await _booth.SearchAsync(words, ct);
+            ct.ThrowIfCancellationRequested();
+            _log.Info($"BOOTH search finished. count={found.Count}");
+            foreach (var c in found) Candidates.Add(new BoothCard(c.Id, c.Name, c.Shop, c.Category, c.ImageUrl));
+            OnPropertyChanged(nameof(HasCandidates));
+            IsAutoFailed = found.Count == 0;
+            BoothMessage = found.Count == 0 ? "BOOTHで見つかりませんでした。ブラウザで探すか、このまま手入力で登録できます。" : "";
+            await LoadCandidateImagesAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is BoothException or IOException or UnauthorizedAccessException)
+        {
+            if (ct.IsCancellationRequested) return;
+            _log.Warning("BOOTH search failed.", ex);
+            IsAutoFailed = true;
+            BoothMessage = $"{ex.Message} このまま手入力で登録できます。";
+        }
+    }
+
+    private async Task LoadCandidateImagesAsync(CancellationToken ct)
+    {
+        foreach (var card in Candidates.Where(c => c.Image is null).ToList())
+        {
+            try
+            {
+                var bytes = await _booth.DownloadImageAsync(card.ImageUrl, ct);
+                ct.ThrowIfCancellationRequested();
+                if (bytes is not null) card.Image = AssetItem.LoadImage(bytes);
+            }
+            catch (BoothException ex)
+            {
+                _log.Warning($"Failed to load a candidate image. item={card.Id}", ex);
+                return; // 名前で選べるため、残りの画像は諦める
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void Choose(BoothCard card)
+    {
+        StartFetch(card.Id);
+        BoothId = card.Id.ToString();
+    }
+
+    /// <summary>自動で入力した内容を元に戻し、候補を選び直せるようにする。</summary>
+    [RelayCommand]
+    private void Undo()
+    {
+        StopFetch();
+        ClearFilled();
+        BoothId = _editing?.Info.BoothId?.ToString() ?? "";
+        ShowRegistered();
+        OnPropertyChanged(nameof(HasCandidates));
+        if (!IsNew || !UseBooth) return;
+        if (!_isSearched && IdCandidates.Count == 0) StartSearch();
+        else if (Candidates.Any(c => c.Image is null))
+        {
+            _searchCancel = new CancellationTokenSource();
+            _ = ResumeImagesAsync(_searchCancel.Token);
+        }
+    }
+
+    private async Task ResumeImagesAsync(CancellationToken ct)
+    {
+        try
+        {
+            await LoadCandidateImagesAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // ---- 取り直し
+
+    [RelayCommand]
+    private void Refresh()
+    {
+        if (_editing?.Info.BoothId is not { } id) return;
+        var card = Picked;
+        StopFetch();
+        Picked = card;
+        IsFetching = true;
+        _isItemPending = true;
+        _fetchCancel = new CancellationTokenSource();
+        _fetch = RefreshAsync(id, _fetchCancel.Token);
+    }
+
+    private async Task RefreshAsync(int id, CancellationToken ct)
+    {
+        _log.Info($"BOOTH refresh started. item={id}");
+        BoothMessage = "BOOTHから今の内容を取得しています…";
+        try
+        {
+            var item = await _booth.FetchItemAsync(id, ct);
+            var old = FindSaved(id);
+            // 同じ画像なら取得しない
+            var image = old?.ImageUrl == item.ImageUrl && _booth.FindImage(id) is not null ? null : await _booth.DownloadImageAsync(item.ImageUrl, ct);
+            ct.ThrowIfCancellationRequested();
+            _isItemPending = false;
+            _log.Info($"BOOTH refresh succeeded. item={id}");
+            Compare(item, old, image);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is BoothException or IOException or UnauthorizedAccessException)
+        {
+            if (ct.IsCancellationRequested) return;
+            _log.Warning($"BOOTH refresh failed. item={id}", ex);
+            BoothMessage = ex.Message;
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested) IsFetching = false;
+        }
+    }
+
+    private void Compare(BoothItem item, BoothItem? old, byte[]? image)
+    {
+        Changes.Clear();
+        // 画像を反映しなければ、次に取り直したときも違いとして出す
+        _newItem = item with { ImageUrl = image is null ? item.ImageUrl : old?.ImageUrl };
+        var same = new List<string>();
+
+        Add("名前", Title.Trim(), item.Name, () => Title = item.Name);
+        Add("ショップ", Shop.Trim(), item.Shop, () => Shop = item.Shop);
+        if (BoothCategory.ToLibrary(item.Category) is { } category && Categories.Contains(category)) Add("カテゴリ", Category ?? "", category, () => Category = category);
+
+        var tags = ToTags(item);
+        if (SplitTags(Tags).ToHashSet().SetEquals(SplitTags(tags))) same.Add("タグ");
+        else Changes.Add(new BoothChange("タグ", Tags.Trim(), tags, false, () => Tags = tags));
+
+        if (!IsAvatar)
+        {
+            var found = FindNewAvatars(item);
+            var current = Avatars.Where(a => a.IsChecked).Select(a => a.Name).ToList();
+            if (found.Count == 0) same.Add("対応アバター");
+            else Changes.Add(new BoothChange("対応アバター", string.Join("、", current), string.Join("、", current.Concat(found.Select(a => a.Name))), false, () => found.ForEach(a => a.IsChecked = true)));
+        }
+
+        if (image is not null && AssetItem.LoadImage(image) is { } bitmap)
+        {
+            Changes.Add(new BoothChange("画像", "", "", true, () =>
+            {
+                _newImage = image;
+                _newItem = item;
+                if (Picked is { } card) card.Image = bitmap;
+            }) { CurrentImage = Picked?.Image, LatestImage = bitmap });
+        }
+        else same.Add("画像");
+
+        SameNote = same.Count == 0 ? "" : $"変わらない項目: {string.Join("、", same)}";
+        IsComparing = Changes.Count > 0;
+        BoothMessage = Changes.Count > 0 ? "" : "BOOTHの今の内容と、違いはありませんでした。";
+
+        void Add(string name, string current, string latest, Action apply)
+        {
+            if (current == latest) same.Add(name);
+            else Changes.Add(new BoothChange(name, current, latest, false, apply));
+        }
+    }
+
+    /// <summary>選んだ項目を編集画面に入れる。登録は「保存する」を押したときに変わる。</summary>
+    [RelayCommand]
+    private void ApplyChanges()
+    {
+        var count = 0;
+        foreach (var change in Changes.Where(c => c.IsChecked))
+        {
+            change.Apply();
+            count++;
+        }
+        CloseChanges();
+        if (count > 0) BoothMessage = $"{count}項目を反映しました。「保存する」を押すと、登録が変わります。";
+    }
+
+    [RelayCommand]
+    private void CloseChanges()
+    {
+        IsComparing = false;
+        Changes.Clear();
+    }
+
+    private List<AvatarChoice> FindNewAvatars(BoothItem item)
+    {
+        var names = item.FindAvatars(Avatars.Where(a => !a.IsChecked).Select(a => a.Name));
+        return Avatars.Where(a => names.Contains(a.Name)).ToList();
+    }
+
+    private static string ToTags(BoothItem item) => string.Join(" ", item.Tags.Select(t => t.Replace(' ', '_').Replace('　', '_')));
+    private static string[] SplitTags(string text) => text.Split([' ', '　', '、', ','], StringSplitOptions.RemoveEmptyEntries);
+
+    // ---- 取得
 
     private async Task FetchAsync(int id, CancellationToken ct)
     {
@@ -197,11 +515,13 @@ public sealed partial class EditorViewModel : ObservableObject
             _isItemPending = false;
             Fill(item);
             _log.Info($"BOOTH lookup succeeded. item={id} name=\"{item.Name}\"");
-            BoothMessage = $"BOOTHの「{item.Name}」の情報を入力しました。違う商品なら、商品IDを直してください。";
+            BoothMessage = "";
+            var card = Picked = new BoothCard(item.Id, item.Name, item.Shop, item.Category, item.ImageUrl);
+            IsFetching = false;
 
             var image = await _booth.GetImageAsync(item, ct);
             ct.ThrowIfCancellationRequested();
-            BoothImage = image is null ? null : AssetItem.LoadImage(image);
+            card.Image = image is null ? null : AssetItem.LoadImage(image);
         }
         catch (OperationCanceledException)
         {
@@ -210,6 +530,8 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             if (ct.IsCancellationRequested) return;
             _log.Warning($"BOOTH lookup failed. item={id}", ex);
+            IsFetching = false;
+            IsAutoFailed = Picked is null; // 画像だけの失敗では、探し直さなくてよい
             BoothMessage = $"{ex.Message} このまま手入力で登録できます。";
         }
     }
@@ -218,23 +540,30 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         ClearFilled();
         BoothId = item.Id.ToString();
+        var (oldTitle, oldShop) = (Title, Shop);
         Title = item.Name;
         Shop = item.Shop;
         // 利用者が先に決めたものは変えない
         var (fillCategory, fillTags) = (Category is null, Tags.Trim().Length == 0);
         if (fillCategory && BoothCategory.ToLibrary(item.Category) is { } category && Categories.Contains(category)) Category = category;
-        if (fillTags) Tags = string.Join(" ", item.Tags.Select(t => t.Replace(' ', '_').Replace('　', '_')));
-        _filled = (Shop, fillCategory ? Category : null, fillTags ? Tags : null);
+        if (fillTags) Tags = ToTags(item);
+        var avatars = FindNewAvatars(item);
+        avatars.ForEach(a => a.IsChecked = true);
+        AvatarNote = avatars.Count == 0 ? "" : $"商品ページに名前があった{avatars.Count}件に、印を付けました。";
+        _filled = new Filled(Title, Shop, fillCategory ? Category : null, fillTags ? Tags : null, avatars, oldTitle, oldShop);
     }
 
-    /// <summary>別の商品に変えるとき、前の商品から入力した項目を消す。利用者が書き換えたものは残す。</summary>
+    /// <summary>自動で入力した項目を元に戻す。利用者が書き換えたものは残す。</summary>
     private void ClearFilled()
     {
         if (_filled is not { } filled) return;
         _filled = null;
-        if (Shop == filled.Shop) Shop = "";
+        AvatarNote = "";
+        if (Title == filled.Title) Title = filled.OldTitle;
+        if (Shop == filled.Shop) Shop = filled.OldShop;
         if (Category == filled.Category) Category = null;
         if (Tags == filled.Tags) Tags = "";
+        foreach (var avatar in filled.Avatars) avatar.IsChecked = false;
     }
 
     // ---- 登録するもの
@@ -261,6 +590,11 @@ public sealed partial class EditorViewModel : ObservableObject
         CanReference = !ArchiveExtractor.IsArchive(SourcePath) || Directory.Exists(SourcePath);
         if (!CanReference) (IsCopy, IsReference) = (true, false);
 
+        StopSearch();
+        Candidates.Clear();
+        OnPropertyChanged(nameof(HasCandidates));
+        (_isSearched, IsAutoFailed) = (false, false);
+        StopFetch();
         ClearFilled();
         var name = Path.GetFileName(SourcePath);
         var hint = FolderNameParser.Parse(name);
@@ -271,7 +605,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
         if (!UseBooth) return;
         if (hint.IdCandidates.Count == 1) StartFetch(hint.IdCandidates[0]);
-        else if (hint.IdCandidates.Count == 0) _ = SearchBooth();
+        else if (hint.IdCandidates.Count == 0) StartSearch();
     }
 
     [RelayCommand]
@@ -313,13 +647,14 @@ public sealed partial class EditorViewModel : ObservableObject
             Category = Category!,
             BoothId = boothId,
             Memo = Memo.Trim(),
-            Tags = Tags.Split([' ', '　', '、', ','], StringSplitOptions.RemoveEmptyEntries).Distinct().ToList(),
+            Tags = SplitTags(Tags).Distinct().ToList(),
             Avatars = IsAvatar ? [] : Avatars.Where(a => a.IsChecked).Select(a => a.Name).ToList(),
             AvatarName = IsAvatar ? AvatarName.Trim() : null,
         };
 
         // 商品情報の取得中なら待たず、いま画面にある内容で登録する
         if (_isItemPending) StopFetch();
+        StopSearch();
 
         using var cts = _running = new CancellationTokenSource();
         IsBusy = true;
@@ -330,6 +665,7 @@ public sealed partial class EditorViewModel : ObservableObject
             if (_editing is not null)
             {
                 _library.Store.Update(_editing.Id, info);
+                await SaveRefreshedAsync(cts.Token);
                 await WaitImageAsync(cts.Token);
                 _log.Info($"Asset updated. title=\"{info.Title}\"");
                 _closed(_editing.Id, "保存しました。");
@@ -362,6 +698,21 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
+    /// <summary>取り直した内容を保存する。登録は済んでいるので、失敗しても続ける。</summary>
+    private async Task SaveRefreshedAsync(CancellationToken ct)
+    {
+        if (_newItem is not { } item) return;
+        try
+        {
+            if (_newImage is { } image) await _booth.SaveImageAsync(item.Id, image, ct);
+            await _booth.SaveItemAsync(item, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warning($"Failed to save the refreshed BOOTH item. item={item.Id}", ex);
+        }
+    }
+
     /// <summary>一覧に画像を出すため、取得中の画像を待つ。登録は済んでいるので、中止や失敗でも続ける。</summary>
     private async Task WaitImageAsync(CancellationToken ct)
     {
@@ -383,7 +734,7 @@ public sealed partial class EditorViewModel : ObservableObject
         if (Category is null) return "カテゴリを選んでください。";
         if (IsAvatar && AvatarName.Trim().Length == 0) return "アバター名を入力してください。衣装などの対応アバターを選ぶときに使います。";
         if (BoothId.Trim().Length == 0) return null;
-        if (BoothLink.ParseId(BoothId) is not { } id) return "BOOTHの商品ID（数字）か、商品ページのURLを入力してください。";
+        if (BoothLink.ParseId(BoothId) is not { } id) return "BOOTHの商品ページのURLか、商品ID（数字）を入力してください。";
         boothId = id;
         return null;
     }
@@ -393,8 +744,10 @@ public sealed partial class EditorViewModel : ObservableObject
     private void Cancel()
     {
         if (IsBusy) _running?.Cancel();
+        else if (IsComparing) CloseChanges();
         else
         {
+            StopSearch();
             StopFetch();
             _closed(null, "");
         }

@@ -3,8 +3,19 @@
              xmlns:vm="using:AvatarAssetLoader.ViewModels"
              x:Class="AvatarAssetLoader.Views.EditorDialog"
              x:DataType="vm:EditorViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.row">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="Margin" Value="0,0,0,5" />
+    </Style>
+  </UserControl.Styles>
   <Border Classes="dialog" Width="820" MaxHeight="760" Margin="0,12">
-    <DockPanel>
+    <Panel>
+    <DockPanel IsVisible="{Binding !IsComparing}">
       <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,16">
         <TextBlock Classes="title" Text="{Binding Heading}" Margin="0,0,0,6" />
         <StackPanel IsVisible="{Binding IsNew}" Spacing="8">
@@ -34,11 +45,10 @@
           <StackPanel Spacing="8">
             <TextBlock Classes="section" Text="名前" Margin="0" />
             <TextBox Classes="initial" Text="{Binding Title}" />
-            <TextBlock Classes="section" Text="BOOTHの商品IDか商品ページのURL" Margin="0" />
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Classes="section" Text="URLまたは商品IDを入力" Margin="0" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Text="{Binding BoothId}" PlaceholderText="URLは貼り付けると取得します"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
               <Button Grid.Column="1" Content="取得" Command="{Binding FetchCommand}" />
-              <Button Grid.Column="2" Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" />
             </Grid>
             <StackPanel IsVisible="{Binding IdCandidates.Count}" Spacing="6">
               <TextBlock Text="名前に商品IDの候補が複数あります。どれか選んでください。" TextWrapping="Wrap" />
@@ -50,13 +60,41 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
-            <Grid ColumnDefinitions="Auto,*">
-              <Border Width="84" Height="84" CornerRadius="6" ClipToBounds="True" Margin="0,0,12,0" IsVisible="{Binding BoothImage, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <Image Source="{Binding BoothImage}" Stretch="UniformToFill" />
-              </Border>
-              <TextBlock Grid.Column="1" Classes="muted" Text="{Binding BoothMessage}" TextWrapping="Wrap" VerticalAlignment="Center" IsVisible="{Binding BoothMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            </Grid>
-            <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="外すと、BOOTHとの通信と、検索結果を自動で開く動作を止めます。" IsChecked="{Binding UseBooth}" />
+            <Border Classes="row" DataContext="{Binding Picked}" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Border Width="54" Height="54" CornerRadius="5" ClipToBounds="True" Background="{DynamicResource Line}"><Image Source="{Binding Image}" Stretch="UniformToFill" /></Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                  <TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Panel Grid.Column="2" VerticalAlignment="Center">
+                <Button Content="取り消し" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanUndo}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).UndoCommand}" />
+                <Button Content="取り直す" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanRefresh}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).RefreshCommand}" />
+                </Panel>
+              </Grid>
+            </Border>
+            <StackPanel IsVisible="{Binding HasCandidates}">
+              <TextBlock Classes="muted" Text="BOOTHの候補（上位5件）" Margin="0,0,0,5" />
+              <ItemsControl ItemsSource="{Binding Candidates}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:BoothCard">
+                    <Border Classes="row">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Border Width="54" Height="54" CornerRadius="5" ClipToBounds="True" Background="{DynamicResource Line}"><Image Source="{Binding Image}" Stretch="UniformToFill" /></Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                          <TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="これを使う" CommandParameter="{Binding}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseCommand}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <TextBlock Classes="muted" Text="{Binding BoothMessage}" TextWrapping="Wrap" IsVisible="{Binding BoothMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <Button Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" IsVisible="{Binding CanSearchInBrowser}" />
+            <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="外すと、BOOTHとの通信と検索を止めます。" IsChecked="{Binding UseBooth}" />
             <TextBlock Classes="section" Text="ショップ" Margin="0" />
             <TextBox Text="{Binding Shop}" />
             <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -77,6 +115,7 @@
             </StackPanel>
             <StackPanel Spacing="8" IsVisible="{Binding !IsAvatar}">
               <TextBlock Classes="section" Text="対応アバター" Margin="0" />
+              <TextBlock Classes="muted" Text="{Binding AvatarNote}" IsVisible="{Binding AvatarNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <ScrollViewer MaxHeight="130">
                 <ItemsControl ItemsSource="{Binding Avatars}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -102,5 +141,44 @@
         </Grid>
       </ScrollViewer>
     </DockPanel>
+
+    <!-- 取り直した内容との違い -->
+    <DockPanel IsVisible="{Binding IsComparing}">
+      <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+        <TextBlock Classes="title" Text="BOOTHの情報を取り直す" />
+        <TextBlock Classes="muted" Text="今の登録と違うところです。反映するものに印を付けてください。" />
+        <Grid ColumnDefinitions="32,110,*,*" ColumnSpacing="10" Margin="8,4,26,0">
+          <TextBlock Grid.Column="1" Classes="muted" Text="項目" />
+          <TextBlock Grid.Column="2" Classes="muted" Text="今の登録" />
+          <TextBlock Grid.Column="3" Classes="muted" Text="BOOTHの今の内容" />
+        </Grid>
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,12,0,0">
+        <TextBlock Classes="muted" Text="{Binding SameNote}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button Content="キャンセル" Command="{Binding CloseChangesCommand}" />
+          <Button Classes="accent" Content="反映する" Command="{Binding ApplyChangesCommand}" />
+        </StackPanel>
+      </StackPanel>
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding Changes}" Margin="0,0,18,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:BoothChange">
+              <Border Classes="row">
+                <Grid ColumnDefinitions="32,110,*,*" ColumnSpacing="10">
+                  <CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding Name}" />
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Current}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3" Text="{Binding Latest}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Image Grid.Column="2" Source="{Binding CurrentImage}" Width="84" Height="84" HorizontalAlignment="Left" IsVisible="{Binding CurrentImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <Image Grid.Column="3" Source="{Binding LatestImage}" Width="84" Height="84" HorizontalAlignment="Left" IsVisible="{Binding LatestImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+    </Panel>
   </Border>
 </UserControl>
