@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -120,6 +121,20 @@ public partial class MainWindow : Window, IShell
     private void OpenManage(bool isDelete)
     {
         if (_menuTarget is { } target) (DataContext as MainViewModel)?.OpenManage(target, isDelete);
+    }
+
+    /// <summary>並べ替えのメニューで、今の並び順にチェックマークを付ける。</summary>
+    private void OnSortOpening(object? sender, EventArgs e)
+    {
+        if (sender is not MenuFlyout menu || DataContext is not MainViewModel vm) return;
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        var current = items.FirstOrDefault(i => i.Tag as string == vm.Sort) ?? items[0];
+        foreach (var item in items) item.Icon = item == current ? new PathIcon { Data = (Geometry)this.FindResource("Icon.check")! } : null;
+    }
+
+    private void OnSortClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string sort } && DataContext is MainViewModel vm) vm.Sort = sort;
     }
 
     private async void OnFilePressed(object? sender, PointerPressedEventArgs e)

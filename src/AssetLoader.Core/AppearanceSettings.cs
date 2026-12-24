@@ -11,6 +11,9 @@ public sealed class AppearanceSettings
     /// <summary>light・dark・system。知らない値ならsystemと同じく、Windowsの設定に従う。</summary>
     public string Mode { get; set; } = "system";
 
+    /// <summary>一覧の並び順。知らない値なら、追加日の新しい順にする。</summary>
+    public string Sort { get; set; } = "added-desc";
+
     /// <summary>読めない場合は既定に戻す。見た目だけの設定で、起動を止めないため。</summary>
     public static AppearanceSettings Load(string filePath)
     {

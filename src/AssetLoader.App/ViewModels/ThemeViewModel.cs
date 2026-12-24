@@ -24,7 +24,7 @@ public sealed partial class ThemeColor(string key, string name, string light, st
     [ObservableProperty] private bool _isSelected;
 }
 
-/// <summary>テーマ色と、明るさの選択。</summary>
+/// <summary>テーマ色と、明るさと並び順の選択。</summary>
 public sealed partial class ThemeViewModel : ObservableObject
 {
     // 色の上の文字を置き換える部品。桜色は明るく、白い文字では読めないため
@@ -76,6 +76,17 @@ public sealed partial class ThemeViewModel : ObservableObject
             _settings.Mode = value;
             OnPropertyChanged();
             ApplyMode();
+            Save();
+        }
+    }
+
+    /// <summary>一覧の並び順。見た目の設定と同じファイルに残す。</summary>
+    public string Sort
+    {
+        get => _settings.Sort;
+        set
+        {
+            _settings.Sort = value;
             Save();
         }
     }
