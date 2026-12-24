@@ -167,9 +167,19 @@
             <Path Data="{StaticResource Icon.shopping_bag}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="BOOTHから商品情報を取得する" />
-              <TextBlock Classes="muted" Text="オフにすると、BOOTHとの通信と、検索結果を自動で開く動作を止めます" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="オフにすると、BOOTHとの通信と検索を止めます" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding UseBooth}" AutomationProperties.Name="BOOTHから商品情報を取得する" />
+          </Grid>
+        </Border>
+        <Border Classes="row">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+            <Path Data="{StaticResource Icon.image}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
+            <StackPanel Grid.Column="1">
+              <TextBlock Text="画像を圧縮して保存する" />
+              <TextBlock Classes="muted" Text="幅600の画像にして、使う容量を減らします。保存済みの画像は、次に起動したときに圧縮します" TextWrapping="Wrap" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="2" IsChecked="{Binding CompressImages}" AutomationProperties.Name="画像を圧縮して保存する" />
           </Grid>
         </Border>
 

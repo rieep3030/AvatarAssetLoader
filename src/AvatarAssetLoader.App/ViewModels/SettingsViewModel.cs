@@ -21,6 +21,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _storageFolder;
     [ObservableProperty] private bool _useBooth;
+    [ObservableProperty] private bool _compressImages;
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _linkError = "";
 
@@ -29,7 +30,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         (Theme, Import, Stats, Log, _shell, _boothSettingsPath, _storageFolder, OpenStorageCommand, _closed) = (theme, import, stats, log, shell, boothSettingsPath, storageFolder, openStorage, closed);
         try
         {
-            _useBooth = BoothSettings.Load(boothSettingsPath).Enabled;
+            var booth = BoothSettings.Load(boothSettingsPath);
+            (_useBooth, _compressImages) = (booth.Enabled, booth.CompressImages);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -70,13 +72,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         else Stats.Cancel();
     }
 
-    partial void OnUseBoothChanged(bool value)
+    partial void OnUseBoothChanged(bool value) => SaveBooth(s => s.Enabled = value);
+    partial void OnCompressImagesChanged(bool value) => SaveBooth(s => s.CompressImages = value);
+
+    private void SaveBooth(Action<BoothSettings> change)
     {
         Error = "";
         try
         {
             var settings = BoothSettings.Load(_boothSettingsPath);
-            settings.Enabled = value;
+            change(settings);
             settings.Save(_boothSettingsPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
