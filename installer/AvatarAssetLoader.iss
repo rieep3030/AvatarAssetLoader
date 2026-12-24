@@ -62,8 +62,21 @@ Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: 
 
 ; 登録データ（%LOCALAPPDATA%\AvatarAssetLoader）は、ここで作らないため、アンインストールしても残る
 
-#ifndef Offline
 [Code]
+// アプリからの更新（/UPDATE=1）では、終わったら開き直す。失敗したときも、前の版を開く
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if ExpandConstant('{param:UPDATE|0}') <> '1' then Exit;
+  try
+    Exec(ExpandConstant('{app}\{#ExeName}'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
+#ifndef Offline
 // 7zの中のexeは使用中か調べられないため、ここで伝えて、起動中なら閉じてもらう
 procedure RegisterExtraCloseApplicationsResources;
 begin
