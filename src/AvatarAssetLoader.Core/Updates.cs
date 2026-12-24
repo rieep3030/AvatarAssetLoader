@@ -92,13 +92,19 @@ public sealed class Updater : IDisposable
     private readonly HttpClient _http;
     private readonly string _folder;
 
+    private readonly string? _baseId;
+
     /// <param name="folder">インストーラーを一時的に置く場所。</param>
-    public Updater(string folder, HttpMessageHandler? handler = null)
+    /// <param name="baseId">今入っている土台の番号。<see cref="ReadBaseId"/>で読む。</param>
+    public Updater(string folder, string? baseId = null, HttpMessageHandler? handler = null)
     {
-        _folder = folder;
+        (_folder, _baseId) = (folder, baseId);
         _http = new HttpClient(handler ?? new SocketsHttpHandler()) { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 1024 * 1024 };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("AvatarAssetLoader");
     }
+
+    /// <summary>土台が同じでも、全部入りを使う。軽い更新で入れ替わらなかったときのため。</summary>
+    public bool UseFull { get; set; }
 
     /// <summary>途中で止まったとみなすまでの時間。</summary>
     public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(60);
@@ -128,14 +134,25 @@ public sealed class Updater : IDisposable
         }
     }
 
+    /// <summary>土台（.NETなど、アプリ以外の部品）の番号。インストーラーが、ファイルの一覧と一緒に置く。</summary>
+    public static string? ReadBaseId(string appFolder)
+    {
+        try { return File.ReadLines(Path.Combine(appFolder, "base.txt")).FirstOrDefault(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     // 情報が書き換えられても、このリポジトリのリリース以外からは取得しない
-    private static UpdateInfo Read(JsonElement item)
+    private UpdateInfo Read(JsonElement item)
     {
         var version = AppVersion.Parse(item.GetProperty("version").GetString());
+        var kind = "setup-offline";
+        // 土台が同じなら、アプリの部品だけの小さいものを使う
+        if (!UseFull && _baseId is { Length: 16 } && item.TryGetProperty("update", out var update) && update.ValueKind != JsonValueKind.Null && update.GetProperty("base").GetString() == _baseId)
+            (item, kind) = (update, $"update-{_baseId}");
         var url = item.GetProperty("url").GetString();
         var sha256 = item.GetProperty("sha256").GetString();
         if (version is null || sha256 is not { Length: 64 } || !sha256.All(char.IsAsciiHexDigit)
-            || url != $"{ReleasesUrl}/download/v{version}/AvatarAssetLoader-v{version}-setup-offline.exe")
+            || url != $"{ReleasesUrl}/download/v{version}/AvatarAssetLoader-v{version}-{kind}.exe")
             throw new JsonException("Unexpected update information.");
         return new(version, url, sha256);
     }

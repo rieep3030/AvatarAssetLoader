@@ -55,7 +55,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Import = new ImportViewModel(shell, dataFolder, log);
         Theme = new ThemeViewModel(Path.Combine(dataFolder, "appearance.json"));
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
-        Update = new UpdateViewModel(new Updater(Path.Combine(dataFolder, "updates")), Path.Combine(dataFolder, "update.json"), App.Version,
+        Update = new UpdateViewModel(new Updater(Path.Combine(dataFolder, "updates"), Updater.ReadBaseId(AppContext.BaseDirectory)), Path.Combine(dataFolder, "update.json"), App.Version,
             Updater.IsInstalled(AppContext.BaseDirectory), shell, log, () => HasDialog || Import.IsBusy || _pending.Count > 0, () => Settings is not null);
         PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Storage) or nameof(Settings) or nameof(DeleteTarget)) Update.ShowWaiting(); };
         Import.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Import.IsOpen) or nameof(Import.IsBusy)) Update.ShowWaiting(); };

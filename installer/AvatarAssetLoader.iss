@@ -1,6 +1,8 @@
-﻿; AvatarAssetLoaderのインストーラー。release.ymlから、次の2種類を作る
-;   ISCC /DAppVersion=0.7.0 /DExe=<exeの場所> /DArchive=<7zの場所> AvatarAssetLoader.iss  本体（7z）をダウンロードする
-;   ISCC /DAppVersion=0.7.0 /DExe=<exeの場所> /DOffline AvatarAssetLoader.iss             本体が入っている
+﻿; AvatarAssetLoaderのインストーラー。release.ymlから、次の3種類を作る。/DFiles=にはexeと部品のフォルダを指定する
+;   ISCC /DAppVersion=0.7.0 /DFiles=<フォルダ> /DArchive=<7z> /DSize=<展開後の大きさ> AvatarAssetLoader.iss  本体（7z）をダウンロードする
+;   ISCC /DAppVersion=0.7.0 /DFiles=<フォルダ> /DOffline AvatarAssetLoader.iss      本体が入っている
+;   ISCC /DAppVersion=0.7.0 /DFiles=<フォルダ> /DUpdate=<土台の番号> AvatarAssetLoader.iss  アプリの部品だけ。土台が同じ版からの更新に使う
+; 土台は.NETやAvaloniaなど、アプリ以外の部品。番号とファイルの一覧をbase.txtに書く
 ; Inno Setup 6.5以降が必要
 
 #define Name "AvatarAssetLoader"
@@ -33,10 +35,12 @@ WizardStyle=modern
 OutputDir=output
 #ifdef Offline
 OutputBaseFilename={#Name}-v{#AppVersion}-setup-offline
+#elif defined(Update)
+OutputBaseFilename={#Name}-v{#AppVersion}-update-{#Update}
 #else
 OutputBaseFilename={#Name}-v{#AppVersion}-setup
 #endif
-#ifndef Offline
+#if !defined(Offline) && !defined(Update)
 ; 7zを展開する方式。既定のままでは展開できない
 ArchiveExtraction=enhanced/nopassword
 #endif
@@ -50,10 +54,12 @@ Name: "contextmenu"; Description: "zip・7z・rar・unitypackageの右クリッ�
 
 [Files]
 #ifdef Offline
-Source: "{#Exe}"; DestDir: "{app}"; DestName: "{#ExeName}"; Flags: ignoreversion
+Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion
+#elif defined(Update)
+Source: "{#Files}\{#Name}*"; DestDir: "{app}"; Flags: ignoreversion
 #else
 ; 作ったときの7zとSHA-256が違えば、入れずに中止する
-Source: "{#Url}"; DestDir: "{app}"; DestName: "{#Name}.7z"; ExternalSize: {#FileSize(Exe)}; Hash: "{#GetSHA256OfFile(Archive)}"; Flags: external download extractarchive ignoreversion
+Source: "{#Url}"; DestDir: "{app}"; DestName: "{#Name}.7z"; ExternalSize: {#Size}; Hash: "{#GetSHA256OfFile(Archive)}"; Flags: external download extractarchive ignoreversion
 #endif
 
 ; 右クリックメニュー。一度に100件まで選べるように、Playerを指定する
@@ -96,7 +102,43 @@ begin
   end;
 end;
 
-#ifndef Offline
+#ifdef Update
+// 土台が違うと動かないため、入れずに中止する
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Lines: TArrayOfString;
+begin
+  Result := 'この更新用のファイルは、今入っている版には使えません。「setup」と付いたファイルを使ってください。';
+  if LoadStringsFromFile(ExpandConstant('{app}\base.txt'), Lines) then
+    if GetArrayLength(Lines) > 0 then
+      if Lines[0] = '{#Update}' then Result := '';
+end;
+#else
+var
+  OldFiles: TArrayOfString;
+
+// 前の版の土台にあって、新しい版にないファイルを消す。一覧にないファイルには触れない
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  NewFiles: TArrayOfString;
+  I, J: Integer;
+  Keep: Boolean;
+begin
+  if CurStep = ssInstall then LoadStringsFromFile(ExpandConstant('{app}\base.txt'), OldFiles);
+  if CurStep <> ssPostInstall then Exit;
+  if not LoadStringsFromFile(ExpandConstant('{app}\base.txt'), NewFiles) then Exit;
+  for I := 1 to GetArrayLength(OldFiles) - 1 do
+  begin
+    // ほかの場所を指す書き方は受け付けない
+    Keep := (OldFiles[I] = '') or (Pos('\', OldFiles[I]) > 0) or (Pos('/', OldFiles[I]) > 0) or (Pos(':', OldFiles[I]) > 0);
+    for J := 1 to GetArrayLength(NewFiles) - 1 do
+      if CompareText(OldFiles[I], NewFiles[J]) = 0 then Keep := True;
+    if not Keep then DeleteFile(ExpandConstant('{app}\') + OldFiles[I]);
+  end;
+end;
+#endif
+
+#if !defined(Offline) && !defined(Update)
 // 7zの中のexeは使用中か調べられないため、ここで伝えて、起動中なら閉じてもらう
 procedure RegisterExtraCloseApplicationsResources;
 begin
