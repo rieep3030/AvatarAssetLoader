@@ -184,10 +184,38 @@ public sealed class BoothTests : TempFolder
     }
 
     [Theory]
-    [InlineData("見本セーラー アバターA", "見本セーラー")]
-    [InlineData("Sample AVATARB Dress", "Sample Dress")]
-    [InlineData("アバターA", "アバターA")] // 除くと何も残らない
-    public void 検索語からアバター名を除く(string words, string expected) => Assert.Equal(expected, BoothLink.RemoveNames(words, ["アバターA", "AvatarB"]));
+    [InlineData("SampleDress Manuka", "SampleDress", "マヌカ")]
+    [InlineData("Manuka SampleDress", "SampleDress", "マヌカ")]
+    [InlineData("SampleDressManuka", "SampleDress", "マヌカ")]
+    [InlineData("見本ドレス マヌカ用", "見本ドレス", "マヌカ")]
+    [InlineData("Sample Dress for MANUKA", "Sample Dress", "マヌカ")]
+    [InlineData("SampleDressFullPack", "SampleDress", "")]
+    [InlineData("Sample Dress Full Pack", "Sample Dress", "")]
+    [InlineData("見本ドレス フルパック", "見本ドレス", "")]
+    [InlineData("SampleDress Fullpack Shinano", "SampleDress", "")] // 登録していないアバターも除く
+    [InlineData("Manuka", "Manuka", "マヌカ")] // 除くと何も残らない
+    [InlineData("Manuka Fullpack", "Manuka", "マヌカ")]
+    [InlineData("Fullpack", "Fullpack", "")]
+    [InlineData("SampleDress TestNeko", "SampleDress", "見本ネコ")] // 商品名の表記
+    [InlineData("SampleDress 自作", "SampleDress", "自作")]
+    [InlineData("Manukans Dress", "Manukans Dress", "")]
+    [InlineData("", "", "")]
+    public void 検索語とアバター名を分ける(string text, string words, string avatars)
+    {
+        var names = new AvatarNames([("マヌカ", "オリジナル3Dモデル「マヌカ」"), ("見本ネコ", "【セール】見本ネコ -TestNeko- / オリジナル3Dモデル"), ("自作", null)]);
+        var hint = names.Split(text);
+        Assert.Equal((words, avatars), (hint.Words, string.Join(",", hint.Avatars)));
+    }
+
+    [Theory]
+    [InlineData("ミナト", "ミナト Minato / オリジナル3Dモデル", "Minato")]
+    [InlineData("ミナト", "Minato〈ミナト〉", "Minato")]
+    [InlineData("Minato", "オリジナル3Dモデル「minato」-ミナト-", "ミナト")]
+    [InlineData("ミナト", "ミナト / ver.2.5", null)]
+    [InlineData("Minato", "オリジナル3Dモデル Minato", null)]
+    [InlineData("ミナト", "別の名前", null)]
+    public void 商品名から別の表記を読む(string name, string title, string? expected) =>
+        Assert.Equal(expected is null ? [name] : [name, expected], new AvatarNames([(name, title)]).Aliases(name));
 
     [Theory]
     [InlineData("アリス対応", "アリス", true)]
@@ -203,14 +231,15 @@ public sealed class BoothTests : TempFolder
     [Fact]
     public async Task 商品ページからアバターを探す()
     {
-        _handler.Respond = _ => Json(ItemJson.Replace("保存しない説明", "アリス対応").Replace("\"tags\"", "\"variations\":[{\"name\":\"ベル用\"},{\"name\":null}],\"tags\""));
+        _handler.Respond = _ => Json(ItemJson.Replace("保存しない説明", "アリス対応 / Manuka").Replace("\"tags\"", "\"variations\":[{\"name\":\"Belle用\"},{\"name\":null}],\"tags\""));
         using var client = Client();
-        string[] names = ["アリス", "ベル", "カノン"];
-        Assert.Equal(["アリス", "ベル"], (await client.GetItemAsync(1234567)).FindAvatars(names));
-        Assert.Equal(["アリス", "ベル"], (await client.GetItemAsync(1234567)).FindAvatars(names)); // 選び直したとき
+        string[] names = ["アリス", "ベル", "カノン", "マヌカ"];
+        var aliases = new AvatarNames([("アリス", null), ("ベル", "ベル -Belle-")]);
+        Assert.Equal(["アリス", "ベル", "マヌカ"], (await client.GetItemAsync(1234567)).FindAvatars(names, aliases));
+        Assert.Equal(["アリス", "ベル", "マヌカ"], (await client.GetItemAsync(1234567)).FindAvatars(names, aliases)); // 選び直したとき
 
         using var next = Client();
-        Assert.Equal(["ベル"], (await next.GetItemAsync(1234567)).FindAvatars(names)); // 説明は保存しないため、種類の名前だけで探す
+        Assert.Equal(["ベル"], (await next.GetItemAsync(1234567)).FindAvatars(names, aliases)); // 説明は保存しないため、種類の名前だけで探す
     }
 
     [Fact]
@@ -219,7 +248,7 @@ public sealed class BoothTests : TempFolder
         Directory.CreateDirectory(Path.Combine(Root, "booth"));
         File.WriteAllText(Path.Combine(Root, "booth", "5.json"), """{"Id":5,"Name":"前の版","Shop":"","Category":"","Tags":["a"],"ImageUrl":null}""");
         using var client = Client();
-        Assert.Empty((await client.GetItemAsync(5)).FindAvatars(["ベル"]));
+        Assert.Empty((await client.GetItemAsync(5)).FindAvatars(["ベル"], new AvatarNames([])));
         Assert.Equal("前の版", client.FindItem(5)?.Name);
         Assert.Null(client.FindItem(6));
         Assert.Empty(_handler.Requests);

@@ -51,3 +51,134 @@ public static partial class FolderNameParser
     [GeneratedRegex(@"[\s_\-\[\]()【】（）「」『』]+")]
     private static partial Regex SeparatorRegex();
 }
+
+/// <summary>名前から分けた、BOOTHの検索語とアバター名。</summary>
+/// <param name="Avatars">名前に含まれていた、登録済みのアバター。</param>
+public sealed record SearchHint(string Words, IReadOnlyList<string> Avatars);
+
+/// <summary>
+/// アバターの日本語名と英語名の対応。
+/// BOOTHの検索は余分な語が付くと目的の商品が外れるため、検索の前に名前から除く。
+/// </summary>
+public sealed partial class AvatarNames
+{
+    // 表記はBOOTHの商品ページで確かめた。普通の語と紛らわしい名前（Milk、Mint、Saltなど）は入れない
+    private static readonly string[] Known =
+    [
+        "しなの Shinano", "マヌカ Manuka", "ミルティナ Milltina Miltina", "桔梗 Kikyo", "セレスティア Selestia", "萌 Moe", "愛莉 Airi", "森羅 Shinra",
+        "瑞希 Mizuki", "シフォン Chiffon", "ライム Lime", "ショコラ Chocolat", "カリン Karin", "ラスク Rusk", "プラム Plum", "ラムネ Ramune",
+        "ルルネ Rurune", "まめひなた Mamehinata", "キプフェル Kipfel", "しお Sio", "まよ Mayo", "ミルフィ Milfy", "エク Eku", "シアン Cian",
+        "真冬 Mafuyu", "マリシア Marycia", "狛乃 Komano", "真央 Mao", "ゆめか Yumeka", "ルミナ Lumina", "イチゴ Ichigo", "ラシューシャ Lasyusha",
+        "輝夜 Kaguya", "アルエ Alué Alue", "ナナセ・ノワール NanaseNoir", "海咲 Misaki", "彼方 Kanata", "此方 Konata", "リナシータ Rinasciita", "ハオラン Haolan",
+        "うささき Usasaki", "プラチナ Platinum", "ナユ Nayu", "くうた Kuuta", "フィオナ Fiona", "ソフィナ Sophina", "しらつめ Shiratsume", "みなほし Minahoshi",
+        "しゅあん Shuan", "ラズリ Lazuli", "りりか Ririka", "クマリ Kumaly", "墨惺 Bokusei", "Lapwing",
+    ];
+
+    // 内容の種類や使う環境を表す語。商品名には含まれないことが多い
+    private static readonly HashSet<string> Generic = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "FullPack", "FullPackage", "FullSet", "フルパック", "フルセット", "VRChat", "VRC", "PC", "Quest", "MA", "ModularAvatar", "for", "対応", "専用", "用",
+    };
+
+    private readonly Dictionary<string, HashSet<string>> _groups = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _registered = [];
+
+    /// <param name="registered">登録済みのアバターの名前と、その商品名。商品名に別の表記があれば使う。</param>
+    public AvatarNames(IEnumerable<(string Name, string? Title)> registered)
+    {
+        foreach (var line in Known) Link(line.Split(' '));
+        foreach (var (name, title) in registered)
+        {
+            _registered.Add(name);
+            Link(title is not null && FindOtherName(name, title) is { } other ? [name, other] : [name]);
+        }
+    }
+
+    /// <summary>同じアバターを指す表記。名前そのものを含む。</summary>
+    public IEnumerable<string> Aliases(string name) => _groups.TryGetValue(Squash(name), out var group) ? group : [name];
+
+    /// <summary>検索に使う語と、アバター名を分ける。除くと何も残らない場合は、除かない。</summary>
+    public SearchHint Split(string text)
+    {
+        // 「SampleDressFullPack」のようにつながった語も、部分ごとに調べる
+        var parts = text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries)
+            .SelectMany(w => BoothLink.SplitWords(w).Split(' ').Select((t, i) => (Text: t, IsStart: i == 0))).ToList();
+
+        parts = Remove(parts, Generic.Contains);
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        parts = Remove(parts, t =>
+        {
+            if (!_groups.TryGetValue(t, out var group)) return false;
+            found.UnionWith(group);
+            return true;
+        });
+
+        var words = string.Concat(parts.Select((p, i) => i > 0 && p.IsStart ? " " + p.Text : p.Text));
+        return new SearchHint(words, _registered.Where(found.Contains).ToList());
+    }
+
+    private static List<(string Text, bool IsStart)> Remove(List<(string Text, bool IsStart)> parts, Func<string, bool> isTarget)
+    {
+        var rest = new List<(string Text, bool IsStart)>();
+        for (var i = 0; i < parts.Count;)
+        {
+            // 「Full Pack」のように分かれた語は、つなげて調べる
+            var length = Enumerable.Range(1, Math.Min(3, parts.Count - i)).Reverse()
+                .FirstOrDefault(n => IsMatch(string.Concat(parts.Skip(i).Take(n).Select(p => p.Text))));
+            if (length == 0) rest.Add(parts[i++]);
+            else
+            {
+                i += length;
+                // 前の語とつながらないように、次の語を区切る
+                if (i < parts.Count) parts[i] = (parts[i].Text, true);
+            }
+        }
+        return rest.Count == 0 ? parts : rest;
+
+        bool IsMatch(string t) => isTarget(t) || (SuffixRegex().Match(t) is { Success: true } m && isTarget(t[..m.Index]));
+    }
+
+    private void Link(IReadOnlyList<string> names)
+    {
+        var group = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in names)
+        {
+            group.Add(name);
+            if (_groups.TryGetValue(Squash(name), out var existing)) group.UnionWith(existing);
+        }
+        foreach (var name in group) _groups[Squash(name)] = group;
+    }
+
+    /// <summary>「マヌカ - Manuka」のような商品名から、隣にある別の表記を読む。</summary>
+    private static string? FindOtherName(string name, string title)
+    {
+        var i = title.IndexOf(name, StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return null;
+        var isEnglish = name.All(char.IsAscii);
+        var after = (isEnglish ? JapaneseAfterRegex() : EnglishAfterRegex()).Match(title[(i + name.Length)..]);
+        var before = (isEnglish ? JapaneseBeforeRegex() : EnglishBeforeRegex()).Match(title[..i]);
+        return new[] { after, before }.Where(m => m.Success).Select(m => m.Groups[1].Value).FirstOrDefault(v => !NotNameRegex().IsMatch(v));
+    }
+
+    private static string Squash(string name) => name.Replace(" ", "").Replace("　", "");
+
+    private const string Gap = @"[\s\-/／〈〉（）()「」『』:：]*";
+
+    [GeneratedRegex("(用|対応|専用)$")]
+    private static partial Regex SuffixRegex();
+
+    [GeneratedRegex("^" + Gap + "([A-Za-z]{3,})(?![A-Za-z0-9])")]
+    private static partial Regex EnglishAfterRegex();
+
+    [GeneratedRegex("(?<![A-Za-z0-9])([A-Za-z]{3,})" + Gap + "$")]
+    private static partial Regex EnglishBeforeRegex();
+
+    [GeneratedRegex("^" + Gap + "([ぁ-んァ-ヶー一-龠]{2,})")]
+    private static partial Regex JapaneseAfterRegex();
+
+    [GeneratedRegex("([ぁ-んァ-ヶー一-龠]{2,})" + Gap + "$")]
+    private static partial Regex JapaneseBeforeRegex();
+
+    [GeneratedRegex("^(ver|version|original|free|sale|off|model|avatar|vrchat|vrc|vrm|quest|unity|the|and|for)$|オリジナル|モデル|アバター|無料|対応|公式", RegexOptions.IgnoreCase)]
+    private static partial Regex NotNameRegex();
+}

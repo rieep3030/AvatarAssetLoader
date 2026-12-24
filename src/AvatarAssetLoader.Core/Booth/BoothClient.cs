@@ -14,10 +14,11 @@ public sealed record BoothItem(int Id, string Name, string Shop, string Category
     [JsonIgnore] public string Description { get; init; } = "";
 
     /// <summary>商品ページに名前があるアバター。</summary>
-    public IReadOnlyList<string> FindAvatars(IEnumerable<string> names)
+    /// <param name="aliases">日本語名と英語名の対応。どちらかがあればよい。</param>
+    public IReadOnlyList<string> FindAvatars(IEnumerable<string> names, AvatarNames aliases)
     {
         string[] texts = [Name, Description, .. Tags, .. Variations ?? []];
-        return names.Where(n => texts.Any(t => BoothLink.ContainsName(t, n))).ToList();
+        return names.Where(n => aliases.Aliases(n).Any(a => texts.Any(t => BoothLink.ContainsName(t, a)))).ToList();
     }
 }
 
