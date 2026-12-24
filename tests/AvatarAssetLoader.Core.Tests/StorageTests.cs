@@ -220,6 +220,20 @@ public class StorageTests : TempFolder
     }
 
     [Fact]
+    public void 移せなければ前のデータがそのまま残る()
+    {
+        var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));
+        new AssetLibrary(old).Dispose();
+        var settings = Path.Combine(old, "storage.json");
+        File.WriteAllText(settings, "{}");
+        using (File.Open(settings, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) // ほかのアプリが使用中
+            Assert.Throws<LibraryException>(() => AssetLibrary.MoveOldData(old, renamed));
+        File.WriteAllText(renamed, "同じ名前のファイル");
+        Assert.Throws<LibraryException>(() => AssetLibrary.MoveOldData(old, renamed));
+        Assert.True(File.Exists(Path.Combine(old, "library.db")));
+    }
+
+    [Fact]
     public void 新しい場所があれば前のデータに触れない()
     {
         var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));

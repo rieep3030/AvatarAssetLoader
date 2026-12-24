@@ -19,9 +19,9 @@ public sealed class AssetLibrary : IDisposable
     public static bool MoveOldData(string oldFolder, string newFolder)
     {
         if (Directory.Exists(newFolder) || !File.Exists(Path.Combine(oldFolder, "library.db"))) return false;
-        var storage = StorageSettings.Load(Path.Combine(oldFolder, "storage.json"));
         try
         {
+            var storage = StorageSettings.Load(Path.Combine(oldFolder, "storage.json"));
             Directory.Move(oldFolder, newFolder);
             // 保存場所を変えた後に戻していると、データの場所の中を指していることがある
             if (storage.AssetsFolder is { } assets && AssetFolderMover.IsSameOrInside(assets, oldFolder))
