@@ -60,6 +60,8 @@ Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#ExeName}"; Tasks: desktopicon
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
 
+; 登録データ（%LOCALAPPDATA%\AvatarAssetLoader）は、ここで作らないため、アンインストールしても残る
+
 #ifndef Offline
 [Code]
 // 7zの中のexeは使用中か調べられないため、ここで伝えて、起動中なら閉じてもらう
@@ -68,5 +70,3 @@ begin
   RegisterExtraCloseApplicationsResource(False, ExpandConstant('{app}\{#ExeName}'));
 end;
 #endif
-
-; 登録データ（%LOCALAPPDATA%\AvatarAssetLoader）は、ここで作らないため、アンインストールしても残る
