@@ -85,7 +85,7 @@
                           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                           <TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Button Grid.Column="2" Content="この商品を選ぶ" CommandParameter="{Binding}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseCommand}" />
+                        <Button Grid.Column="2" Content="選ぶ" CommandParameter="{Binding}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseCommand}" />
                       </Grid>
                     </Border>
                   </DataTemplate>

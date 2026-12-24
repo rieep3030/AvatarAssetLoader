@@ -208,7 +208,7 @@
         </Border>
         <Border Classes="row">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-            <Path Data="{StaticResource Icon.update}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
+            <Path Data="{StaticResource Icon.event_repeat}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="起動時にアップデートを確認する" />
               <TextBlock Classes="muted" Text="毎日、最初の起動時に確認します。オフにすると、「アップデートを確認」を押したときだけ確認します。" TextWrapping="Wrap" />
