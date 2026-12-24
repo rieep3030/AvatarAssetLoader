@@ -1,3 +1,4 @@
+using AssetLoader.Core;
 using AssetLoader.Core.Library;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -9,6 +10,7 @@ public sealed partial class StorageViewModel : ObservableObject
 {
     private readonly AssetLibrary _library;
     private readonly IShell _shell;
+    private readonly AppLog _log;
     private readonly Action<string> _closed;
     private CancellationTokenSource? _running;
     private string _oldFolder = "";
@@ -35,9 +37,9 @@ public sealed partial class StorageViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanChoose), nameof(OldExplanation))]
     private bool _isAskingDelete;
 
-    public StorageViewModel(AssetLibrary library, IShell shell, Action<string> closed)
+    public StorageViewModel(AssetLibrary library, IShell shell, AppLog log, Action<string> closed)
     {
-        (_library, _shell, _closed, _current) = (library, shell, closed, library.Files.Folder);
+        (_library, _shell, _log, _closed, _current) = (library, shell, log, closed, library.Files.Folder);
         _ = LoadSizeAsync();
     }
 
@@ -68,9 +70,11 @@ public sealed partial class StorageViewModel : ObservableObject
         try
         {
             Error = AssetFolderMover.Check(Current, target) ?? "";
+            if (Error.Length > 0) _log.Warning($"Storage folder rejected. path=\"{target}\"");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _log.Warning($"Failed to check the storage folder. path=\"{target}\"", ex);
             Error = $"選んだフォルダの中を確認できません。別のフォルダを選んでください。（{ex.Message}）";
         }
         Target = Error.Length == 0 ? target : "";
@@ -85,21 +89,25 @@ public sealed partial class StorageViewModel : ObservableObject
         IsBusy = true;
         Error = "";
         Percent = 0;
+        _log.Info($"Moving the storage folder. from=\"{Current}\" to=\"{Target}\"");
         try
         {
             _oldFolder = Current;
             _moved = await _library.MoveFilesAsync(Target, new Progress<MoveProgress>(p => (Percent, Progress) = (p.Percent, $"コピーして照合しています… {p.FileName}")), cts.Token);
             Current = _library.Files.Folder;
+            _log.Info($"Storage folder changed. path=\"{Current}\" files={_moved.Count}");
             Target = "";
             if (_moved.Count == 0) _closed("保存場所を変更しました。");
             else IsAskingDelete = true;
         }
         catch (OperationCanceledException)
         {
+            _log.Info("Storage move canceled.");
             Error = "取り消しました。保存場所は変わっていません。";
         }
         catch (Exception ex) when (ex is LibraryException or IOException or UnauthorizedAccessException)
         {
+            _log.Error("Failed to move the storage folder.", ex);
             Error = ex.Message;
         }
         finally
@@ -118,10 +126,12 @@ public sealed partial class StorageViewModel : ObservableObject
         try
         {
             var left = await AssetFolderMover.DeleteOldAsync(_oldFolder, _moved);
+            _log.Info($"Old files deleted. path=\"{_oldFolder}\" left={left}");
             _closed(left == 0 ? "保存場所を変更し、元のファイルを削除しました。" : $"保存場所を変更しました。コピー後に変わったファイル{left}件は、元の場所に残しています。");
         }
         catch (LibraryException ex)
         {
+            _log.Error("Failed to delete the old files.", ex);
             Error = ex.Message;
         }
         finally
@@ -132,7 +142,11 @@ public sealed partial class StorageViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(NotBusy))]
-    private void KeepOld() => _closed($"保存場所を変更しました。元のファイルは残しています: {_oldFolder}");
+    private void KeepOld()
+    {
+        _log.Info($"Old files kept. path=\"{_oldFolder}\"");
+        _closed($"保存場所を変更しました。元のファイルは残しています: {_oldFolder}");
+    }
 
     /// <summary>移動中なら中止し、そうでなければ閉じる。</summary>
     [RelayCommand]

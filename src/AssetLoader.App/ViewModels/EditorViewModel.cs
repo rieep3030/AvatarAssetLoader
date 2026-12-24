@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AssetLoader.Core;
 using AssetLoader.Core.Booth;
 using AssetLoader.Core.Library;
 using Avalonia.Media.Imaging;
@@ -21,6 +22,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private readonly BoothClient _booth;
     private readonly string _boothSettingsPath;
     private readonly IShell _shell;
+    private readonly AppLog _log;
     private readonly Asset? _editing;
     private readonly IReadOnlyList<Asset> _existing;
     private readonly Action<Guid?, string> _closed;
@@ -66,9 +68,9 @@ public sealed partial class EditorViewModel : ObservableObject
     private bool _isBusy;
 
     /// <param name="closed">閉じるときに呼ぶ。保存した場合はアセットのIDと、利用者に伝える文を渡す。</param>
-    public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, Asset? editing, Action<Guid?, string> closed)
+    public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, AppLog log, Asset? editing, Action<Guid?, string> closed)
     {
-        (_library, _shell, _editing, _closed) = (library, shell, editing, closed);
+        (_library, _shell, _log, _editing, _closed) = (library, shell, log, editing, closed);
         (_booth, _boothSettingsPath) = (booth, boothSettingsPath);
         _useBooth = BoothSettings.Load(boothSettingsPath).Enabled;
         _existing = library.Store.GetAssets();
@@ -127,6 +129,7 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _log.Warning("Failed to save the BOOTH setting.", ex);
             Error = $"設定を保存できませんでした。{ex.Message}";
         }
     }
@@ -154,7 +157,11 @@ public sealed partial class EditorViewModel : ObservableObject
         var words = Title.Trim();
         if (words.Length == 0) BoothMessage = "検索する名前を入力してください。";
         else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました。商品ページのURLを、商品IDの欄に貼り付けてください。BOOTHの商品でなければ、空欄のまま登録できます。";
-        else BoothMessage = "ブラウザを開けませんでした。BOOTHで商品を探し、商品ページのURLを貼り付けてください。";
+        else
+        {
+            _log.Warning("Failed to open the browser.");
+            BoothMessage = "ブラウザを開けませんでした。BOOTHで商品を探し、商品ページのURLを貼り付けてください。";
+        }
     }
 
     private void StartFetch(int id)
@@ -178,6 +185,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
     private async Task FetchAsync(int id, CancellationToken ct)
     {
+        _log.Info($"BOOTH lookup started. item={id}");
         BoothMessage = "BOOTHから商品情報を取得しています…";
         try
         {
@@ -186,6 +194,7 @@ public sealed partial class EditorViewModel : ObservableObject
             ct.ThrowIfCancellationRequested();
             _isItemPending = false;
             Fill(item);
+            _log.Info($"BOOTH lookup succeeded. item={id} name=\"{item.Name}\"");
             BoothMessage = $"BOOTHの「{item.Name}」の情報を入力しました。違う商品なら、商品IDを直してください。";
 
             var image = await _booth.GetImageAsync(item, ct);
@@ -197,7 +206,9 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is BoothException or IOException or UnauthorizedAccessException)
         {
-            if (!ct.IsCancellationRequested) BoothMessage = $"{ex.Message} このまま手入力で登録できます。";
+            if (ct.IsCancellationRequested) return;
+            _log.Warning($"BOOTH lookup failed. item={id}", ex);
+            BoothMessage = $"{ex.Message} このまま手入力で登録できます。";
         }
     }
 
@@ -318,6 +329,7 @@ public sealed partial class EditorViewModel : ObservableObject
             {
                 _library.Store.Update(_editing.Id, info);
                 await WaitImageAsync(cts.Token);
+                _log.Info($"Asset updated. title=\"{info.Title}\"");
                 _closed(_editing.Id, "保存しました。");
                 return;
             }
@@ -325,15 +337,19 @@ public sealed partial class EditorViewModel : ObservableObject
             Progress = "取り込んでいます…";
             var mode = IsCopy ? StorageMode.Copy : StorageMode.Reference;
             var (asset, warnings) = await _library.RegisterAsync(SourcePath, mode, info, new Progress<string>(f => Progress = $"取り込んでいます… {f}"), cts.Token);
+            _log.Info($"Asset registered. title=\"{info.Title}\" storage={mode}");
+            if (warnings.Count > 0) _log.Warning($"Some archives were not extracted. title=\"{info.Title}\" count={warnings.Count}");
             await WaitImageAsync(cts.Token);
             _closed(asset.Id, warnings.Count == 0 ? "登録しました。" : $"登録しました。一部は圧縮ファイルのままです: {string.Join(" ", warnings)}");
         }
         catch (OperationCanceledException)
         {
+            _log.Info("Registration canceled.");
             Error = "取り消しました。";
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
+            _log.Error($"Failed to save the asset. title=\"{info.Title}\"", ex);
             Error = ex.Message;
         }
         finally

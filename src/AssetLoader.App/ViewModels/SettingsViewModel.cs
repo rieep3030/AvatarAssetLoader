@@ -62,7 +62,6 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         Stats.Cancel();
-        Log.Dispose();
     }
 
     partial void OnSelectedPageChanged(int value)

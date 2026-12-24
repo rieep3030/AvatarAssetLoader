@@ -75,27 +75,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _library.Dispose();
     }
 
-    // ---- 記録
-
-    partial void OnStatusChanged(string value)
-    {
-        if (value.Length > 0) _log.Info(value);
-    }
-
-    partial void OnEditorChanged(EditorViewModel? value)
-    {
-        if (value is not null) value.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(value.Error) && value.Error.Length > 0) _log.Warning(value.Error);
-            else if (e.PropertyName == nameof(value.BoothMessage) && value.BoothMessage.Length > 0) _log.Info(value.BoothMessage);
-        };
-    }
-
-    partial void OnStorageChanged(StorageViewModel? value)
-    {
-        if (value is not null) value.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(value.Error) && value.Error.Length > 0) _log.Warning(value.Error); };
-    }
-
     // ---- 一覧
 
     private void Reload(Guid? select, string? newCategory = null, string? newAvatar = null)
@@ -245,7 +224,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _log.Warning($"「{item.Info.Title}」のファイルを読めませんでした。{ex.Message}");
+            _log.Warning($"Failed to list the files. title=\"{item.Info.Title}\"", ex);
             if (SelectedAsset != item) return;
             IsMissing = true;
             FilesNote = item.IsReference
@@ -285,13 +264,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (SelectedAsset is not { } item) return;
         var root = _library.Files.GetRoot(item.Asset);
-        if (!await _shell.OpenFolderAsync(File.Exists(root) ? Path.GetDirectoryName(root)! : root)) Status = "フォルダを開けませんでした。";
+        if (await _shell.OpenFolderAsync(File.Exists(root) ? Path.GetDirectoryName(root)! : root)) return;
+        _log.Warning($"Failed to open the folder. path=\"{root}\"");
+        Status = "フォルダを開けませんでした。";
     }
 
     [RelayCommand]
     private async Task OpenBoothPage()
     {
-        if (SelectedAsset?.Info.BoothId is { } id && !await _shell.OpenUrlAsync(BoothLink.ItemPage(id))) Status = "ブラウザを開けませんでした。";
+        if (SelectedAsset?.Info.BoothId is not { } id || await _shell.OpenUrlAsync(BoothLink.ItemPage(id))) return;
+        _log.Warning("Failed to open the browser.");
+        Status = "ブラウザを開けませんでした。";
     }
 
     [RelayCommand]
@@ -311,6 +294,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (path is null) return;
         if (File.Exists(path) && ArchiveExtractor.IsArchive(path))
         {
+            _log.Warning($"An archive cannot be referenced. path=\"{path}\"");
             Status = "圧縮ファイルは参照できません。展開したフォルダを選んでください。";
             return;
         }
@@ -318,6 +302,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _library.Store.SetReferencePath(item.Asset.Id, Path.TrimEndingDirectorySeparator(path));
             Reload(item.Asset.Id);
+            _log.Info($"Reference path changed. title=\"{item.Info.Title}\" path=\"{path}\"");
             Status = "場所を更新しました。";
         });
     }
@@ -337,7 +322,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!CanManage(item)) return;
         Status = "";
         var name = (item as CategoryItem)?.Name ?? ((AvatarItem)item).Name;
-        Run(() => Manage = new ManageViewModel(_library.Store, name, item is AvatarItem, isDelete, (message, next) => OnManageClosed(item, message, next)));
+        Run(() => Manage = new ManageViewModel(_library.Store, name, item is AvatarItem, isDelete, (message, next) => OnManageClosed(item, isDelete, message, next)));
     }
 
     [RelayCommand]
@@ -348,15 +333,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             Manage = null;
             if (message is null) return;
+            _log.Info($"Category added. name=\"{added}\"");
             Run(() => Reload(null, added));
             Status = message;
         }));
     }
 
-    private void OnManageClosed(object item, string? message, string? next)
+    private void OnManageClosed(object item, bool isDelete, string? message, string? next)
     {
         Manage = null;
         if (message is null) return;
+        var (kind, name) = item is CategoryItem target ? ("Category", target.Name) : ("Avatar", ((AvatarItem)item).Name);
+        _log.Info(isDelete ? $"{kind} deleted. name=\"{name}\" moved_to=\"{next}\"" : $"{kind} renamed. from=\"{name}\" to=\"{next}\"");
 
         // 変更した項目で絞り込んでいたら、改名後の名前か、削除時の移動先に合わせる
         var category = item is CategoryItem c && SelectedCategory?.Name == c.Name ? next : null;
@@ -431,11 +419,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // リストは元の場所のファイルを指しているため、移すと読み込めなくなる
         if (Import.HasQueue)
         {
+            _log.Warning("Storage change blocked. The import list is not empty.");
             Status = "保存場所を変える前に、インポートリストを空にしてください。";
             return;
         }
         Status = "";
-        Storage = new StorageViewModel(_library, _shell, message =>
+        Storage = new StorageViewModel(_library, _shell, _log, message =>
         {
             Storage = null;
             if (Settings is not null) Settings.StorageFolder = _library.Files.Folder;
@@ -474,7 +463,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OpenEditor(Asset? asset)
     {
         Status = "";
-        Run(() => Editor = new EditorViewModel(_library, _booth, _boothSettingsPath, _shell, asset, OnEditorClosed));
+        Run(() => Editor = new EditorViewModel(_library, _booth, _boothSettingsPath, _shell, _log, asset, OnEditorClosed));
     }
 
     private void OnEditorClosed(Guid? saved, string message)
@@ -500,6 +489,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Run(() =>
         {
             _library.Delete(item.Asset);
+            _log.Info($"Asset deleted. title=\"{item.Info.Title}\" storage={item.Asset.Storage}");
             Reload(null);
             Status = $"「{item.Info.Title}」を削除しました。";
         });
@@ -542,7 +532,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
-            _log.Error(ex);
+            _log.Error("Operation failed.", ex);
             Status = ex.Message;
         }
     }
