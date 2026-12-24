@@ -47,6 +47,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private readonly AppLog _log;
     private readonly Asset? _editing;
     private readonly IReadOnlyList<Asset> _existing;
+    private readonly AvatarNames _names;
     private readonly Action<Guid?, string> _closed;
     private CancellationTokenSource? _running;
 
@@ -56,6 +57,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private int? _fetchId;
     private bool _isItemPending;
     private Filled? _filled;
+    private List<AvatarChoice> _namedAvatars = []; // フォルダ名から印を付けたもの
 
     // 検索。候補の後に、候補の画像を1枚ずつ取得する
     private CancellationTokenSource? _searchCancel;
@@ -125,6 +127,7 @@ public sealed partial class EditorViewModel : ObservableObject
         (_booth, _boothSettingsPath) = (booth, boothSettingsPath);
         _useBooth = BoothSettings.Load(boothSettingsPath).Enabled;
         _existing = library.Store.GetAssets();
+        _names = new AvatarNames(library.Store.GetAvatars().Select(a => (a.Name, _existing.FirstOrDefault(e => e.Id == a.AssetId)?.Info.Title)));
         Categories = [.. library.Store.GetCategories()];
         var info = editing?.Info;
         Avatars = [.. library.Store.GetAvatars().Where(a => a.AssetId is null || a.AssetId != editing?.Id)
@@ -281,7 +284,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
     // ---- 検索
 
-    private string SearchWords => BoothLink.RemoveNames(Title.Trim(), Avatars.Select(a => a.Name));
+    private string SearchWords => _names.Split(Title).Words;
 
     private void StartSearch()
     {
@@ -494,7 +497,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
     private List<AvatarChoice> FindNewAvatars(BoothItem item)
     {
-        var names = item.FindAvatars(Avatars.Where(a => !a.IsChecked).Select(a => a.Name));
+        var names = item.FindAvatars(Avatars.Where(a => !a.IsChecked).Select(a => a.Name), _names);
         return Avatars.Where(a => names.Contains(a.Name)).ToList();
     }
 
@@ -549,8 +552,20 @@ public sealed partial class EditorViewModel : ObservableObject
         if (fillTags) Tags = ToTags(item);
         var avatars = FindNewAvatars(item);
         avatars.ForEach(a => a.IsChecked = true);
-        AvatarNote = avatars.Count == 0 ? "" : $"商品ページに名前があった{avatars.Count}件に、印を付けました。";
         _filled = new Filled(Title, Shop, fillCategory ? Category : null, fillTags ? Tags : null, avatars, oldTitle, oldShop);
+        UpdateAvatarNote();
+    }
+
+    private void UpdateAvatarNote()
+    {
+        var (named, listed) = (_namedAvatars.Count, _filled?.Avatars.Count ?? 0);
+        AvatarNote = (named, listed) switch
+        {
+            (0, 0) => "",
+            (0, _) => $"商品ページに名前があった{listed}件に、印を付けました。",
+            (_, 0) => $"ファイル名にあった{named}件に、印を付けました。",
+            _ => $"ファイル名と商品ページにあった{named + listed}件に、印を付けました。",
+        };
     }
 
     /// <summary>自動で入力した項目を元に戻す。利用者が書き換えたものは残す。</summary>
@@ -558,7 +573,7 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         if (_filled is not { } filled) return;
         _filled = null;
-        AvatarNote = "";
+        UpdateAvatarNote();
         if (Title == filled.Title) Title = filled.OldTitle;
         if (Shop == filled.Shop) Shop = filled.OldShop;
         if (Category == filled.Category) Category = null;
@@ -599,6 +614,11 @@ public sealed partial class EditorViewModel : ObservableObject
         var name = Path.GetFileName(SourcePath);
         var hint = FolderNameParser.Parse(name);
         Title = hint.SearchText.Length > 0 ? hint.SearchText : name;
+        foreach (var avatar in _namedAvatars) avatar.IsChecked = false;
+        var avatars = _names.Split(Title).Avatars;
+        _namedAvatars = Avatars.Where(a => !a.IsChecked && avatars.Contains(a.Name)).ToList();
+        _namedAvatars.ForEach(a => a.IsChecked = true);
+        UpdateAvatarNote();
         BoothId = hint.IdCandidates.Count == 1 ? hint.IdCandidates[0].ToString() : "";
         IdCandidates.Clear();
         if (hint.IdCandidates.Count > 1) foreach (var id in hint.IdCandidates) IdCandidates.Add(id);

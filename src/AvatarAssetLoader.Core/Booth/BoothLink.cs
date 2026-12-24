@@ -26,14 +26,6 @@ public static partial class BoothLink
     /// <summary>ブラウザで開く検索結果のURL。</summary>
     public static Uri SearchPage(string words) => new($"https://booth.pm/ja/search/{Uri.EscapeDataString(words.Trim())}");
 
-    /// <summary>検索語からアバター名を除く。付いたままだと、同じ名前の別の商品が上に来るため。</summary>
-    public static string RemoveNames(string words, IEnumerable<string> names)
-    {
-        var hidden = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var rest = words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !hidden.Contains(w)).ToList();
-        return rest.Count == 0 ? words : string.Join(" ", rest);
-    }
-
     /// <summary>「SampleDress」のようにつながった英語を、語ごとに分ける。</summary>
     public static string SplitWords(string words) => WordRegex().Replace(words, " ");
 
