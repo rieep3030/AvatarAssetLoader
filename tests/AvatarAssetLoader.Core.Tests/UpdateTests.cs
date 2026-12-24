@@ -7,6 +7,7 @@ namespace AvatarAssetLoader.Core.Tests;
 
 public sealed class UpdateTests : TempFolder
 {
+    private const string Base = "0123456789abcdef";
     private static readonly byte[] Setup = [1, 2, 3, 4, 5];
     private static readonly string Hash = Convert.ToHexString(SHA256.HashData(Setup)).ToLowerInvariant();
 
@@ -14,7 +15,7 @@ public sealed class UpdateTests : TempFolder
     private static string Url(string v) => $"{Updater.ReleasesUrl}/download/v{v}/AvatarAssetLoader-v{v}-setup-offline.exe";
     private static object Item(string v) => new { version = v, url = Url(v), sha256 = Hash };
     private static string Json(object? stable, object? pre) => JsonSerializer.Serialize(new { stable, pre });
-    private Updater Create(Func<HttpResponseMessage> respond) => new(Root, new Handler(respond)) { StallTimeout = TimeSpan.FromMilliseconds(300) };
+    private Updater Create(Func<HttpResponseMessage> respond) => new(Root, Base, new Handler(respond)) { StallTimeout = TimeSpan.FromMilliseconds(300) };
     private Updater Create(string json) => Create(() => new(HttpStatusCode.OK) { Content = new StringContent(json) });
 
     [Fact]
@@ -43,6 +44,34 @@ public sealed class UpdateTests : TempFolder
     {
         using var updater = Create(Json(stable is null ? null : Item(stable), pre is null ? null : Item(pre)));
         Assert.Equal(expected, (await updater.CheckAsync(V(current)))?.Version.ToString());
+    }
+
+    [Theory]
+    [InlineData(Base, false, true)]
+    [InlineData(Base, true, false)]
+    [InlineData("ffffffffffffffff", false, false)]
+    public async Task 土台が同じなら軽い更新を使う(string latestBase, bool useFull, bool expected)
+    {
+        var small = new { @base = latestBase, url = $"{Updater.ReleasesUrl}/download/v0.8.0/AvatarAssetLoader-v0.8.0-update-{latestBase}.exe", sha256 = Hash };
+        using var updater = Create(Json(new { version = "0.8.0", url = Url("0.8.0"), sha256 = Hash, update = small }, null));
+        updater.UseFull = useFull;
+        Assert.Equal(expected ? small.url : Url("0.8.0"), (await updater.CheckAsync(V("0.7.0")))!.Url);
+    }
+
+    [Fact]
+    public async Task 軽い更新でも決まった場所以外は受け付けない()
+    {
+        var small = new { @base = Base, url = "https://example.com/a.exe", sha256 = Hash };
+        using var updater = Create(Json(new { version = "0.8.0", url = Url("0.8.0"), sha256 = Hash, update = small }, null));
+        await Assert.ThrowsAsync<UpdateException>(() => updater.CheckAsync(V("0.7.0")));
+    }
+
+    [Fact]
+    public void 土台の番号を読む()
+    {
+        Assert.Null(Updater.ReadBaseId(Root));
+        File.WriteAllText(Path.Combine(Root, "base.txt"), $"{Base}\na.dll\n");
+        Assert.Equal(Base, Updater.ReadBaseId(Root));
     }
 
     [Fact]

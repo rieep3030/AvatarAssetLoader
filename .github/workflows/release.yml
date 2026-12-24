@@ -55,18 +55,23 @@ jobs:
       - name: exeを作成
         run: |
           dotnet publish src/AvatarAssetLoader.App -c Release -r win-x64 --self-contained true \
-            -p:Version="$VERSION" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
-            -p:PublishReadyToRun=true -p:DebugType=none -o publish
-          # exeの中は圧縮しない。起動のたびに戻す時間がかかるため、配るときだけ圧縮する
-          (cd publish && 7z a -bso0 AvatarAssetLoader.7z AvatarAssetLoader.exe)
-          ls -l publish
+            -p:Version="$VERSION" -p:PublishReadyToRun=true -p:DebugType=none -o publish/app
+          cd publish/app
+          rm -f ./*.pdb # 部品に付いてくる開発用の情報。動作には使わない
+          # アプリ以外の部品（土台）が前の版と同じなら、アプリの部品だけで更新できる。その見分けに使う番号と、ファイルの一覧
+          if [ -n "$(find . -mindepth 1 -type d)" ]; then echo "::error::フォルダがあると、インストーラーに入らない。"; exit 1; fi
+          mapfile -t base < <(find . -type f ! -name 'AvatarAssetLoader*' -printf '%f\n' | LC_ALL=C sort)
+          { sha256sum "${base[@]}" | sha256sum | cut -c1-16; printf '%s\n' "${base[@]}"; } > ../base.txt
+          mv ../base.txt .
+          7z a -bso0 ../AvatarAssetLoader.7z .
+          head -1 base.txt
+          ls | wc -l
+          du -sb . ../AvatarAssetLoader.7z
 
       - uses: actions/upload-artifact@v7
         with:
           name: exe
-          path: |
-            publish/AvatarAssetLoader.exe
-            publish/AvatarAssetLoader.7z
+          path: publish
           retention-days: 1
 
   # Inno SetupはWindowsでしか動かない
@@ -87,11 +92,16 @@ jobs:
       - name: インストーラーを作成
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          $common = "/Qp", "/DAppVersion=$env:VERSION", "/DExe=$PWD\publish\AvatarAssetLoader.exe", "/DArchive=$PWD\publish\AvatarAssetLoader.7z"
+          $size = (Get-ChildItem publish\app | Measure-Object Length -Sum).Sum
+          $base = Get-Content publish\app\base.txt -First 1
+          $common = "/Qp", "/DAppVersion=$env:VERSION", "/DFiles=$PWD\publish\app", "/DArchive=$PWD\publish\AvatarAssetLoader.7z", "/DSize=$size"
           & $iscc @common installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
           & $iscc @common /DOffline installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
+          & $iscc @common "/DUpdate=$base" installer\AvatarAssetLoader.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem installer\output | Format-Table Name, Length
           # 確認用。ダウンロード元だけを、次の手順で動かす仮の配布元に変える
           & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.7z "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
@@ -101,7 +111,7 @@ jobs:
         run: |
           Set-Content "$env:RUNNER_TEMP\check.ps1" @'
           $ErrorActionPreference = "Stop"
-          $source = "publish\AvatarAssetLoader.exe"
+          $source = "publish\app"
           $archive = "publish\AvatarAssetLoader.7z"
           $app = "$env:LOCALAPPDATA\Programs\AvatarAssetLoader"
           $exe = "$app\AvatarAssetLoader.exe"
@@ -110,7 +120,9 @@ jobs:
           $online = "installer\check\AvatarAssetLoader-v$env:VERSION-setup.exe"
 
           function Check($name, $ok) { if ($ok) { "ok  $name" } else { throw "NG  $name" } }
-          function IsSame { (Get-FileHash $exe).Hash -eq (Get-FileHash $source).Hash }
+          $update = (Get-ChildItem "installer\output\*-update-*.exe").FullName
+          function Hashes($folder) { Get-ChildItem $folder -File -Exclude unins*, mine.txt | Sort-Object Name | ForEach-Object { "$($_.Name) $((Get-FileHash $_).Hash)" } }
+          function IsSame { -not (Compare-Object (Hashes "$app\*") (Hashes "$source\*")) }
           function Run($file, $option) {
             $p = Start-Process $file -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\setup-$(Get-Date -Format HHmmss).log") + $option) -PassThru
             $null = $p.Handle # 終了コードを読むために必要
@@ -178,7 +190,7 @@ jobs:
           Start-Sleep 3
           Check "起動中でも、ダウンロードして更新できる" ((Run $online) -eq 0 -and (IsSame))
           Check "更新の前にアプリを閉じる" $p.WaitForExit(1000)
-          Set-Content $exe "古い版の代わり"
+          Set-Content $exe, "$app\AvatarAssetLoader.dll", "$app\coreclr.dll" "古い版の代わり"
           Check "ダウンロードしたものに置き換わる" ((Run $online) -eq 0 -and (IsSame))
           Stop-Process $server
 
@@ -219,6 +231,24 @@ jobs:
 
           Check "ふつうに入れたときは、アプリを開かない" (-not (Get-Process AvatarAssetLoader -ErrorAction SilentlyContinue))
 
+      - name: 軽い更新を確かめる
+        timeout-minutes: 4
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
+          Set-Content "$app\AvatarAssetLoader.dll", "$app\AvatarAssetLoader.Core.dll" "古い版の代わり"
+          Check "アプリの部品だけの更新で、同じ中身になる" ((Run $update) -eq 0 -and (IsSame))
+          $p = StartApp
+          Check "起動中でも、軽い更新で開き直す" ((Run $update "/UPDATE=1") -eq 0 -and $p.WaitForExit(1000) -and (IsReopened))
+
+          # 前の版の土台の代わり。old.dllは前の版だけにあり、mine.txtは使う人が置いたもの
+          $list = Get-Content "$app\base.txt"
+          Set-Content "$app\base.txt" (@("0000000000000000") + $list[1..($list.Count - 1)] + "old.dll", "..\outside.txt")
+          Set-Content "$app\old.dll", "$app\mine.txt", "$app\..\outside.txt", "$app\AvatarAssetLoader.dll" "x"
+          Check "土台が違えば、軽い更新は入れない" ((Run $update) -ne 0 -and (Get-Content "$app\AvatarAssetLoader.dll") -eq "x")
+          Check "全部入りなら、土台が違っても入る" ((Run $offline) -eq 0 -and -not (Test-Path "$app\old.dll") -and (IsSame))
+          Check "一覧にないファイルと、外のファイルは残す" ((Test-Path "$app\mine.txt") -and (Test-Path "$app\..\outside.txt"))
+          Remove-Item "$app\mine.txt", "$app\..\outside.txt"
+
       - name: アプリからの更新を確かめる
         timeout-minutes: 4
         run: |
@@ -233,9 +263,17 @@ jobs:
         run: |
           . "$env:RUNNER_TEMP\check.ps1"
           Check "アンインストールできる" ((Run "$app\unins000.exe") -eq 0)
-          foreach ($i in 1..20) { if (Test-Path $exe) { Start-Sleep 1 } }
+          foreach ($i in 1..20) { if (Test-Path $app) { Start-Sleep 1 } }
           Check "右クリックメニューから消える" (-not ($types | Where-Object { Test-Path "$menu\$_\shell\AvatarAssetLoader" }))
-          Check "exeが消え、登録データは残る" (-not (Test-Path $exe) -and (Test-Path "$data\library.db") -and (Test-Path "$data\mark.txt"))
+          Check "フォルダごと消え、登録データは残る" (-not (Test-Path $app) -and (Test-Path "$data\library.db") -and (Test-Path "$data\mark.txt"))
+
+          $server = Start-Process python -ArgumentList "-m", "http.server", "8123", "--bind", "127.0.0.1", "--directory", "publish" -PassThru
+          Start-Sleep 3
+          Check "ダウンロードで新しく入る" ((Run $online) -eq 0 -and (IsSame))
+          Stop-Process $server
+          Check "ダウンロードで入れたものもアンインストールできる" ((Run "$app\unins000.exe") -eq 0)
+          foreach ($i in 1..20) { if (Test-Path $app) { Start-Sleep 1 } }
+          Check "ダウンロードで入れたものも残らない" (-not (Test-Path $app))
 
       - name: 失敗したときの記録
         if: failure()
@@ -269,8 +307,8 @@ jobs:
 
       - name: リリースを公開
         run: |
-          zip -j "AvatarAssetLoader-v$VERSION-win-x64.zip" AvatarAssetLoader.exe
-          rm AvatarAssetLoader.exe
+          mv app AvatarAssetLoader
+          zip -qr "AvatarAssetLoader-v$VERSION-win-x64.zip" AvatarAssetLoader
           # 「開発記録.md」の、この版の「更新内容」を先頭に載せる
           awk -v head="## v${VERSION%%-*}" '
             /^## / { on = index($0, head) == 1 && substr($0, length(head) + 1) !~ /^[0-9.]/; notes = 0 }
@@ -300,8 +338,11 @@ jobs:
           mkdir site
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
             def newest: sort_by(.published_at) | last | if . == null then null else
-              (.assets[] | select(.name | endswith("-setup-offline.exe"))) as $file
-              | {version: (.tag_name | ltrimstr("v")), url: $file.browser_download_url, sha256: ($file.digest | ltrimstr("sha256:"))} end;
+              def file: {url: .browser_download_url, sha256: (.digest | ltrimstr("sha256:"))};
+              {version: (.tag_name | ltrimstr("v"))}
+              + (.assets[] | select(.name | endswith("-setup-offline.exe")) | file)
+              + {update: ([.assets[] | select(.name | test("-update-[0-9a-f]{16}\\.exe$"))
+                  | file + {base: (.name | capture("-update-(?<id>[0-9a-f]{16})\\.exe$").id)}] | first)} end;
             map(select(.draft | not)) | {stable: (map(select(.prerelease | not)) | newest), pre: (map(select(.prerelease)) | newest)}
           ' > site/update.json
           jq -e '.stable // .pre' site/update.json

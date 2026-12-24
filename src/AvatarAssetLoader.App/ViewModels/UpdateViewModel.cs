@@ -102,6 +102,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         else if (pending is not null && _current.CompareTo(pending) < 0)
         {
             _log.Warning($"Update was not installed. version={pending}");
+            _updater.UseFull = true;
             Error = "アップデートを入れられませんでした。今の版は、そのまま使えます。";
             Show(UpdateStep.Failed);
         }
