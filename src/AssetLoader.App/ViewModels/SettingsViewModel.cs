@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Windows.Input;
 using AssetLoader.Core.Booth;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -38,9 +37,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public bool IsLight { get => Theme.Mode == "light"; set { if (value) Theme.Mode = "light"; } }
     public bool IsDark { get => Theme.Mode == "dark"; set { if (value) Theme.Mode = "dark"; } }
 
-    /// <summary>リリース時に付けた番号。後ろに付くコミットの番号は除く。</summary>
-    public string Version { get; } = "AssetLoader　" +
-        (typeof(SettingsViewModel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "不明");
+    public string Version { get; } = $"AssetLoader　{App.Version}";
 
     partial void OnUseBoothChanged(bool value)
     {

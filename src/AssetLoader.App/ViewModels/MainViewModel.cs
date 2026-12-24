@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
+using AssetLoader.Core;
 using AssetLoader.Core.Booth;
 using AssetLoader.Core.Library;
 using Avalonia.Media.Imaging;
@@ -15,6 +16,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private const int MaxFilesShown = 200;
 
     private readonly IShell _shell;
+    private readonly AppLog _log;
     private readonly AssetLibrary _library;
     private readonly BoothClient _booth;
     private readonly string _boothSettingsPath;
@@ -42,13 +44,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private AssetItem? _selectedAsset;
 
-    public MainViewModel(IShell shell, string dataFolder)
+    public MainViewModel(IShell shell, string dataFolder, AppLog log)
     {
-        _shell = shell;
+        (_shell, _log) = (shell, log);
         _library = new AssetLibrary(dataFolder);
         _booth = new BoothClient(Path.Combine(dataFolder, "booth"));
         _boothSettingsPath = Path.Combine(dataFolder, "booth.json");
-        Import = new ImportViewModel(shell, dataFolder);
+        Import = new ImportViewModel(shell, dataFolder, log);
         Theme = new ThemeViewModel(Path.Combine(dataFolder, "appearance.json"));
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
         Reload(null);
@@ -71,6 +73,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _booth.Dispose();
         _library.Dispose();
+    }
+
+    // ---- 記録
+
+    partial void OnStatusChanged(string value)
+    {
+        if (value.Length > 0) _log.Info(value);
+    }
+
+    partial void OnEditorChanged(EditorViewModel? value)
+    {
+        if (value is not null) value.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(value.Error) && value.Error.Length > 0) _log.Warning(value.Error);
+            else if (e.PropertyName == nameof(value.BoothMessage) && value.BoothMessage.Length > 0) _log.Info(value.BoothMessage);
+        };
+    }
+
+    partial void OnStorageChanged(StorageViewModel? value)
+    {
+        if (value is not null) value.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(value.Error) && value.Error.Length > 0) _log.Warning(value.Error); };
     }
 
     // ---- 一覧
@@ -199,6 +222,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _log.Warning($"「{item.Info.Title}」のファイルを読めませんでした。{ex.Message}");
             if (SelectedAsset != item) return;
             IsMissing = true;
             FilesNote = item.IsReference
@@ -493,6 +517,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
+            _log.Error(ex);
             Status = ex.Message;
         }
     }

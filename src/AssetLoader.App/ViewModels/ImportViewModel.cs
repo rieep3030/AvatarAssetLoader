@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AssetLoader.Core;
 using AssetLoader.Core.Packages;
 using AssetLoader.Core.Unity;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -33,6 +34,7 @@ public sealed partial class ImportViewModel : ObservableObject
     private readonly IShell _shell;
     private readonly UnityBridge _bridge;
     private readonly ProjectList _projects;
+    private readonly AppLog _log;
     private readonly string _tempFolder;
     private readonly TimeSpan _timeout;
     private readonly TimeSpan _connectTimeout;
@@ -67,9 +69,9 @@ public sealed partial class ImportViewModel : ObservableObject
         nameof(AddProjectCommand), nameof(RemoveProjectCommand), nameof(InstallCommand), nameof(UninstallCommand), nameof(ImportCommand), nameof(PrepareDragCommand))]
     private bool _isBusy;
 
-    public ImportViewModel(IShell shell, string dataFolder, UnityBridge? bridge = null, UnityDetector? detector = null, TimeSpan? timeout = null)
+    public ImportViewModel(IShell shell, string dataFolder, AppLog log, UnityBridge? bridge = null, UnityDetector? detector = null, TimeSpan? timeout = null)
     {
-        _shell = shell;
+        (_shell, _log) = (shell, log);
         _bridge = bridge ?? new UnityBridge();
         _projects = new ProjectList(Path.Combine(dataFolder, "projects.json"));
         _detector = detector ?? new UnityDetector();
@@ -192,6 +194,11 @@ public sealed partial class ImportViewModel : ObservableObject
         Message = "";
         OnPropertyChanged(nameof(IsProject));
         RefreshConnection();
+    }
+
+    partial void OnMessageChanged(string value)
+    {
+        if (value.Length > 0) _log.Info(value);
     }
 
     partial void OnAutoInstallChanged(bool value)
@@ -331,6 +338,7 @@ public sealed partial class ImportViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _log.Error(ex);
             Message = $"プロジェクトを変更できませんでした。（{ex.Message}）";
         }
         RefreshConnection();
@@ -448,6 +456,7 @@ public sealed partial class ImportViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
         {
+            _log.Error(ex);
             Message = ex.Message;
         }
         finally
