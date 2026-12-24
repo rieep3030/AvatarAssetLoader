@@ -470,9 +470,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (Storage is not null) return; // 移している途中に登録すると、新しい場所へ移らない
         if (Update.IsOpen) return; // 登録の途中でアプリが閉じるのを防ぐ
+        foreach (var path in paths) _pending.Enqueue(path); // 先に入れないと、画面を閉じた時点でアップデートのお知らせが出る
         Manage = null;
         Settings = null;
-        foreach (var path in paths) _pending.Enqueue(path);
         if (Editor is null) NextPending();
     }
 
