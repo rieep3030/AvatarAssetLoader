@@ -207,7 +207,10 @@ public sealed class BoothTests : TempFolder
         using var client = Client();
         string[] names = ["アリス", "ベル", "カノン"];
         Assert.Equal(["アリス", "ベル"], (await client.GetItemAsync(1234567)).FindAvatars(names));
-        Assert.Equal(["ベル"], (await client.GetItemAsync(1234567)).FindAvatars(names)); // 説明は保存しないため、種類の名前だけで探す
+        Assert.Equal(["アリス", "ベル"], (await client.GetItemAsync(1234567)).FindAvatars(names)); // 選び直したとき
+
+        using var next = Client();
+        Assert.Equal(["ベル"], (await next.GetItemAsync(1234567)).FindAvatars(names)); // 説明は保存しないため、種類の名前だけで探す
     }
 
     [Fact]
