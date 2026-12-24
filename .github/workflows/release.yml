@@ -161,6 +161,32 @@ jobs:
           Check "入れなかったときは、前のexeが残る" (IsSame)
           Stop-Process $server
           Check "配布元につながらなければ入れない" ((Run $online) -ne 0 -and (IsSame))
+          $menu = "HKCU:\Software\Classes\SystemFileAssociations"
+          $types = ".zip", ".7z", ".rar", ".unitypackage"
+          function MenuCount { @($types | Where-Object { Test-Path "$menu\$_\shell\AvatarAssetLoader\shell\import\command" }).Count }
+          function Received { @(Select-String "Files received\. count=1" "$data\logs\*.log").Count }
+          function WaitReceived($count) {
+            foreach ($i in 1..30) { if ((Received) -ge $count) { break }; Start-Sleep 1 }
+            Start-Sleep 2
+            (Received) -eq $count -and @(Get-Process AvatarAssetLoader).Count -eq 1
+          }
+          function Import($path) {
+            $command = (Get-ItemProperty "$menu\.zip\shell\AvatarAssetLoader\shell\import\command").'(default)'
+            if ($command -notmatch '^"(.+?)" "%1"$') { throw "コマンドの形が違う: $command" }
+            Start-Process $Matches[1] -ArgumentList "`"$path`""
+          }
+          Check "右クリックメニューに4種類が入る" ((MenuCount) -eq 4)
+          $zips = 1..5 | ForEach-Object { $z = "$PWD\見本 $_.zip"; Compress-Archive installer\AvatarAssetLoader.iss $z; $z }
+          Set-Content "$data\booth.json" '{"Enabled":false}' # BOOTHへ通信しない
+          Import $zips[0]
+          Check "閉じているときは、開いて受け取る" (WaitReceived 1)
+          $zips[1..4] | ForEach-Object { Import $_ }
+          Check "開いているときは、同じアプリが全部受け取る" (WaitReceived 5)
+          Get-Process AvatarAssetLoader | Stop-Process -PassThru | Wait-Process
+          Check "選ばなければ、右クリックメニューから外す" ((Run $offline '/MERGETASKS="!contextmenu"') -eq 0 -and (MenuCount) -eq 0)
+          Check "選ばなかったことは、次に入れたときも残る" ((Run $offline) -eq 0 -and (MenuCount) -eq 0)
+          Check "選び直すと入る" ((Run $offline '/MERGETASKS="contextmenu"') -eq 0 -and (MenuCount) -eq 4)
+
           Check "ふつうに入れたときは、アプリを開かない" (-not (Get-Process AvatarAssetLoader -ErrorAction SilentlyContinue))
 
           $p = StartApp
@@ -170,6 +196,7 @@ jobs:
 
           Check "アンインストールできる" ((Run "$app\unins000.exe") -eq 0)
           foreach ($i in 1..20) { if (Test-Path $exe) { Start-Sleep 1 } }
+          Check "右クリックメニューから消える" (-not ($types | Where-Object { Test-Path "$menu\$_\shell\AvatarAssetLoader" }))
           Check "exeが消え、登録データは残る" (-not (Test-Path $exe) -and (Test-Path "$data\library.db") -and (Test-Path "$data\mark.txt"))
 
       - name: 失敗したときの記録

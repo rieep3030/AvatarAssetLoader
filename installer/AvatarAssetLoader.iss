@@ -24,6 +24,8 @@ PrivilegesRequired=lowest
 DefaultDirName={autopf}\{#Name}
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
+; 右クリックメニューの変更を、すぐエクスプローラーに伝える
+ChangesAssociations=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\src\AvatarAssetLoader.App\Assets\AppIcon.ico
 UninstallDisplayIcon={app}\{#ExeName}
@@ -44,6 +46,7 @@ Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "contextmenu"; Description: "zip・7z・rar・unitypackageの右クリックメニューに追加する"; GroupDescription: "エクスプローラー:"
 
 [Files]
 #ifdef Offline
@@ -52,6 +55,23 @@ Source: "{#Exe}"; DestDir: "{app}"; DestName: "{#ExeName}"; Flags: ignoreversion
 ; 作ったときの7zとSHA-256が違えば、入れずに中止する
 Source: "{#Url}"; DestDir: "{app}"; DestName: "{#Name}.7z"; ExternalSize: {#FileSize(Exe)}; Hash: "{#GetSHA256OfFile(Archive)}"; Flags: external download extractarchive ignoreversion
 #endif
+
+; 右クリックメニュー。一度に100件まで選べるように、Playerを指定する
+#sub ContextMenu
+  #define Key "Software\Classes\SystemFileAssociations\" + Extensions[I] + "\shell\" + Name
+Root: HKCU; Subkey: "{#Key}"; ValueType: none; Flags: deletekey; Tasks: not contextmenu
+Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{#Name}"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#ExeName}"""; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Key}\shell\import"; ValueType: string; ValueName: "MUIVerb"; ValueData: "ファイルの取込"; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Key}\shell\import"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Key}\shell\import\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#ExeName}"" ""%1"""; Tasks: contextmenu
+#endsub
+#dim Extensions[4] {".zip", ".7z", ".rar", ".unitypackage"}
+#define I
+[Registry]
+#for {I = 0; I < 4; I++} ContextMenu
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#ExeName}"

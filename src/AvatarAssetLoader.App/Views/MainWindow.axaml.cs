@@ -32,6 +32,15 @@ public partial class MainWindow : Window, IShell
         DragDrop.AddDropHandler(this, OnDrop);
     }
 
+    /// <summary>最小化する前の状態。</summary>
+    public WindowState LastState { get; private set; }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty && WindowState != WindowState.Minimized) LastState = WindowState;
+    }
+
     /// <summary>読み込み画面を開いていればインポートリストへ、それ以外は登録へ回す。</summary>
     private async void OnDrop(object? sender, DragEventArgs e)
     {
