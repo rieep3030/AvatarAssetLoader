@@ -4,8 +4,9 @@
              x:Class="AvatarAssetLoader.Views.ManageDialog"
              x:DataType="vm:ManageViewModel">
   <Border Classes="dialog" Width="500">
+    <Panel>
     <StackPanel Spacing="14">
-      <TextBlock Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,24,0" />
       <TextBox Classes="initial" Text="{Binding NewName}" IsVisible="{Binding IsRename}" />
       <TextBlock Text="{Binding MergeNote}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" IsVisible="{Binding MergeNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" IsVisible="{Binding IsDelete}" />
@@ -17,5 +18,9 @@
         <Button Classes="danger" Content="削除する" Command="{Binding DeleteCommand}" IsVisible="{Binding CanConfirmDelete}" />
       </StackPanel>
     </StackPanel>
+    <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding CancelCommand}">
+      <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+    </Button>
+    </Panel>
   </Border>
 </UserControl>

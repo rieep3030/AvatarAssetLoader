@@ -121,6 +121,14 @@
         </ControlTemplate>
       </Setter>
     </Style>
+    <!-- 右上のXボタン -->
+    <Style Selector="Button.close">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="9" />
+      <Setter Property="Margin" Value="0,-10,-10,0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
     <Style Selector="Border.dialog">
       <Setter Property="Background" Value="{DynamicResource Surface}" />
       <Setter Property="CornerRadius" Value="10" />
