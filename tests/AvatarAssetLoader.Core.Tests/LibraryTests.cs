@@ -326,7 +326,11 @@ public class LibraryTests : TempFolder
         cts.CancelAfter(200);
         try
         {
-            var task = Task.Run(() => ArchiveExtractor.Extract(Sample("sample.zip"), Path.Combine(Root, "out"), _ => never.Wait(), cts.Token));
+            var task = Task.Run(() => ArchiveExtractor.Extract(Sample("sample.zip"), Path.Combine(Root, "out"), _ =>
+            {
+                never.Wait();
+                cts.Token.ThrowIfCancellationRequested(); // 続けて書き込むと、テスト後のフォルダの削除とぶつかる
+            }, cts.Token));
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(10)));
         }
         finally
