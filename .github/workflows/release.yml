@@ -219,6 +219,11 @@ jobs:
           Check "上書き後に中断した" (Select-String -Path setup-*.log -SimpleMatch "Rollback test: file replaced" -Quiet)
           Check "前の版を復元する" ((Get-Content "$app\AvatarAssetLoader.dll") -eq "before")
           Check "再インストールできる" ((Run $offline) -eq 0 -and (IsSame))
+          # 上書きの前から使用中のファイルは、戻せなくても前の版のまま。dllで試すと、このPowerShellが閉じる対象になる
+          $lock = [IO.File]::Open("$app\LICENSE.txt", "Open", "Read", "Read")
+          try { Check "使用中のファイルがあっても中断する" ((Run $rollback "/UPDATE=1") -ne 0) } finally { $lock.Dispose() }
+          Check "使用中のファイルがあっても前の版を開き直す" (IsReopened)
+          Check "使用中のファイルがあっても前の版に戻る" (IsSame)
 
       - name: ダウンロードしての更新を確かめる
         timeout-minutes: 4

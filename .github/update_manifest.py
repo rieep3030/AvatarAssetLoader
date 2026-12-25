@@ -49,7 +49,9 @@ def manifest(pages, candidate=None):
             channels["pre" if release["prerelease"] else "stable"].append(release)
     if candidate:
         version = order(candidate)
-        if any(order(r["tag_name"]) >= version for channel in channels.values() for r in channel):
+        # 次のpre版を公開した後でも、正式版の修正は出せるようにする
+        rivals = channels["stable"] + (channels["pre"] if "-" in candidate else [])
+        if any(order(r["tag_name"]) >= version for r in rivals):
             raise ValueError("公開済みの最新版より大きい番号を指定してください")
         return
     return {name: newest(items) for name, items in channels.items()}
