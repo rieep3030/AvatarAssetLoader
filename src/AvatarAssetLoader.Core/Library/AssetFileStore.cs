@@ -43,7 +43,14 @@ public sealed class AssetFileStore(string assetsFolder)
         }
         catch (Exception ex)
         {
-            DeleteFolder(staging);
+            try
+            {
+                DeleteFolder(staging);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                // 消せなくてもDeleteAbandonedが後で消す。元の失敗の理由を優先して伝える
+            }
             if (ex is IOException or UnauthorizedAccessException)
                 throw new LibraryException($"ファイルを取り込めませんでした。（{ex.Message}）", ex);
             throw;
