@@ -4,7 +4,10 @@ using System.Text.RegularExpressions;
 namespace AvatarAssetLoader.Core.Booth;
 
 /// <summary>フォルダ名から読み取った、BOOTH照会用の手がかり。</summary>
-public sealed record FolderNameHint(IReadOnlyList<int> IdCandidates, string SearchText);
+public sealed record FolderNameHint(IReadOnlyList<int> IdCandidates, string SearchText)
+{
+    public IReadOnlyList<int> OptionalIds { get; init; } = [];
+}
 
 /// <summary>フォルダ名（またはzip名）を商品ID候補と検索語に分解する。</summary>
 public static partial class FolderNameParser
@@ -19,10 +22,25 @@ public static partial class FolderNameParser
         // 5桁以下は年号や型番と区別できないため、名前全体がIDの形をしている場合だけ候補にする
         var regex = WholeIdRegex().IsMatch(name) ? WholeIdRegex() : EmbeddedIdRegex();
 
-        var ids = regex.Matches(name)
+        var optional = new HashSet<int>();
+        var matches = regex.Matches(name);
+        if (regex != WholeIdRegex())
+        {
+            foreach (Match match in matches)
+            {
+                var digits = match.Groups["id"].Value;
+                if (match.Value == digits && LooksLikeMonthOrDate(digits))
+                    optional.Add(int.Parse(digits, CultureInfo.InvariantCulture));
+            }
+            foreach (Match match in matches)
+                if (match.Value.Length > match.Groups["id"].Length)
+                    optional.Remove(int.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture));
+        }
+        var ids = matches
             .Select(m => m.Groups["id"].Value)
             .Where(v => !IsDate(v))
             .Select(v => int.Parse(v, CultureInfo.InvariantCulture))
+            .Where(id => id > 0 && !optional.Contains(id))
             .Distinct()
             .ToList();
 
@@ -31,7 +49,17 @@ public static partial class FolderNameParser
         text = VersionRegex().Replace(text, " ");
         text = SeparatorRegex().Replace(text, " ").Trim();
 
-        return new FolderNameHint(ids, text);
+        return new FolderNameHint(ids, text) { OptionalIds = optional.ToArray() };
+    }
+
+    private static bool LooksLikeMonthOrDate(string value)
+    {
+        if (value.Length != 6) return false;
+        var year = int.Parse(value[..4], CultureInfo.InvariantCulture);
+        var month = int.Parse(value[4..], CultureInfo.InvariantCulture);
+        if (year is >= 2010 and <= 2099 && month is >= 1 and <= 12) return true;
+        return DateTime.TryParseExact("20" + value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            && date.Year >= 2010 && date.Year <= DateTime.Today.Year + 1;
     }
 
     [GeneratedRegex(@"\s*(?:-\s*(?:コピー|Copy)(?:\s*\(\d{1,2}\))?|\(\d{1,2}\))$", RegexOptions.IgnoreCase)]

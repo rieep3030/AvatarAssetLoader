@@ -641,11 +641,12 @@ public sealed partial class EditorViewModel : ObservableObject
         UpdateAvatarNote();
         BoothId = hint.IdCandidates.Count == 1 ? hint.IdCandidates[0].ToString() : "";
         IdCandidates.Clear();
-        if (hint.IdCandidates.Count > 1) foreach (var id in hint.IdCandidates) IdCandidates.Add(id);
+        if (hint.IdCandidates.Count != 1)
+            foreach (var id in hint.IdCandidates.Concat(hint.OptionalIds)) IdCandidates.Add(id);
 
         if (!UseBooth) return;
         if (hint.IdCandidates.Count == 1) StartFetch(hint.IdCandidates[0]);
-        else if (hint.IdCandidates.Count == 0) StartSearch();
+        else if (hint.IdCandidates.Count == 0 && hint.OptionalIds.Count == 0) StartSearch();
     }
 
     [RelayCommand]
