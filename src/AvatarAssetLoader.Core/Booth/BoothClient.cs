@@ -127,8 +127,9 @@ public sealed partial class BoothClient : IDisposable
     }
 
     /// <summary>保存済みの画像を小さくする。通信はしない。</summary>
+    /// <param name="isShrunk">もう小さくしてあるか。起動のたびに、すべての画像を開き直さないために使う。</param>
     /// <returns>小さくした数。使用中などで変えられないものは、元のまま残す。</returns>
-    public async Task<int> ShrinkSavedImagesAsync(CancellationToken ct = default)
+    public async Task<int> ShrinkSavedImagesAsync(Func<byte[], bool>? isShrunk = null, CancellationToken ct = default)
     {
         if (!Directory.Exists(_folder)) return 0;
         var count = 0;
@@ -139,6 +140,7 @@ public sealed partial class BoothClient : IDisposable
             {
                 if (new FileInfo(path).Length > MaxImageBytes) continue;
                 var image = await File.ReadAllBytesAsync(path, ct);
+                if (isShrunk?.Invoke(image) == true) continue;
                 var small = await Task.Run(() => _shrink(image), ct);
                 if (small.Length >= image.Length) continue;
                 await WriteAsync(path, small, ct);

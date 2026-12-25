@@ -78,7 +78,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             if (!BoothSettings.Load(_boothSettingsPath).CompressImages) return;
-            var count = await Task.Run(() => _booth.ShrinkSavedImagesAsync());
+            var count = await Task.Run(() => _booth.ShrinkSavedImagesAsync(AssetItem.IsShrunk));
             if (count > 0) _log.Info($"Saved images compressed. count={count}");
         }
         catch (Exception ex)

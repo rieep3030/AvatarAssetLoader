@@ -352,7 +352,9 @@ public sealed class BoothTests : TempFolder
         _handler.Respond = _ => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3, 4]) };
         using var client = new BoothClient(folder, _handler, TimeSpan.Zero, image => image.Length > 2 ? image[..2] : image);
 
-        Assert.Equal(1, await client.ShrinkSavedImagesAsync());
+        Assert.Equal(0, await client.ShrinkSavedImagesAsync(_ => true));
+        Assert.Equal([1, 2, 3, 4], File.ReadAllBytes(client.FindImage(7)!));
+        Assert.Equal(1, await client.ShrinkSavedImagesAsync(_ => false));
         Assert.Equal([1, 2], File.ReadAllBytes(client.FindImage(7)!));
         Assert.Equal(0, await client.ShrinkSavedImagesAsync());
         Assert.Empty(_handler.Requests);

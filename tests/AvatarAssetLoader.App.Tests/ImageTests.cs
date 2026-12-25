@@ -3,7 +3,7 @@ using SkiaSharp;
 
 namespace AvatarAssetLoader.AppTests;
 
-public class ImageTests
+public class ImageTests : AppTest
 {
     private static byte[] Make(int width, int height, SKEncodedImageFormat format)
     {
@@ -36,5 +36,36 @@ public class ImageTests
     {
         var image = Make(width, height, SKEncodedImageFormat.Webp);
         Assert.Same(image, AssetItem.ShrinkImage(image));
+        Assert.True(AssetItem.IsShrunk(image));
     }
+
+    [Fact]
+    public void 小さくする必要がある画像と読めない画像は_小さくしてあるとみなさない()
+    {
+        Assert.False(AssetItem.IsShrunk(Make(601, 400, SKEncodedImageFormat.Webp)));
+        Assert.False(AssetItem.IsShrunk(Make(600, 600, SKEncodedImageFormat.Png)));
+        Assert.False(AssetItem.IsShrunk([1, 2, 3]));
+    }
+
+    [Theory]
+    [InlineData(255)]
+    [InlineData(128)]
+    public Task 一覧の画像は元の色のまま表示する(byte alpha) => OnUi(() =>
+    {
+        using var source = new SKBitmap(600, 400);
+        source.Erase(new SKColor(200, 40, 10, alpha));
+        using var data = source.Encode(SKEncodedImageFormat.Png, 100);
+
+        using var image = AssetItem.LoadImage(data.ToArray());
+        using var saved = new MemoryStream();
+        image!.Save(saved);
+        using var result = SKBitmap.Decode(saved.ToArray());
+
+        var color = result.GetPixel(100, 100);
+        Assert.Equal(alpha, color.Alpha);
+        Assert.InRange(color.Red, 197, 203);
+        Assert.InRange(color.Green, 37, 43);
+        Assert.InRange(color.Blue, 7, 13);
+        return Task.CompletedTask;
+    });
 }

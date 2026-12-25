@@ -1,7 +1,9 @@
 using AvatarAssetLoader.Core.Library;
 using AvatarAssetLoader.Core.Booth;
+using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SkiaSharp;
 
@@ -60,9 +62,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
             stream.CopyTo(buffer);
             using var bitmap = Decode(buffer.ToArray());
             using var preview = Resize(bitmap, 292); // 表示幅146の2倍
-            using var encoded = preview.Encode(SKEncodedImageFormat.Png, 100);
-            using var input = encoded.AsStream();
-            return new Bitmap(input);
+            return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, preview.GetPixels(), new PixelSize(preview.Width, preview.Height), new Vector(96, 96), preview.RowBytes);
         }
         catch (Exception)
         {
@@ -102,6 +102,14 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
             ?? throw new BoothException("画像を縮小できませんでした。");
     }
 
+    /// <summary>保存する形まで小さくしてあるか。先頭の情報だけを読むため、中身が壊れているかは分からない。</summary>
+    public static bool IsShrunk(byte[] image)
+    {
+        using var data = SKData.CreateCopy(image);
+        using var codec = SKCodec.Create(data);
+        return codec is { EncodedFormat: SKEncodedImageFormat.Webp } && codec.Info.Width <= MaxWidth;
+    }
+
     public static byte[] ShrinkImage(byte[] image, bool compress = true)
     {
         try { return PrepareImage(image, compress); }
@@ -114,9 +122,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
     private static byte[] PrepareImage(byte[] image, bool compress)
     {
         using var bitmap = Decode(image);
-        if (!compress) return image;
-        // 起動時に同じWebPを再圧縮しない
-        if (image.Length >= 12 && image.AsSpan(8, 4).SequenceEqual("WEBP"u8) && bitmap.Width <= MaxWidth) return image;
+        if (!compress || IsShrunk(image)) return image;
         using var small = Resize(bitmap, MaxWidth);
         using var result = small.Encode(SKEncodedImageFormat.Webp, 80);
         return result is not null && result.Size < image.Length ? result.ToArray() : image;

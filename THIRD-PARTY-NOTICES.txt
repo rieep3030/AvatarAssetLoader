@@ -7,17 +7,16 @@ This file lists the third-party software and icons distributed with it.
  2. Avalonia 12.2.2 - MIT
  3. ANGLE (Avalonia.Angle.Windows.Natives 2.1.27548.20260419) - BSD-3-Clause
  4. MicroCom.Runtime 0.11.7 - MIT
- 5. Tmds.DBus.Protocol 0.94.1 - MIT
- 6. CommunityToolkit.Mvvm 8.4.2 - MIT
- 7. SkiaSharp 3.119.4 / HarfBuzzSharp 8.3.1.3 - MIT
- 8. Microsoft.Data.Sqlite 10.0.16 - MIT
- 9. SQLitePCLRaw 2.1.14 - Apache-2.0
-10. SQLite (e_sqlite3) - Public Domain
-11. SharpCompress 1.0.0 - MIT
-12. Material Symbols (icons) - Apache-2.0
-13. Octicons (GitHub mark) - MIT
-14. Inno Setup (installers only) - Inno Setup License
-15. 7-Zip 7zxr.dll (web installer only) - LGPL-2.1-or-later
+ 5. CommunityToolkit.Mvvm 8.4.2 - MIT
+ 6. SkiaSharp 3.119.4 / HarfBuzzSharp 8.3.1.3 - MIT
+ 7. Microsoft.Data.Sqlite 10.0.16 - MIT
+ 8. SQLitePCLRaw 2.1.14 - Apache-2.0
+ 9. SQLite (e_sqlite3) - Public Domain
+10. SharpCompress 1.0.0 - MIT
+11. Material Symbols (icons) - Apache-2.0
+12. Octicons (GitHub mark) - MIT
+13. Inno Setup (installers only) - Inno Setup License
+14. 7-Zip 7zxr.dll (web installer only) - LGPL-2.1-or-later
  A. Apache License 2.0
  B. GNU Lesser General Public License 2.1
  C. Notices included with .NET
@@ -144,32 +143,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-5. Tmds.DBus.Protocol 0.94.1
-https://www.nuget.org/packages/Tmds.DBus.Protocol
-License: MIT
-==============================================================================
-
-Copyright (c) Tom Deseyn
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-==============================================================================
-6. CommunityToolkit.Mvvm 8.4.2
+5. CommunityToolkit.Mvvm 8.4.2
 https://www.nuget.org/packages/CommunityToolkit.Mvvm
 License: MIT
 ==============================================================================
@@ -189,7 +163,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-7. SkiaSharp 3.119.4 / HarfBuzzSharp 8.3.1.3
+6. SkiaSharp 3.119.4 / HarfBuzzSharp 8.3.1.3
 https://www.nuget.org/packages/SkiaSharp
 License: MIT
 ==============================================================================
@@ -215,7 +189,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-8. Microsoft.Data.Sqlite 10.0.16
+7. Microsoft.Data.Sqlite 10.0.16
 https://www.nuget.org/packages/Microsoft.Data.Sqlite
 License: MIT
 ==============================================================================
@@ -240,7 +214,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-9. SQLitePCLRaw 2.1.14
+8. SQLitePCLRaw 2.1.14
 https://www.nuget.org/packages/SQLitePCLRaw.core
 License: Apache-2.0
 ==============================================================================
@@ -250,7 +224,7 @@ Copyright 2014-2024 SourceGear, LLC
 The text of the Apache License 2.0 is in Appendix A.
 
 ==============================================================================
-10. SQLite (e_sqlite3)
+9. SQLite (e_sqlite3)
 https://www.sqlite.org/copyright.html
 License: Public Domain
 ==============================================================================
@@ -258,7 +232,7 @@ License: Public Domain
 SQLite is in the public domain.
 
 ==============================================================================
-11. SharpCompress 1.0.0
+10. SharpCompress 1.0.0
 https://www.nuget.org/packages/SharpCompress
 License: MIT
 ==============================================================================
@@ -283,7 +257,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-12. Material Symbols (icons)
+11. Material Symbols (icons)
 https://fonts.google.com/icons
 License: Apache-2.0
 ==============================================================================
@@ -295,7 +269,7 @@ them with a background.
 The text of the Apache License 2.0 is in Appendix A.
 
 ==============================================================================
-13. Octicons (GitHub mark)
+12. Octicons (GitHub mark)
 https://primer.style/octicons
 License: MIT
 ==============================================================================
@@ -320,7 +294,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-14. Inno Setup (installers only)
+13. Inno Setup (installers only)
 https://jrsoftware.org/isinfo.php
 License: Inno Setup License
 ==============================================================================
@@ -359,7 +333,7 @@ jr-2020 AT jrsoftware.org
 https://jrsoftware.org/
 
 ==============================================================================
-15. 7-Zip 7zxr.dll (web installer only)
+14. 7-Zip 7zxr.dll (web installer only)
 https://www.7-zip.org/
 License: LGPL-2.1-or-later
 ==============================================================================

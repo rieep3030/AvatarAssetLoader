@@ -80,7 +80,7 @@ jobs:
           { sha256sum "${base[@]}" | sha256sum | cut -c1-16; printf '%s\n' "${base[@]}"; } > ../base.txt
           mv ../base.txt .
           # まとめて圧縮すると（既定）、インストーラーが1つ取り出すたびに展開し直し、10分近くかかる
-          7z a -bso0 -ms=off ../AvatarAssetLoader.7z .
+          7z a -bso0 -ms=off -mx=9 ../AvatarAssetLoader.7z .
           head -1 base.txt
           ls | wc -l
           du -sb . ../AvatarAssetLoader.7z
