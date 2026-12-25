@@ -317,6 +317,7 @@
           <StackPanel Spacing="8">
             <TextBlock Text="このアプリについて" FontWeight="SemiBold" />
             <TextBlock Text="Unityアセットを登録・整理し、Unityへ読み込むためのツールです。" TextWrapping="Wrap" />
+            <TextBlock Text="このアプリは個人が開発した非公式のツールです。BOOTHおよびピクシブ株式会社が提供・公認するものではありません。" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
         <UniformGrid Columns="3" Margin="0,0,-12,0">
