@@ -66,10 +66,11 @@ namespace AvatarAssetLoader.Bridge
                 if (!File.Exists(RequestPath)) return;
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
 
-                // 先に読む。受け取った後に読めないと、依頼だけが消えてしまう
-                request = Parse(File.ReadAllText(RequestPath));
+                // 先に読めることを確かめる。受け取った後に読めないと、依頼だけが消えてしまう
+                File.ReadAllText(RequestPath);
                 File.Delete(ClaimedPath);
                 File.Move(RequestPath, ClaimedPath); // 移せたら受け取ったことになる。取り消されていれば失敗する
+                request = Parse(File.ReadAllText(ClaimedPath)); // 確かめた後に、次の依頼へ置き換わっていることがある
                 File.Delete(ClaimedPath);
                 if (request == null || IsOld(request)) return;
 
