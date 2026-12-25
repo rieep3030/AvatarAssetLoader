@@ -36,7 +36,7 @@
           <Button Classes="accent" Content="移動する" Command="{Binding MoveCommand}" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAskingDelete}">
-          <Button Content="残しておく" Command="{Binding KeepOldCommand}" />
+          <Button Classes="initial" Content="残しておく" Command="{Binding KeepOldCommand}" />
           <Button Classes="danger" Content="削除する" Command="{Binding DeleteOldCommand}" />
         </StackPanel>
       </StackPanel>

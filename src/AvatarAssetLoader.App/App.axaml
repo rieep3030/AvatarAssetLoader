@@ -51,6 +51,16 @@
       <Setter Property="Background" Value="{DynamicResource Base}" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     </Style>
+    <!-- 標準では案内文が半分の濃さになり、読みにくい。「:empty」を付けないと、標準の指定のほうが優先される -->
+    <Style Selector="TextBox:empty /template/ TextBlock#PART_Placeholder">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="SelectionForegroundBrush" Value="{DynamicResource SelectedText}" />
+    </Style>
+    <Style Selector="SelectableTextBlock">
+      <Setter Property="SelectionForegroundBrush" Value="{DynamicResource SelectedText}" />
+    </Style>
     <Style Selector="TextBlock.muted">
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
       <Setter Property="FontSize" Value="12" />

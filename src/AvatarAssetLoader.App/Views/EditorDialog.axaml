@@ -78,10 +78,10 @@
         <Grid ColumnDefinitions="*,*" ColumnSpacing="24" Margin="0,0,18,0" IsEnabled="{Binding !IsBusy}">
           <StackPanel Spacing="8">
             <TextBlock Classes="section" Text="名前" Margin="0" />
-            <TextBox x:Name="TitleBox" Classes="initial" Text="{Binding Title}" />
+            <TextBox x:Name="TitleBox" Classes="initial" Text="{Binding Title}" AutomationProperties.Name="名前" />
             <TextBlock Classes="section" Text="BOOTHの商品情報" Margin="0" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Text="{Binding BoothId}" PlaceholderText="商品ページのURLまたは商品ID（数字）を入力"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
+              <TextBox Text="{Binding BoothId}" PlaceholderText="商品ページのURLまたは商品ID（数字）を入力" AutomationProperties.Name="BOOTHの商品ページのURLまたは商品ID"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
               <Button Grid.Column="1" Content="取得" Command="{Binding FetchCommand}" />
             </Grid>
             <StackPanel IsVisible="{Binding IdCandidates.Count}" Spacing="6">
@@ -129,22 +129,22 @@
             <TextBlock Classes="muted" Text="{Binding BoothMessage}" TextWrapping="Wrap" IsVisible="{Binding BoothMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <Button Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" IsVisible="{Binding CanSearchInBrowser}" />
             <TextBlock Classes="section" Text="ショップ" Margin="0" />
-            <TextBox Text="{Binding Shop}" />
+            <TextBox Text="{Binding Shop}" AutomationProperties.Name="ショップ" />
             <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <TextBlock Classes="section" Text="カテゴリ" Margin="0" />
-            <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" PlaceholderText="選択してください" HorizontalAlignment="Stretch" />
+            <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" AutomationProperties.Name="カテゴリ" PlaceholderText="選択してください" HorizontalAlignment="Stretch" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Text="{Binding NewCategory}" PlaceholderText="新しいカテゴリの名前"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddCategoryCommand}" /></TextBox.KeyBindings></TextBox>
+              <TextBox Text="{Binding NewCategory}" PlaceholderText="新しいカテゴリの名前" AutomationProperties.Name="新しいカテゴリの名前"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddCategoryCommand}" /></TextBox.KeyBindings></TextBox>
               <Button Grid.Column="1" Content="カテゴリを追加" Command="{Binding AddCategoryCommand}" />
             </Grid>
             <TextBlock Classes="section" Text="タグ" Margin="0" />
-            <TextBox Text="{Binding Tags}" PlaceholderText="スペースで区切って入力" />
+            <TextBox Text="{Binding Tags}" PlaceholderText="スペースで区切って入力" AutomationProperties.Name="タグ" />
           </StackPanel>
 
           <StackPanel Grid.Column="1" Spacing="8">
             <StackPanel Spacing="8" IsVisible="{Binding IsAvatar}">
               <TextBlock Classes="section" Text="アバター名" Margin="0" />
-              <TextBox Text="{Binding AvatarName}" PlaceholderText="対応アバターの一覧に表示する短い名前" />
+              <TextBox Text="{Binding AvatarName}" PlaceholderText="対応アバターの一覧に表示する短い名前" AutomationProperties.Name="アバター名" />
             </StackPanel>
             <StackPanel Spacing="8" IsVisible="{Binding !IsAvatar}">
               <TextBlock Classes="section" Text="対応アバター" Margin="0" />
@@ -158,12 +158,12 @@
                 </ItemsControl>
               </ScrollViewer>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Text="{Binding NewAvatar}" PlaceholderText="一覧にないアバターの名前"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddAvatarCommand}" /></TextBox.KeyBindings></TextBox>
+                <TextBox Text="{Binding NewAvatar}" PlaceholderText="一覧にないアバターの名前" AutomationProperties.Name="一覧にないアバターの名前"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddAvatarCommand}" /></TextBox.KeyBindings></TextBox>
                 <Button Grid.Column="1" Content="アバターを追加" Command="{Binding AddAvatarCommand}" />
               </Grid>
             </StackPanel>
             <TextBlock Classes="section" Text="メモ" Margin="0" />
-            <TextBox Text="{Binding Memo}" AcceptsReturn="True" TextWrapping="Wrap" Height="84" />
+            <TextBox Text="{Binding Memo}" AcceptsReturn="True" TextWrapping="Wrap" Height="84" AutomationProperties.Name="メモ" />
             <StackPanel IsVisible="{Binding CanChooseStorage}">
               <TextBlock Classes="section" Text="ファイルの保存" Margin="0" />
               <RadioButton GroupName="storage" IsChecked="{Binding IsCopy}" Content="管理フォルダへコピーする（圧縮ファイルは展開）" />
@@ -189,7 +189,7 @@
         <TextBlock Classes="muted" Text="{Binding SameNote}" TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
           <Button Content="キャンセル" Command="{Binding DiscardChangesCommand}" />
-          <Button Classes="accent" Content="反映する" Command="{Binding ApplyChangesCommand}" />
+          <Button Classes="accent initial" Content="反映する" Command="{Binding ApplyChangesCommand}" />
         </StackPanel>
       </StackPanel>
       <ScrollViewer>
