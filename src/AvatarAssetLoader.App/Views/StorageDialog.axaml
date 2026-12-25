@@ -4,6 +4,7 @@
              x:Class="AvatarAssetLoader.Views.StorageDialog"
              x:DataType="vm:StorageViewModel">
   <Border Classes="dialog" Width="620">
+    <Panel>
     <StackPanel Spacing="14">
       <TextBlock Classes="title" Text="ファイルの保存場所" />
       <StackPanel Spacing="4">
@@ -40,5 +41,9 @@
         </StackPanel>
       </StackPanel>
     </StackPanel>
+    <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding CancelCommand}" IsVisible="{Binding !IsAskingDelete}">
+      <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+    </Button>
+    </Panel>
   </Border>
 </UserControl>

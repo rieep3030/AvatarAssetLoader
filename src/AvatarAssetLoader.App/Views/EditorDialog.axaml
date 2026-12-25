@@ -12,14 +12,6 @@
       <Setter Property="Padding" Value="8" />
       <Setter Property="Margin" Value="0,0,0,5" />
     </Style>
-    <!-- 右上のXボタン -->
-    <Style Selector="Button.close">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="9" />
-      <Setter Property="Margin" Value="0,-10,-10,0" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Top" />
-    </Style>
     <Style Selector="Button.choice">
       <Setter Property="Background" Value="{DynamicResource Base}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Line}" />

@@ -33,9 +33,6 @@ public sealed class Fade : Border
 
     public bool IsOpen { get => GetValue(IsOpenProperty); set => SetValue(IsOpenProperty, value); }
 
-    /// <summary>画面の外側を押したときに、画面を一瞬縮めるか。</summary>
-    public bool ShrinksOnOutsidePress { get; set; }
-
     /// <summary>表示し終わり、後ろを隠してもよい状態。</summary>
     public bool IsCovering { get; private set => SetAndRaise(IsCoveringProperty, ref field, value); }
 
@@ -51,11 +48,11 @@ public sealed class Fade : Border
         else if (change.Property == IsOpenProperty) Show(IsOpen);
     }
 
-    /// <summary>先にこの画面を終える必要があることを伝える。入力中の内容が消えるため、閉じはしない。</summary>
+    /// <summary>外側を押すと画面を一瞬縮め、先に終える必要があることを伝える。入力中の内容が消えるため、閉じはしない。</summary>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!ShrinksOnOutsidePress || e.Source != this) return;
+        if (e.Source != this) return;
         if (this.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("dialog") && b.IsEffectivelyVisible) is not { } dialog) return;
         dialog.Transitions ??= [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(100) }];
         dialog.RenderTransform = TransformOperations.Parse("scale(0.97)");
