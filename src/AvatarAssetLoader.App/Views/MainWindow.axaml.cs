@@ -137,7 +137,11 @@ public partial class MainWindow : Window, IShell
                     else if (a.PropertyName == nameof(editor.IsBusy) && !editor.IsBusy) FocusDialog(selectAll: false); // 処理中は入力欄が使えず、入力先がなくなる
                 };
             else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is { } storage)
-                storage.PropertyChanged += (_, a) => { if (a.PropertyName == nameof(storage.IsAskingDelete)) FocusDialog(); };
+                storage.PropertyChanged += (_, a) =>
+                {
+                    if (a.PropertyName == nameof(storage.IsAskingDelete)) FocusDialog();
+                    else if (a.PropertyName == nameof(storage.IsBusy) && !storage.IsBusy) FocusDialog(selectAll: false);
+                };
             else if (args.PropertyName == nameof(vm.Status))
             {
                 _statusTimer.Stop();
@@ -148,6 +152,11 @@ public partial class MainWindow : Window, IShell
         vm.Update.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(vm.Update.IsFailed) && vm.Update.IsOpen) FocusDialog();
+            else if (args.PropertyName == nameof(vm.Update.IsDownloading)) FocusDialog(selectAll: false);
+        };
+        vm.Import.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(vm.Import.IsBusy) && !vm.Import.IsBusy) FocusDialog(selectAll: false);
         };
     }
 

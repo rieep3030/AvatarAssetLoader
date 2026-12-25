@@ -21,11 +21,14 @@ public sealed partial class Destination(UnityProject? project) : ObservableObjec
     public UnityProject? Project { get; } = project;
     public string Label => Project is null ? "関連付けで開く（Unityが1つのとき）" : $"{Project.Name}　（Unity {Project.Version}）";
 
+    /// <summary>読み上げに使う名前。</summary>
+    public string SpokenLabel => IsRunning ? $"{Label}、起動中" : Label;
+
     public string? Location => Project?.FolderPath;
 
     /// <summary>起動中のUnityのプロセス番号。起動していなければnull。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsRunning))]
+    [NotifyPropertyChangedFor(nameof(IsRunning), nameof(SpokenLabel))]
     private int? _processId;
 
     public bool IsRunning => ProcessId is not null;
@@ -157,7 +160,8 @@ public sealed partial class ImportViewModel : ObservableObject
 
         async Task AddAsync(string path)
         {
-            if (Queue.Any(q => string.Equals(q.FilePath, path, StringComparison.OrdinalIgnoreCase))) return;
+            var listed = Queue.FirstOrDefault(q => string.Equals(q.FilePath, path, StringComparison.OrdinalIgnoreCase));
+            if (listed is not null && new FileInfo(path) is { Exists: true } now && now.Length == listed.Package.Length && now.LastWriteTimeUtc == listed.Package.LastWriteTimeUtc) return;
             if (!path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
             {
                 _log.Warning($"Not a unitypackage. file=\"{Path.GetFileName(path)}\"");
@@ -166,7 +170,10 @@ public sealed partial class ImportViewModel : ObservableObject
             }
             try
             {
-                Queue.Add(new QueueItem(await PackageReader.ReadAsync(path, ct)));
+                var item = new QueueItem(await PackageReader.ReadAsync(path, ct));
+                // 追加した後に書き出し直したファイルは、同じ順番のまま入れ替える
+                if (listed is not null) Queue[Queue.IndexOf(listed)] = item;
+                else Queue.Add(item);
                 _log.Info($"Package added to the import list. file=\"{Path.GetFileName(path)}\"");
                 OnPropertyChanged(nameof(QueueLabel));
             }
@@ -317,7 +324,10 @@ public sealed partial class ImportViewModel : ObservableObject
     {
         if (SelectedDestination is { IsRunning: true }) return;
         var running = Destinations.Where(d => d.IsRunning).ToList();
-        if (running.Count > 0) SelectedDestination = running.Count == 1 ? running[0] : null;
+        if (running.Count == 0) return;
+        var message = Message; // 自動で選ぶときは、追加できなかった理由などを消さない
+        SelectedDestination = running.Count == 1 ? running[0] : null;
+        Message = message;
     }
 
     /// <summary>Unityの起動や終了を反映する。画面を開いている間、定期的に呼ばれる。</summary>

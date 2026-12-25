@@ -25,6 +25,8 @@ public class ViewTests : AppTest
 
     private Task OnWindow(Func<MainWindow, MainViewModel, Task> test, int width = 1240, int height = 780) => OnUi(async () =>
     {
+        Directory.CreateDirectory(DataFolder);
+        new BoothSettings { Enabled = false }.Save(Path.Combine(DataFolder, "booth.json")); // 登録画面を開くだけで、実際に検索してしまう
         using var main = new MainViewModel(Shell, DataFolder, Log);
         var window = new MainWindow { DataContext = main, Width = width, Height = height };
         window.Show();
@@ -303,7 +305,33 @@ public class ViewTests : AppTest
         main.Theme.SelectCommand.Execute(main.Theme.Colors.Single(c => c.Key == "sakura"));
         Assert.Equal(Color.Parse("#3A1622"), (box.SelectionForegroundBrush as ISolidColorBrush)?.Color);
         main.Theme.SelectCommand.Execute(main.Theme.Colors[0]);
-        await Task.CompletedTask;
+
+        main.StartRegister([Directory.CreateDirectory(Path.Combine(Root, "登録")).FullName]);
+        await Settle(window);
+        var hint = window.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "選択してください" && t.IsEffectivelyVisible);
+        window.TryFindResource("Muted", window.ActualThemeVariant, out var muted);
+        Assert.Equal((1, (muted as ISolidColorBrush)!.Color), (hint.Opacity, (hint.Foreground as ISolidColorBrush)!.Color));
+    });
+
+    [Fact]
+    public Task 読み込み先の選択肢は名前と起動中を読み上げ_処理の後は入力先が戻る() => OnWindow(async (window, main) =>
+    {
+        await main.Import.OpenCommand.ExecuteAsync(null);
+        await Settle(window);
+        var box = window.GetVisualDescendants().OfType<ComboBox>().Single(b => ControlAutomationPeer.CreatePeerForElement(b).GetName() == "読み込み先");
+        main.Import.Destinations[0].ProcessId = 1;
+        box.IsDropDownOpen = true;
+        await Settle(window);
+        Assert.Equal(main.Import.Destinations[0].Label + "、起動中", ControlAutomationPeer.CreatePeerForElement(box.ContainerFromIndex(0)!).GetName());
+        box.IsDropDownOpen = false;
+        await Settle(window);
+
+        box.Focus();
+        main.Import.IsBusy = true;
+        await Settle(window);
+        main.Import.IsBusy = false;
+        await Settle(window);
+        Assert.True(window.FocusManager!.GetFocusedElement() is Control { IsEffectivelyEnabled: true } and not Window);
     });
 
     [Fact]

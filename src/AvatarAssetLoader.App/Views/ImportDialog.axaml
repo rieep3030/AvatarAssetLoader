@@ -14,6 +14,9 @@
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
           <ComboBox AutomationProperties.Name="読み込み先" ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
                     HorizontalContentAlignment="Stretch" PlaceholderText="読み込み先を選んでください">
+            <ComboBox.Styles><Style Selector="ComboBoxItem" x:DataType="vm:Destination">
+              <Setter Property="AutomationProperties.Name" Value="{Binding SpokenLabel}" />
+            </Style></ComboBox.Styles>
             <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Destination">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Background="Transparent" ToolTip.Tip="{Binding Location}">
                 <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
