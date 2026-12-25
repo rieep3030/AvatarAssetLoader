@@ -44,6 +44,37 @@ public class UnityBridgeTests : TempFolder
     }
 
     [Fact]
+    public void 一時的に開けないプロジェクトも保存から消えない()
+    {
+        var file = Path.Combine(Root, "data", "projects.json");
+        var (a, b, c) = (MakeProject("A"), MakeProject("B"), MakeProject("C"));
+        new ProjectList(file).Save([a, b]);
+        Directory.Move(b.FolderPath, b.FolderPath + "-外した");
+
+        var list = new ProjectList(file);
+        Assert.Equal([a], list.Load());
+        list.Save([a, c]);
+        Directory.Move(b.FolderPath + "-外した", b.FolderPath);
+        Assert.Equal([a, c, b], new ProjectList(file).Load());
+
+        // 途中で開けるようになったものも、外せば消える
+        Directory.Move(b.FolderPath, b.FolderPath + "-外した");
+        list = new ProjectList(file);
+        Assert.Equal([a, c], list.Load());
+        Directory.Move(b.FolderPath + "-外した", b.FolderPath);
+        list.Save([a, c, b]);
+        list.Save([a, c]);
+        Assert.Equal([a, c], new ProjectList(file).Load());
+        list.Save([a, c, b]);
+
+        // 見えているときに外したものは消える
+        list = new ProjectList(file);
+        list.Load();
+        list.Save([a]);
+        Assert.Equal([a], new ProjectList(file).Load());
+    }
+
+    [Fact]
     public void 追加と取り外しで元の状態に戻り他のファイルは残す()
     {
         var p = MakeProject("P");
