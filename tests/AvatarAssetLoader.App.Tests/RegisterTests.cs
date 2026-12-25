@@ -173,7 +173,9 @@ public class RegisterTests : AppTest
         await Main.ExitCommand.ExecuteAsync(null);
         await save;
         Assert.False(window.IsVisible);
-        Assert.Empty(Directory.GetDirectories(Path.Combine(DataFolder, "assets")));
+        // コピー先を作る前に中止できたときは、フォルダ自体がない
+        var copied = new DirectoryInfo(Path.Combine(DataFolder, "assets"));
+        Assert.Empty(copied.Exists ? copied.GetDirectories() : []);
     });
 
     [Fact]
