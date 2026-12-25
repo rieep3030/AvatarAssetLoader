@@ -59,7 +59,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
             using var buffer = new MemoryStream();
             stream.CopyTo(buffer);
             using var bitmap = Decode(buffer.ToArray());
-            using var preview = Resize(bitmap, 292);
+            using var preview = Resize(bitmap, 292); // 表示幅146の2倍
             using var encoded = preview.Encode(SKEncodedImageFormat.Png, 100);
             using var input = encoded.AsStream();
             return new Bitmap(input);
@@ -69,6 +69,8 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
             return null; // 読めない場合はカテゴリの色を表示
         }
     }
+
+    private const int MaxWidth = 600; // 保存する画像の幅
 
     private static SKBitmap Decode(byte[] bytes)
     {
@@ -82,17 +84,19 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
         if (w <= 0 || h <= 0 || Math.Max(w, h) > 8192 || (long)w * h > 40_000_000 || Math.Max(w, h) > Math.Min(w, h) * 32)
             throw new BoothException(error);
 
-        // 対応する形式では復号時点で縮小する。アニメーションは先頭フレームだけを使う。
-        var scaled = codec.EncodedFormat == SKEncodedImageFormat.Webp ? new SKSizeI(w, h) : codec.GetScaledDimensions(Math.Min(1f, 600f / Math.Max(w, h)));
+        // 対応する形式では復号時点で縮小する。目標の幅より小さくならない、最も小さい倍率を選ぶ。アニメーションは先頭フレームだけを使う。
+        var scaled = new SKSizeI(w, h);
+        if (codec.EncodedFormat != SKEncodedImageFormat.Webp && w > MaxWidth)
+            scaled = Enumerable.Range(1, 8).Select(n => codec.GetScaledDimensions(n / 8f)).First(s => s.Width >= MaxWidth);
         var bitmap = new SKBitmap(new SKImageInfo(scaled.Width, scaled.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) == SKCodecResult.Success) return bitmap;
         bitmap.Dispose();
         throw new BoothException(error);
     }
 
-    private static SKBitmap Resize(SKBitmap bitmap, int limit)
+    private static SKBitmap Resize(SKBitmap bitmap, int maxWidth)
     {
-        var ratio = Math.Min(1, (double)limit / Math.Max(bitmap.Width, bitmap.Height));
+        var ratio = Math.Min(1, (double)maxWidth / bitmap.Width);
         var size = new SKSizeI(Math.Max(1, (int)(bitmap.Width * ratio)), Math.Max(1, (int)(bitmap.Height * ratio)));
         return bitmap.Resize(size, new SKSamplingOptions(SKCubicResampler.Mitchell))
             ?? throw new BoothException("画像を縮小できませんでした。");
@@ -112,8 +116,8 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
         using var bitmap = Decode(image);
         if (!compress) return image;
         // 起動時に同じWebPを再圧縮しない
-        if (image.Length >= 12 && image.AsSpan(8, 4).SequenceEqual("WEBP"u8) && Math.Max(bitmap.Width, bitmap.Height) <= 600) return image;
-        using var small = Resize(bitmap, 600);
+        if (image.Length >= 12 && image.AsSpan(8, 4).SequenceEqual("WEBP"u8) && bitmap.Width <= MaxWidth) return image;
+        using var small = Resize(bitmap, MaxWidth);
         using var result = small.Encode(SKEncodedImageFormat.Webp, 80);
         return result is not null && result.Size < image.Length ? result.ToArray() : image;
     }
