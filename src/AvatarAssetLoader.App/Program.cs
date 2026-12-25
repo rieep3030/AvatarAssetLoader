@@ -22,7 +22,7 @@ internal static class Program
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>().UsePlatformDetect();
+        AppBuilder.Configure<App>().UseWin32().UseSkia().UseHarfBuzz();
 }
 
 /// <summary>アプリを1つだけ動かす。2つ目を起動したら、取り込むファイルの場所を1つ目へ渡して終わる。</summary>
