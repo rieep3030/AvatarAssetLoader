@@ -21,11 +21,14 @@ public sealed partial class Destination(UnityProject? project) : ObservableObjec
     public UnityProject? Project { get; } = project;
     public string Label => Project is null ? "関連付けで開く（Unityが1つのとき）" : $"{Project.Name}　（Unity {Project.Version}）";
 
+    /// <summary>読み上げに使う名前。</summary>
+    public string SpokenLabel => IsRunning ? $"{Label}、起動中" : Label;
+
     public string? Location => Project?.FolderPath;
 
     /// <summary>起動中のUnityのプロセス番号。起動していなければnull。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsRunning))]
+    [NotifyPropertyChangedFor(nameof(IsRunning), nameof(SpokenLabel))]
     private int? _processId;
 
     public bool IsRunning => ProcessId is not null;
