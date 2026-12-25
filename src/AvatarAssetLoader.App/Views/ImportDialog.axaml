@@ -12,7 +12,7 @@
         <TextBlock Classes="title" Text="Unityへ読み込む" Margin="0,0,0,6" />
         <TextBlock Classes="section" Text="読み込み先" Margin="0" />
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-          <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
+          <ComboBox AutomationProperties.Name="読み込み先" ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
                     HorizontalContentAlignment="Stretch" PlaceholderText="読み込み先を選んでください">
             <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Destination">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Background="Transparent" ToolTip.Tip="{Binding Location}">
@@ -110,7 +110,7 @@
         <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).InstallPath, StringFormat='対象: {0}（1ファイル）。あとから取り外せます。'}" />
         <CheckBox IsChecked="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).RememberAnswer}" Content="次回から確認せずに追加・更新する（すべてのプロジェクト）" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-          <Button Content="キャンセル" Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
+          <Button Classes="initial" Content="キャンセル" Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
           <Button Classes="accent" Content="続けて読み込む" Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>True</x:Boolean></Button.CommandParameter></Button>
         </StackPanel>
       </StackPanel>

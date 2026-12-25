@@ -7,10 +7,10 @@
     <Panel>
     <StackPanel Spacing="14">
       <TextBlock Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,24,0" />
-      <TextBox Classes="initial" Text="{Binding NewName}" IsVisible="{Binding IsRename}" />
+      <TextBox Classes="initial" Text="{Binding NewName}" IsVisible="{Binding IsRename}" AutomationProperties.Name="新しい名前" />
       <TextBlock Text="{Binding MergeNote}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" IsVisible="{Binding MergeNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" IsVisible="{Binding IsDelete}" />
-      <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding Destination}" PlaceholderText="移動先のカテゴリを選択" HorizontalAlignment="Stretch" IsVisible="{Binding NeedsDestination}" />
+      <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding Destination}" AutomationProperties.Name="移動先のカテゴリ" PlaceholderText="移動先のカテゴリを選択" HorizontalAlignment="Stretch" IsVisible="{Binding NeedsDestination}" />
       <ContentControl Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <Button Classes="initial" Content="キャンセル" Command="{Binding CancelCommand}" />

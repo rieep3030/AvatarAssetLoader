@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -23,12 +24,17 @@ public partial class MainWindow : Window, IShell
     private bool _exiting;
     private WindowSettings? _placement;
     private readonly CategoryDrag _categoryDrag;
+    private readonly List<Fade> _dialogs; // 後ろから手前の順
+    private readonly Dictionary<Fade, (Control Control, object? Data)?> _focusBefore = [];
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(6) };
 
     public MainWindow()
     {
         InitializeComponent();
         _categoryDrag = new CategoryDrag(CategoryTree);
+        _dialogs = this.GetLogicalDescendants().OfType<Fade>().Where(f => f.IsModal).ToList();
+        foreach (var dialog in _dialogs) dialog.ShownChanged += (_, _) => OnDialogChanged(dialog);
+        AddHandler(KeyDownEvent, KeepFocusInDialog, RoutingStrategies.Tunnel);
         _statusTimer.Tick += (_, _) => { if (DataContext is MainViewModel vm) vm.Status = ""; };
         AddHandler(KeyDownEvent, IgnoreRepeatedEnter, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel);
@@ -48,13 +54,19 @@ public partial class MainWindow : Window, IShell
     /// <summary>前に閉じたときの位置と大きさで開き、閉じるときに保存する。表示する前に呼ぶ。</summary>
     public void KeepPlacement(string filePath, AppLog log)
     {
-        if (WindowSettings.Load(filePath) is { } saved && Screens.All is { Count: > 0 } screens)
+        if (Screens.All is { Count: > 0 } screens)
         {
-            _placement = saved.Fit([.. screens.Select(Area)], Area(Screens.Primary ?? screens[0]));
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            Position = new PixelPoint(_placement.X, _placement.Y);
-            (Width, Height) = (_placement.Width, _placement.Height);
-            if (_placement.Maximized) WindowState = WindowState.Maximized;
+            var areas = screens.Select(Area).ToArray();
+            var main = Area(Screens.Primary ?? screens[0]);
+            // 記録がなくても、最初の大きさが画面に収まらなければ縮める
+            _placement = WindowSettings.Load(filePath)?.Fit(areas, main) ?? WindowSettings.Shrink(Width, Height, main);
+            if (_placement is not null)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Position = new PixelPoint(_placement.X, _placement.Y);
+                (Width, Height) = (_placement.Width, _placement.Height);
+                if (_placement.Maximized) WindowState = WindowState.Maximized;
+            }
         }
 
         // 最大化や最小化では、位置と大きさの通知が状態の変化より先に届く。状態が決まってから読む
@@ -115,36 +127,80 @@ public partial class MainWindow : Window, IShell
         if (DataContext is not MainViewModel vm) return;
         vm.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(vm.Editor) && vm.Editor is not null) FocusDialog(EditorView);
-            else if (args.PropertyName == nameof(vm.Manage) && vm.Manage is not null) FocusDialog(ManageView);
-            else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is not null) FocusDialog(StorageView);
-            else if (args.PropertyName == nameof(vm.Settings) && vm.Settings is not null) FocusDialog(SettingsView);
+            // 画面の中で内容が切り替わると、入力先だった部品が隠れる
+            if (args.PropertyName == nameof(vm.Editor) && vm.Editor is { } editor)
+                editor.PropertyChanged += (_, a) => { if (a.PropertyName is nameof(editor.IsComparing) or nameof(editor.IsChoosing)) FocusDialog(); };
+            else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is { } storage)
+                storage.PropertyChanged += (_, a) => { if (a.PropertyName == nameof(storage.IsAskingDelete)) FocusDialog(); };
             else if (args.PropertyName == nameof(vm.Status))
             {
                 _statusTimer.Stop();
                 _statusTimer.Interval = TimeSpan.FromSeconds(vm.Status.Contains('\n') ? 20 : 6); // 複数行は、展開できなかったファイルなどの説明
                 if (vm.Status.Length > 0) _statusTimer.Start();
             }
-            else if (args.PropertyName == nameof(vm.DeleteTarget) && vm.DeleteTarget is not null) FocusDialog(DeleteView);
-            else if (args.PropertyName == nameof(vm.ExitQuestion) && vm.ExitQuestion.Length > 0) FocusDialog(ExitView);
-        };
-        vm.Import.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(vm.Import.IsOpen) && vm.Import.IsOpen) FocusDialog(ImportView);
         };
         vm.Update.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName is nameof(vm.Update.IsOpen) or nameof(vm.Update.IsFailed) && vm.Update.IsOpen) FocusDialog(UpdateView);
+            if (args.PropertyName == nameof(vm.Update.IsFailed) && vm.Update.IsOpen) FocusDialog();
         };
     }
 
-    // 開いた画面の「initial」を付けた部品へ入力先を移す。後ろの一覧がキー操作で動くのも防ぐ
-    private static void FocusDialog(Control dialog) => Dispatcher.UIThread.Post(() =>
+    // ---- 入力先
+
+    /// <summary>いちばん手前に出ている画面。</summary>
+    private Fade? TopDialog => _dialogs.LastOrDefault(d => d.IsShown);
+
+    private static bool CanFocus(Control control) => control is { Focusable: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && control.IsAttachedToVisualTree();
+
+    // 開くときに今の入力先を覚え、閉じたら戻す。消えかけの画面のボタンは、キーでもう一度押せないようにする
+    private void OnDialogChanged(Fade dialog)
     {
-        var target = dialog.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Classes.Contains("initial") && c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
+        if (dialog.IsShown)
+        {
+            _focusBefore[dialog] = FocusManager?.GetFocusedElement() is Control control and not Window ? (control, control.DataContext) : null;
+            FocusDialog();
+            return;
+        }
+        if (dialog.IsKeyboardFocusWithin) FocusManager?.Focus(null);
+        _focusBefore.Remove(dialog, out var saved);
+        // 閉じるのと同時に一覧を作り直すことがあるため、終わってから決める
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (FocusManager?.GetFocusedElement() is Control now && CanFocus(now) && now is not Window) return;
+            // 一覧の部品は使い回すため、別の項目になっていないかも見る
+            var before = saved is { } s && s.Control.DataContext == s.Data && CanFocus(s.Control) ? s.Control : null;
+            if (TopDialog is { } top)
+            {
+                if (before is not null && top.IsVisualAncestorOf(before)) before.Focus();
+                else FocusDialog();
+            }
+            else if (before is not null) before.Focus();
+            else if (AssetList.SelectedIndex >= 0) AssetList.ContainerFromIndex(AssetList.SelectedIndex)?.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    // 手前の画面の「initial」を付けた部品へ入力先を移す。使えるものがなければ、最初に使える部品にする
+    private void FocusDialog() => Dispatcher.UIThread.Post(() =>
+    {
+        if (TopDialog is not { } dialog) return;
+        var controls = dialog.GetVisualDescendants().OfType<Control>().Where(CanFocus).ToList();
+        var target = controls.FirstOrDefault(c => c.Classes.Contains("initial")) ?? controls.FirstOrDefault(c => !c.Classes.Contains("close")) ?? controls.FirstOrDefault();
         target?.Focus();
         (target as TextBox)?.SelectAll();
     }, DispatcherPriority.Input);
+
+    /// <summary>手前の画面を出している間に後ろへ入力先が残っていたら、手前へ移す。後ろのボタンや一覧は動かさない。</summary>
+    private void KeepFocusInDialog(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape || TopDialog is not { } dialog) return;
+        if (e.Source is Visual source && (source == dialog || dialog.IsVisualAncestorOf(source))) return;
+        // 入力先がないときのEnterは、手前の画面の確定に使う
+        if (e.Key == Key.Enter && e.Source is Window) return;
+        // 並べ替えなどのメニューは、画面とは別の場所に出る
+        if (e.Source is Visual other && !this.IsVisualAncestorOf(other) && other != this) return;
+        e.Handled = true;
+        FocusDialog();
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -192,7 +248,6 @@ public partial class MainWindow : Window, IShell
         if (_menuTarget is { } target) (DataContext as MainViewModel)?.OpenManage(target, isDelete);
     }
 
-    /// <summary>並べ替えのメニューで、今の並び順にチェックマークを付ける。</summary>
     /// <summary>メニューは閉じるとすぐに消えるため、いったん止め、フェードが終わってから閉じる。</summary>
     private void OnMenuClosing(object? sender, CancelEventArgs e)
     {
@@ -214,6 +269,7 @@ public partial class MainWindow : Window, IShell
         }
     }
 
+    /// <summary>並べ替えのメニューで、今の並び順にチェックマークを付ける。</summary>
     private void OnSortOpening(object? sender, EventArgs e)
     {
         if (sender is not MenuFlyout menu || DataContext is not MainViewModel vm) return;

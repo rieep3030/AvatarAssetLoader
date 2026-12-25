@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Library;
 using AvatarAssetLoader.ViewModels;
@@ -81,12 +82,32 @@ public class App : Application
         if (paths.Length > 0) (window.DataContext as MainViewModel)?.Receive(paths);
     }
 
-    // 記録だけを行い、終了するかどうかの動作は変えない
+    // 記録して知らせるだけで、終了するかどうかの動作は変えない
     private static void LogUnhandled(AppLog log)
     {
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) log.Fatal("Unhandled exception.", ex); };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception ex) log.Fatal("Unhandled exception.", ex);
+            CrashMessage.Show(log.Folder);
+        };
         TaskScheduler.UnobservedTaskException += (_, e) => log.Error("Unobserved task exception.", e.Exception); // アプリは止まらない
         Dispatcher.UIThread.UnhandledException += (_, e) => log.Fatal("Unhandled exception.", e.Exception);
+    }
+
+    /// <summary>突然閉じた理由と、ログの場所を知らせる。アプリの画面はもう使えないかもしれないため、Windowsのものを使う。</summary>
+    private static class CrashMessage
+    {
+        private static int _shown;
+
+        public static void Show(string logFolder)
+        {
+            if (!OperatingSystem.IsWindows() || Interlocked.Exchange(ref _shown, 1) != 0) return;
+            const uint errorIcon = 0x10, foreground = 0x10000;
+            _ = MessageBoxW(0, $"問題が発生したため、AvatarAssetLoaderを終了します。\n\n原因の記録: {logFolder}", "AvatarAssetLoader", errorIcon | foreground);
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
     }
 
     // データを壊さないよう、開けないときは何も書き換えずに知らせるだけにする

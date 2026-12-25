@@ -51,6 +51,23 @@ public sealed class WindowSettingsTests : TempFolder
         Assert.Equal(new WindowSettings { X = 340, Y = 114, Width = 1240, Height = 780, Maximized = true }, fitted);
     }
 
+    [Theory]
+    [InlineData(1920, 1032, 1.5, 100, 80, 100, 0, 1240, 656)] // フルHDの150%。高さだけ収まらない
+    [InlineData(1366, 728, 1, 20, 10, 20, 0, 1240, 696)]
+    [InlineData(1200, 1040, 1, 50, 80, 0, 80, 1200, 780)] // 幅だけ収まらない
+    public void つかめる場所でも画面より大きければ縮める(int width, int height, double scale, int x, int y, int newX, int newY, double newWidth, double newHeight)
+    {
+        var screen = new ScreenArea(0, 0, width, height, scale);
+        Assert.Equal(Saved with { X = newX, Y = newY, Width = newWidth, Height = newHeight }, (Saved with { X = x, Y = y }).Fit([screen], screen));
+    }
+
+    [Fact]
+    public void 最初の大きさが画面に収まらなければ縮めて中央に置く()
+    {
+        Assert.Null(WindowSettings.Shrink(1240, 780, Main));
+        Assert.Equal(new WindowSettings { X = 30, Y = 0, Width = 1240, Height = 656 }, WindowSettings.Shrink(1240, 780, new ScreenArea(0, 0, 1920, 1032, 1.5)));
+    }
+
     [Fact]
     public void 中央に置くとき画面より大きければ縮める()
     {

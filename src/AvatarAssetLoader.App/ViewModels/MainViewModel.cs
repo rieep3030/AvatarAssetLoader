@@ -24,6 +24,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly bool _hadData;
     private bool _reloading;
     private bool _filtering;
+    private AssetItem? _filesOf; // 右の欄にファイルを出しているアセット
 
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private CategoryItem? _selectedCategory;
@@ -204,14 +205,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_reloading) return;
         _filtering = true;
-        VisibleAssets.Clear();
-        foreach (var asset in Sorted())
+        var visible = Sorted().Where(a => (SelectedCategory is not { } c || c.Name == All || a.Info.Category == c.Name) && IsMatch(a)).ToList();
+        // 同じ結果なら入れ直さない。検索の1文字ごとに一覧を作り直すと、件数が多いときに入力が遅れる
+        if (!visible.SequenceEqual(VisibleAssets))
         {
-            if (SelectedCategory is { } c && c.Name != All && asset.Info.Category != c.Name) continue;
-            if (IsMatch(asset)) VisibleAssets.Add(asset);
+            VisibleAssets.Clear();
+            foreach (var asset in visible) VisibleAssets.Add(asset);
         }
-        SelectedAsset = VisibleAssets.FirstOrDefault(a => a.Asset.Id == select) ?? VisibleAssets.FirstOrDefault();
+        SelectedAsset = visible.FirstOrDefault(a => a.Asset.Id == select) ?? visible.FirstOrDefault();
         _filtering = false;
+        ShowFiles();
         FollowSelection();
         OnPropertyChanged(nameof(IsLibraryEmpty));
         OnPropertyChanged(nameof(IsNoMatch));
@@ -222,7 +225,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedAssetChanged(AssetItem? value)
     {
         FollowSelection();
-        _ = LoadFilesAsync(value);
+        if (!_filtering) ShowFiles(); // 絞り込みの途中では、選択が一度外れて戻る
+    }
+
+    // 選んでいるものが変わったときだけ読む。一覧を読み直すと別のものになるため、番号ではなく中身そのもので比べる
+    private void ShowFiles()
+    {
+        if (_filesOf == SelectedAsset) return;
+        _filesOf = SelectedAsset;
+        _ = LoadFilesAsync(SelectedAsset);
     }
 
     /// <summary>左の欄でアセットを選んでいるときに、一覧で選んだものへ合わせる。</summary>

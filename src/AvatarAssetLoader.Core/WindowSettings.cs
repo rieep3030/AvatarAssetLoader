@@ -10,6 +10,7 @@ public sealed record WindowSettings
 {
     private const int TitleBarHeight = 32;
     private const int VisibleWidth = 100;
+    private const int Tolerance = 10; // 画面の端に並べたときなどの、枠の分の違い
 
     /// <summary>左上の位置（ピクセル）。</summary>
     public int X { get; init; }
@@ -43,14 +44,34 @@ public sealed record WindowSettings
     }
 
     /// <summary>
-    /// 今の画面で開く位置と大きさ。タイトルバーをつかめる場所ならそのまま返し、
+    /// 今の画面で開く位置と大きさ。タイトルバーをつかめる場所ならそのまま返す。ただし、置いてある画面より大きければ縮める。
     /// つかめなければ、メインの画面に収まる大きさで中央に置く。
     /// </summary>
     public WindowSettings Fit(IReadOnlyList<ScreenArea> screens, ScreenArea main)
     {
-        if (screens.Any(CanGrab)) return this;
-        var width = Math.Min(Width, main.Width / main.Scale);
-        var height = Math.Min(Height, main.Height / main.Scale - TitleBarHeight);
+        foreach (var screen in screens.Where(CanGrab))
+        {
+            var (maxWidth, maxHeight) = Largest(screen);
+            var (isWide, isTall) = (Width > maxWidth + Tolerance, Height > maxHeight + Tolerance);
+            // はみ出す向きだけを画面いっぱいにする。端に寄せて一部だけ見せているものは、そのままにする
+            return this with { X = isWide ? screen.X : X, Y = isTall ? screen.Y : Y, Width = isWide ? maxWidth : Width, Height = isTall ? maxHeight : Height };
+        }
+        return Center(main);
+    }
+
+    /// <summary>最初に開く大きさが画面に収まらないときの、縮めた大きさと位置。収まればnull。</summary>
+    public static WindowSettings? Shrink(double width, double height, ScreenArea main)
+    {
+        var (maxWidth, maxHeight) = Largest(main);
+        return width <= maxWidth && height <= maxHeight ? null : new WindowSettings { Width = width, Height = height }.Center(main);
+    }
+
+    private static (double Width, double Height) Largest(ScreenArea screen) => (screen.Width / screen.Scale, screen.Height / screen.Scale - TitleBarHeight);
+
+    private WindowSettings Center(ScreenArea main)
+    {
+        var (maxWidth, maxHeight) = Largest(main);
+        var (width, height) = (Math.Min(Width, maxWidth), Math.Min(Height, maxHeight));
         return this with
         {
             X = main.X + (int)((main.Width - width * main.Scale) / 2),
