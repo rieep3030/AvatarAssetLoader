@@ -9,11 +9,23 @@ public static class PackageMerger
     private const string Prefix = "merged-";
     private const long MemoryLimit = 32 * 1024 * 1024;
 
+    /// <summary>読み取った後に元のファイルが消えたり変わったりしていれば、PackageExceptionにする。</summary>
     /// <returns>作成したファイルのパス。1件だけの場合は元のファイルのパス。</returns>
     public static Task<string> MergeAsync(MergePlan plan, string outputFolder, CancellationToken ct = default) =>
-        plan.Packages.Count == 1
-            ? Task.FromResult(plan.Packages[0].FilePath)
-            : Task.Run(() => Merge(plan, outputFolder, ct), ct);
+        Task.Run(() =>
+        {
+            if (plan.Packages.Count > 1) return Merge(plan, outputFolder, ct);
+            CheckUnchanged(plan.Packages[0]);
+            return plan.Packages[0].FilePath;
+        }, ct);
+
+    private static void CheckUnchanged(UnityPackage package)
+    {
+        var now = new FileInfo(package.FilePath);
+        if (!now.Exists) throw new PackageException($"「{package.Name}」が見つかりません。移動や削除をしていないか確認して、リストに入れ直してください。");
+        if (now.Length != package.Length || now.LastWriteTimeUtc != package.LastWriteTimeUtc)
+            throw new PackageException($"「{package.Name}」が途中で変更されたようです。リストに入れ直してください。");
+    }
 
     private static string Merge(MergePlan plan, string outputFolder, CancellationToken ct)
     {
@@ -34,6 +46,8 @@ public static class PackageMerger
         catch (Exception ex)
         {
             File.Delete(working);
+            if (ex is ArgumentException) // 項目の名前が長すぎるなど、tarに書けないもの
+                throw new PackageException("結合できない形式のパッケージが含まれています。1件ずつ読み込んでください。", ex);
             if (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
                 throw new PackageException($"結合に失敗しました。空き容量と元のファイルを確認してください。（{ex.Message}）", ex);
             throw;
@@ -43,9 +57,7 @@ public static class PackageMerger
     private static void Copy(MergePlan plan, int index, TarWriter tar, string outputFolder, CancellationToken ct)
     {
         var package = plan.Packages[index];
-        var now = new FileInfo(package.FilePath);
-        if (!now.Exists || now.Length != package.Length || now.LastWriteTimeUtc != package.LastWriteTimeUtc)
-            throw new PackageException($"「{package.Name}」が途中で変更されたようです。リストに入れ直してください。");
+        CheckUnchanged(package);
 
         var folders = new HashSet<string>();
         foreach (var (guid, part, entry) in PackageReader.Entries(package.FilePath, ct))
