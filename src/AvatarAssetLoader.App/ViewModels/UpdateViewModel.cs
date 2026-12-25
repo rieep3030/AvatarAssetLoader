@@ -149,7 +149,11 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     private void Show(UpdateStep step, bool isManual = false)
     {
         _isWaiting = IsOpen || _isBusy() || (_isInSettings() && !isManual);
-        if (!IsOpen) Step = step;
+        if (!IsOpen)
+        {
+            Step = step;
+            if (step != UpdateStep.Failed) Error = ""; // 閉じるときに消すと、フェードの途中で画面が縮む
+        }
         if (!_isWaiting) IsOpen = true;
     }
 
@@ -169,7 +173,6 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
             return;
         }
         IsOpen = false;
-        Error = "";
         // 更新内容などを出している間に見つかっていれば、続けて知らせる
         if (!_isWaiting) return;
         Step = UpdateStep.Found;

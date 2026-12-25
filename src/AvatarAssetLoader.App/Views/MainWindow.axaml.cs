@@ -1,6 +1,9 @@
+using System.ComponentModel;
 using AvatarAssetLoader.Core;
 using AvatarAssetLoader.ViewModels;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -160,7 +163,9 @@ public partial class MainWindow : Window, IShell
         var items = menu.Items.OfType<MenuItem>().ToList();
         items[0].Header = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true } ? "ピン止めを外す" : "ピン止め";
         foreach (var manage in items.Skip(1)) manage.IsVisible = MainViewModel.CanManage(_menuTarget);
-        menu.ShowAt(item, showAtPointer: e.TryGetPosition(item, out _));
+        // 行を基準にすると、ピン止めで行が作り直されたときに、フェードせずに閉じてしまう
+        if (sender is Control list && e.TryGetPosition(list, out _)) menu.ShowAt(list, showAtPointer: true);
+        else menu.ShowAt(item);
         e.Handled = true;
     }
 
@@ -178,6 +183,27 @@ public partial class MainWindow : Window, IShell
     }
 
     /// <summary>並べ替えのメニューで、今の並び順にチェックマークを付ける。</summary>
+    /// <summary>メニューは閉じるとすぐに消えるため、いったん止め、フェードが終わってから閉じる。</summary>
+    private void OnMenuClosing(object? sender, CancelEventArgs e)
+    {
+        if (sender is not MenuFlyout { Items: [Control first, ..] } menu || first.FindAncestorOfType<MenuFlyoutPresenter>() is not { IsHitTestVisible: true } presenter) return;
+        e.Cancel = true;
+        presenter.IsHitTestVisible = false; // 消えかけの項目を、もう一度押せないようにする
+        presenter.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = Fade.Time, Easing = new CubicEaseOut() }];
+        presenter.Opacity = 0;
+        var timer = DispatcherTimer.RunOnce(menu.Hide, Fade.Time);
+        menu.Closed += Restore;
+
+        // 途中で別の項目のメニューを開いたときも、ここを通ってから開く
+        void Restore(object? _, EventArgs args)
+        {
+            menu.Closed -= Restore;
+            timer.Dispose();
+            presenter.Transitions = null;
+            (presenter.Opacity, presenter.IsHitTestVisible) = (1, true);
+        }
+    }
+
     private void OnSortOpening(object? sender, EventArgs e)
     {
         if (sender is not MenuFlyout menu || DataContext is not MainViewModel vm) return;
