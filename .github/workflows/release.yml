@@ -117,6 +117,8 @@ jobs:
           $iscc = "$dir\ISCC.exe"
           $size = (Get-ChildItem publish\app | Measure-Object Length -Sum).Sum
           $base = Get-Content publish\app\base.txt -First 1
+          Get-ChildItem publish\app -File -Name | Set-Content publish\full-files.txt -Encoding utf8BOM
+          Get-ChildItem publish\app -File -Name -Filter 'AvatarAssetLoader*' | Set-Content publish\delta-files.txt -Encoding utf8BOM
           $common = "/Qp", "/DAppVersion=$env:VERSION", "/DFiles=$PWD\publish\app", "/DArchive=$PWD\publish\AvatarAssetLoader.7z", "/DSize=$size"
           & $iscc @common installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
@@ -127,6 +129,9 @@ jobs:
           Get-ChildItem installer\output | Format-Table Name, Length
           # 確認用。ダウンロード元だけを、次の手順で動かす仮の配布元に変える
           & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.7z "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+          & $iscc @common /DOffline /DCheckRollback "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
 
       # 環境ごと止まると記録が残らないため、どこまで進んだかが分かるように分ける
@@ -196,6 +201,7 @@ jobs:
           Check "スタートメニューに出る" (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\AvatarAssetLoader.lnk")
           $p = StartApp
           Check "起動する" $true
+          Check "起動中はアンインストールを中止" ((Run "$app\unins000.exe") -ne 0 -and (IsSame))
           Stop-Process $p; $p.WaitForExit()
 
           Move-Item $data "$env:LOCALAPPDATA\AssetLoader"
@@ -203,6 +209,15 @@ jobs:
           $p = StartApp
           Check "前の名前のデータを移す" ((Test-Path "$data\mark.txt") -and -not (Test-Path "$env:LOCALAPPDATA\AssetLoader"))
           Stop-Process $p; $p.WaitForExit()
+
+      - name: 更新中断時に元のファイルに戻ることを確認
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
+          $rollback = "installer\check\AvatarAssetLoader-v$env:VERSION-setup-offline.exe"
+          Set-Content "$app\AvatarAssetLoader.dll" "before"
+          Check "途中で中断する" ((Run $rollback) -ne 0)
+          Check "前の版を復元する" ((Get-Content "$app\AvatarAssetLoader.dll") -eq "before")
+          Check "再インストールできる" ((Run $offline) -eq 0 -and (IsSame))
 
       - name: ダウンロードしての更新を確かめる
         timeout-minutes: 4

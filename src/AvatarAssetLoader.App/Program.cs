@@ -10,6 +10,8 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // アンインストーラーから起動中か確認するための印。セットアップ時の自動終了には干渉しない。
+        using var running = OperatingSystem.IsWindows() ? new Mutex(false, @"Local\AvatarAssetLoader-Running") : null;
         if (SingleInstance.TryStart(SingleInstance.ExistingPaths(args))) BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
