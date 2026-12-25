@@ -245,11 +245,17 @@ public sealed partial class EditorViewModel : ObservableObject
     }
 
     /// <summary>登録済みの商品のままなら、その内容を出す。</summary>
-    private void ShowRegistered()
+    private async void ShowRegistered()
     {
         if (_editing?.Info is not { BoothId: { } id } info || BoothLink.ParseId(BoothId) != id) return;
         var item = FindSaved(id);
-        Picked = new BoothCard(id, item?.Name ?? info.Title, item?.Shop ?? info.Shop, item?.Category ?? "", item?.ImageUrl) { Image = _booth.FindImage(id) is { } image ? AssetItem.LoadImage(image) : null };
+        var card = Picked = new BoothCard(id, item?.Name ?? info.Title, item?.Shop ?? info.Shop, item?.Category ?? "", item?.ImageUrl);
+        if (_booth.FindImage(id) is { } path)
+        {
+            var image = await Task.Run(() => AssetItem.LoadImage(path));
+            if (Picked == card && card.Image is null) card.Image = image;
+            else image?.Dispose();
+        }
     }
 
     private BoothItem? FindSaved(int id)
@@ -321,7 +327,7 @@ public sealed partial class EditorViewModel : ObservableObject
             {
                 var bytes = await _booth.DownloadImageAsync(card.ImageUrl, ct);
                 ct.ThrowIfCancellationRequested();
-                if (bytes is not null) card.Image = AssetItem.LoadImage(bytes);
+                if (bytes is not null) card.Image = await Task.Run(() => AssetItem.LoadImage(bytes), ct);
             }
             catch (BoothException ex)
             {
@@ -390,12 +396,33 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             var item = await _booth.FetchItemAsync(id, ct);
             var old = FindSaved(id);
-            // 同じ画像なら取得しない
-            var image = old?.ImageUrl == item.ImageUrl && _booth.FindImage(id) is not null ? null : await _booth.DownloadImageAsync(item.ImageUrl, ct);
+            byte[]? image = null;
+            Bitmap? preview = null;
+            var failed = false;
+            var cached = old?.ImageUrl == item.ImageUrl && _booth.FindImage(id) is { } path
+                && await Task.Run(() =>
+                {
+                    using var saved = AssetItem.LoadImage(path);
+                    return saved is not null;
+                }, ct);
+            if (item.ImageUrl is not null && !cached)
+            {
+                try
+                {
+                    image = await _booth.DownloadImageAsync(item.ImageUrl, ct);
+                    if (image is not null) preview = await Task.Run(() => AssetItem.LoadImage(image), ct);
+                    failed = preview is null;
+                }
+                catch (BoothException ex)
+                {
+                    _log.Warning($"BOOTH image refresh failed. item={id}", ex);
+                    failed = true;
+                }
+            }
             ct.ThrowIfCancellationRequested();
             _isItemPending = false;
             _log.Info($"BOOTH refresh succeeded. item={id}");
-            Compare(item, old, image);
+            Compare(item, old, image, preview, failed);
         }
         catch (OperationCanceledException)
         {
@@ -412,11 +439,11 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
-    private void Compare(BoothItem item, BoothItem? old, byte[]? image)
+    private void Compare(BoothItem item, BoothItem? old, byte[]? image, Bitmap? bitmap, bool failed)
     {
         Changes.Clear();
         // 画像を反映しなければ、次に取り直したときも違いとして出す
-        _newItem = item with { ImageUrl = image is null ? item.ImageUrl : old?.ImageUrl };
+        _newItem = item with { ImageUrl = !failed && image is null ? item.ImageUrl : old?.ImageUrl };
         var same = new List<string>();
 
         Add("名前", Title.Trim(), item.Name, () => Title = item.Name);
@@ -435,7 +462,7 @@ public sealed partial class EditorViewModel : ObservableObject
             else Changes.Add(new BoothChange("対応アバター", string.Join("、", current), string.Join("、", current.Concat(found.Select(a => a.Name))), false, () => found.ForEach(a => a.IsChecked = true)));
         }
 
-        if (image is not null && AssetItem.LoadImage(image) is { } bitmap)
+        if (image is not null && bitmap is not null)
         {
             Changes.Add(new BoothChange("画像", "", "", true, () =>
             {
@@ -444,11 +471,12 @@ public sealed partial class EditorViewModel : ObservableObject
                 if (Picked is { } card) card.Image = bitmap;
             }) { CurrentImage = Picked?.Image, LatestImage = bitmap });
         }
-        else same.Add("画像");
+        else if (!failed) same.Add("画像");
 
         SameNote = same.Count == 0 ? "" : $"変更のない項目: {string.Join("、", same)}";
+        if (failed) SameNote = "画像を取得できませんでした。" + SameNote;
         IsComparing = Changes.Count > 0;
-        BoothMessage = Changes.Count > 0 ? "" : "登録内容はBOOTHの最新情報と一致しています。";
+        BoothMessage = Changes.Count > 0 ? "" : failed ? "画像を取得できませんでした。その他の項目に変更はありません。" : "登録内容はBOOTHの最新情報と一致しています。";
 
         void Add(string name, string current, string latest, Action apply)
         {
@@ -507,7 +535,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
             var image = await _booth.GetImageAsync(item, ct);
             ct.ThrowIfCancellationRequested();
-            card.Image = image is null ? null : AssetItem.LoadImage(image);
+            card.Image = image is null ? null : await Task.Run(() => AssetItem.LoadImage(image), ct);
         }
         catch (OperationCanceledException)
         {
@@ -518,7 +546,7 @@ public sealed partial class EditorViewModel : ObservableObject
             _log.Warning($"BOOTH lookup failed. item={id}", ex);
             IsFetching = false;
             IsAutoFailed = Picked is null; // 画像だけの失敗では、探し直さなくてよい
-            BoothMessage = $"{ex.Message} 手入力でも登録できます。";
+            BoothMessage = Picked is null ? $"{ex.Message} 手入力でも登録できます。" : "商品情報を取得しましたが、画像を読み込めませんでした。";
         }
     }
 
@@ -710,7 +738,7 @@ public sealed partial class EditorViewModel : ObservableObject
             if (_newImage is { } image) await _booth.SaveImageAsync(item.Id, image, ct);
             await _booth.SaveItemAsync(item, ct);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is BoothException or IOException or UnauthorizedAccessException)
         {
             _log.Warning($"Failed to save the refreshed BOOTH item. item={item.Id}", ex);
         }
@@ -727,6 +755,10 @@ public sealed partial class EditorViewModel : ObservableObject
         catch (OperationCanceledException)
         {
             _fetchCancel?.Cancel();
+        }
+        catch (Exception ex)
+        {
+            _log.Warning("Image fetch failed after registration.", ex);
         }
     }
 

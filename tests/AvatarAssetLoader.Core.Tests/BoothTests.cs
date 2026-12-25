@@ -12,6 +12,37 @@ public sealed class BoothTests : TempFolder
          "images":[{"original":"https://booth.pximg.net/a.jpg"},{"original":"https://booth.pximg.net/b.jpg"}]}
         """;
 
+    [Theory]
+    [InlineData("{\"name\":\"\\uD800\"}")]
+    [InlineData("{\"name\":\"\\uDC00\"}")]
+    public async Task 不正な文字列は商品情報のエラーになる(string json)
+    {
+        using var client = Client();
+        _handler.Respond = _ => Json(json);
+        await Assert.ThrowsAsync<BoothException>(() => client.GetItemAsync(1));
+    }
+
+    [Fact]
+    public async Task 商品名と応答サイズに上限がある()
+    {
+        using var client = Client();
+        _handler.Respond = _ => Json("{\"name\":\"" + new string('a', 513) + "\"}");
+        await Assert.ThrowsAsync<BoothException>(() => client.GetItemAsync(1));
+        _handler.Respond = _ => Json(new string('x', 2 * 1024 * 1024 + 1));
+        Assert.Contains("2MB", (await Assert.ThrowsAsync<BoothException>(() => client.SearchAsync("abc"))).Message);
+    }
+
+    [Fact]
+    public async Task 空の検索は送信せず画像と検索のエラーを区別する()
+    {
+        using var client = Client();
+        _handler.Respond = _ => throw new InvalidOperationException();
+        Assert.Empty(await client.SearchAsync("  "));
+        _handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+        Assert.Contains("検索", (await Assert.ThrowsAsync<BoothException>(() => client.SearchAsync("abc"))).Message);
+        Assert.Contains("画像", (await Assert.ThrowsAsync<BoothException>(() => client.DownloadImageAsync("https://booth.pximg.net/a.jpg"))).Message);
+    }
+
     private readonly FakeHandler _handler = new();
 
     private BoothClient Client(TimeSpan? interval = null) => new(Path.Combine(Root, "booth"), _handler, interval ?? TimeSpan.Zero);
