@@ -26,6 +26,8 @@ public partial class MainWindow : Window, IShell
     private readonly CategoryDrag _categoryDrag;
     private readonly List<Fade> _dialogs; // 後ろから手前の順
     private readonly Dictionary<Fade, (Control Control, object? Data)?> _focusBefore = [];
+    private (Control Control, object? Data)? _focusToRestore; // 閉じた直後に、次の画面が開くことがある
+    private Control? _focusBeforeMenu;
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(6) };
 
     public MainWindow()
@@ -129,7 +131,11 @@ public partial class MainWindow : Window, IShell
         {
             // 画面の中で内容が切り替わると、入力先だった部品が隠れる
             if (args.PropertyName == nameof(vm.Editor) && vm.Editor is { } editor)
-                editor.PropertyChanged += (_, a) => { if (a.PropertyName is nameof(editor.IsComparing) or nameof(editor.IsChoosing)) FocusDialog(); };
+                editor.PropertyChanged += (_, a) =>
+                {
+                    if (a.PropertyName is nameof(editor.IsComparing) or nameof(editor.IsChoosing)) FocusDialog();
+                    else if (a.PropertyName == nameof(editor.IsBusy) && !editor.IsBusy) FocusDialog(selectAll: false); // 処理中は入力欄が使えず、入力先がなくなる
+                };
             else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is { } storage)
                 storage.PropertyChanged += (_, a) => { if (a.PropertyName == nameof(storage.IsAskingDelete)) FocusDialog(); };
             else if (args.PropertyName == nameof(vm.Status))
@@ -157,15 +163,19 @@ public partial class MainWindow : Window, IShell
     {
         if (dialog.IsShown)
         {
-            _focusBefore[dialog] = FocusManager?.GetFocusedElement() is Control control and not Window ? (control, control.DataContext) : null;
+            var focused = FocusManager?.GetFocusedElement() as Control;
+            if (focused is MenuItem) focused = _focusBeforeMenu; // 右クリックメニューから開いた
+            _focusBefore[dialog] = focused is null or Window ? _focusToRestore : (focused, focused.DataContext);
             FocusDialog();
             return;
         }
         if (dialog.IsKeyboardFocusWithin) FocusManager?.Focus(null);
         _focusBefore.Remove(dialog, out var saved);
+        _focusToRestore = saved;
         // 閉じるのと同時に一覧を作り直すことがあるため、終わってから決める
         Dispatcher.UIThread.Post(() =>
         {
+            _focusToRestore = null;
             if (FocusManager?.GetFocusedElement() is Control now && CanFocus(now) && now is not Window) return;
             // 一覧の部品は使い回すため、別の項目になっていないかも見る
             var before = saved is { } s && s.Control.DataContext == s.Data && CanFocus(s.Control) ? s.Control : null;
@@ -180,13 +190,14 @@ public partial class MainWindow : Window, IShell
     }
 
     // 手前の画面の「initial」を付けた部品へ入力先を移す。使えるものがなければ、最初に使える部品にする
-    private void FocusDialog() => Dispatcher.UIThread.Post(() =>
+    private void FocusDialog(bool selectAll = true) => Dispatcher.UIThread.Post(() =>
     {
         if (TopDialog is not { } dialog) return;
+        if (!selectAll && dialog.IsKeyboardFocusWithin) return;
         var controls = dialog.GetVisualDescendants().OfType<Control>().Where(CanFocus).ToList();
         var target = controls.FirstOrDefault(c => c.Classes.Contains("initial")) ?? controls.FirstOrDefault(c => !c.Classes.Contains("close")) ?? controls.FirstOrDefault();
         target?.Focus();
-        (target as TextBox)?.SelectAll();
+        if (selectAll) (target as TextBox)?.SelectAll();
     }, DispatcherPriority.Input);
 
     /// <summary>手前の画面を出している間に後ろへ入力先が残っていたら、手前へ移す。後ろのボタンや一覧は動かさない。</summary>
@@ -199,7 +210,7 @@ public partial class MainWindow : Window, IShell
         // 並べ替えなどのメニューは、画面とは別の場所に出る
         if (e.Source is Visual other && !this.IsVisualAncestorOf(other) && other != this) return;
         e.Handled = true;
-        FocusDialog();
+        FocusDialog(selectAll: false); // 続けて打った文字で、入力済みの内容を消さない
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -225,6 +236,7 @@ public partial class MainWindow : Window, IShell
     {
         if ((e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem) is not { } item || !MainViewModel.CanPin(item.DataContext) || _categoryDrag.IsDragging) return;
         _menuTarget = item.DataContext;
+        _focusBeforeMenu = FocusManager?.GetFocusedElement() as Control;
         var menu = (MenuFlyout)Resources["ManageMenu"]!;
         var items = menu.Items.OfType<MenuItem>().ToList();
         items[0].Header = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true } ? "ピン止めを外す" : "ピン止め";

@@ -44,7 +44,8 @@ public sealed class UniformWrapPanel : VirtualizingPanel
         _columns = Math.Max(1, (int)(width / _item.Width));
 
         var (start, end) = VisibleRange();
-        foreach (var index in _shown.Keys.Where(i => (i < start || i >= end) && !_shown[i].IsKeyboardFocusWithin).ToList()) Hide(index);
+        // 選んでいる項目は、見えなくなっても残す。Tabで一覧に入ったときの行き先になるため
+        foreach (var index in _shown.Keys.Where(i => (i < start || i >= end) && !_shown[i].IsKeyboardFocusWithin && _shown[i] is not ListBoxItem { IsSelected: true }).ToList()) Hide(index);
         for (var i = start; i < end; i++) Show(i).Measure(_item);
         return new Size(width, Math.Ceiling(Items.Count / (double)_columns) * _item.Height);
     }
