@@ -10,7 +10,7 @@
       <TextBlock Text="{Binding MergeNote}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" IsVisible="{Binding MergeNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" IsVisible="{Binding IsDelete}" />
       <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding Destination}" PlaceholderText="移動先のカテゴリを選択" HorizontalAlignment="Stretch" IsVisible="{Binding NeedsDestination}" />
-      <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <ContentControl Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <Button Classes="initial" Content="キャンセル" Command="{Binding CancelCommand}" />
         <Button Classes="accent" Content="{Binding RenameLabel}" Command="{Binding RenameCommand}" IsVisible="{Binding IsRename}" />

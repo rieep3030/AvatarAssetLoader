@@ -127,7 +127,7 @@
     <ScrollViewer Grid.Column="1" IsVisible="{Binding IsSettingsPage}">
       <Grid Margin="36,24"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="860" /></Grid.ColumnDefinitions>
       <StackPanel>
-        <Border Classes="warn" Margin="0,0,0,18" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" /></Border>
+        <ContentControl Classes="warn" Margin="0,0,0,18" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
 
         <TextBlock Classes="section" Text="見た目" Margin="0,0,0,8" />
         <Border Classes="row">
@@ -249,7 +249,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Border Classes="warn" Margin="0,12,0,0" IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Note}" /></Border>
+        <ContentControl Classes="warn" Margin="0,12,0,0" IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Note}" />
         <StackPanel IsVisible="{Binding Categories.Count}">
           <TextBlock Classes="section" Text="カテゴリごとの登録数" />
           <ItemsControl ItemsSource="{Binding Categories}" ItemTemplate="{StaticResource BarRow}" />
@@ -279,7 +279,7 @@
         <Button Grid.Column="1" Content="ログのフォルダを開く" Command="{Binding Log.OpenFolderCommand}" />
         <TextBlock Grid.Column="2" Classes="muted" Margin="4,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="7日を過ぎたログは自動で削除されます。重大なエラーがあった日のログは残ります。" />
       </Grid>
-      <Border DockPanel.Dock="Top" Classes="warn" Margin="0,0,0,12" IsVisible="{Binding Log.Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Log.Error}" /></Border>
+      <ContentControl DockPanel.Dock="Top" Classes="warn" Margin="0,0,0,12" IsVisible="{Binding Log.Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Log.Error}" />
       <Border Classes="tile" Margin="0" Padding="6">
         <ListBox x:Name="LogList" ItemsSource="{Binding Log.Entries}" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
           <ListBox.Styles>
@@ -345,7 +345,7 @@
             </DockPanel>
           </Border>
         </UniformGrid>
-        <Border Classes="warn" IsVisible="{Binding LinkError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding LinkError}" /></Border>
+        <ContentControl Classes="warn" IsVisible="{Binding LinkError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding LinkError}" />
       </StackPanel></Grid>
     </ScrollViewer>
   </Grid>

@@ -31,7 +31,7 @@
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
-        <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" /></Border>
+        <ContentControl Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
         <TextBlock Text="{Binding Progress}" TextTrimming="CharacterEllipsis" IsVisible="{Binding IsBusy}" />
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">

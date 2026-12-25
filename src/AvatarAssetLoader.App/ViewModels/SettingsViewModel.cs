@@ -95,7 +95,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private async Task OpenStorageFolder()
     {
         Error = "";
-        if (!Directory.Exists(StorageFolder)) Error = "フォルダが見つかりません。アセットをコピーで登録すると作られます。外付けドライブの場合は、接続を確認してください。";
+        if (!Directory.Exists(StorageFolder)) Error = "保存先のフォルダが見つかりません。保存先が外付けドライブの場合は接続状況を確認してください。";
         else if (!await _shell.OpenFolderAsync(StorageFolder)) Error = "フォルダを開けませんでした。";
     }
 

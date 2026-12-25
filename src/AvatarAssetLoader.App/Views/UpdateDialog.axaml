@@ -34,7 +34,7 @@
         </ScrollViewer>
       </StackPanel>
 
-      <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <ContentControl Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
 
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <Button Classes="initial" Content="あとで" Command="{Binding CloseCommand}" IsVisible="{Binding IsFound}" />
