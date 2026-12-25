@@ -11,7 +11,7 @@ namespace AvatarAssetLoader.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
-    public const string All = "すべて";
+    public const string All = LibraryStore.All;
     private const int MaxFilesShown = 200;
 
     private readonly IShell _shell;
@@ -106,13 +106,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     // ---- 一覧
 
-    private void Reload(Guid? select, string? newCategory = null, string? newAvatar = null)
+    private void Reload(Guid? select, string? newCategory = null, string? newAvatar = null, string? expand = null)
     {
         _reloading = true;
         var category = newCategory ?? SelectedCategory?.Name;
         var avatar = newAvatar ?? SelectedAvatar;
         var node = (SelectedNode as AssetItem)?.Asset.Id;
         var expanded = Categories.Where(c => c.IsExpanded).Select(c => c.Name).ToHashSet();
+        if (expand is not null) expanded.Add(expand);
 
         var categories = _library.Store.GetCategoryDetails();
         var colors = categories.ToDictionary(c => c.Name, c => c.Color);
@@ -363,7 +364,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // 変更した項目で絞り込んでいたら、改名後の名前か、削除時の移動先に合わせる
         var category = item is CategoryItem c && SelectedCategory?.Name == c.Name ? next : null;
         var avatar = item is AvatarItem a && SelectedAvatar == a.Name ? next : null;
-        Run(() => Reload(null, category, avatar));
+        // 開いていたカテゴリは、改名しても開いたままにする
+        var expand = !isDelete && item is CategoryItem { IsExpanded: true } ? next : null;
+        Run(() => Reload(null, category, avatar, expand));
         Status = message;
     }
 
