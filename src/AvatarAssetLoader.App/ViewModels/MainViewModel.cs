@@ -41,6 +41,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private AssetItem? _selectedAsset;
 
+    /// <summary>処理の途中でウィンドウを閉じようとしたときの確認。確認していなければ空。</summary>
+    [ObservableProperty] private string _exitQuestion = "";
+    private bool _isExiting;
+
     public MainViewModel(IShell shell, string dataFolder, AppLog log)
     {
         (_shell, _log) = (shell, log);
@@ -53,7 +57,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
         Update = new UpdateViewModel(new Updater(Path.Combine(dataFolder, "updates"), Updater.ReadBaseId(AppContext.BaseDirectory)), Path.Combine(dataFolder, "update.json"), App.Version,
             Updater.IsInstalled(AppContext.BaseDirectory), shell, log, () => HasDialog || Import.IsBusy || _pending.Count > 0, () => Settings is not null);
-        PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Storage) or nameof(Settings) or nameof(DeleteTarget)) Update.ShowWaiting(); };
+        PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Storage) or nameof(Settings) or nameof(DeleteTarget) or nameof(ExitQuestion)) Update.ShowWaiting(); };
         Import.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Import.IsOpen) or nameof(Import.IsBusy)) Update.ShowWaiting(); };
         Reload(null);
         _ = ShrinkImagesAsync();
@@ -92,7 +96,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // 閉じるときは知らせない。フェードの途中で文が変わるため
     partial void OnDeleteTargetChanged(AssetItem? value) { if (value is not null) OnPropertyChanged(nameof(DeleteExplanation)); }
 
-    private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || DeleteTarget is not null || Import.IsOpen;
+    private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || DeleteTarget is not null || Import.IsOpen || ExitQuestion.Length > 0 || _isExiting;
 
     /// <summary>画面が出た後に呼ぶ。</summary>
     public Task StartUpdateAsync() => Update.StartAsync(_hadData);
@@ -108,19 +112,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void Reload(Guid? select, string? newCategory = null, string? newAvatar = null, string? expand = null)
     {
+        // 読み取りに失敗しても今の一覧を使い続けられるよう、先にすべて読む
+        var categories = _library.Store.GetCategoryDetails();
+        var avatars = _library.Store.GetAvatars();
+        var colors = categories.ToDictionary(c => c.Name, c => c.Color);
+        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, colors.GetValueOrDefault(a.Info.Category))
+        {
+            ImagePath = a.Info.BoothId is { } id ? _booth.FindImage(id) : null
+        }).ToList();
+
         _reloading = true;
         var category = newCategory ?? SelectedCategory?.Name;
         var avatar = newAvatar ?? SelectedAvatar;
         var node = (SelectedNode as AssetItem)?.Asset.Id;
         var expanded = Categories.Where(c => c.IsExpanded).Select(c => c.Name).ToHashSet();
         if (expand is not null) expanded.Add(expand);
-
-        var categories = _library.Store.GetCategoryDetails();
-        var colors = categories.ToDictionary(c => c.Name, c => c.Color);
-        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, colors.GetValueOrDefault(a.Info.Category))
-        {
-            ImagePath = a.Info.BoothId is { } id ? _booth.FindImage(id) : null
-        }).ToList();
 
         Categories.Clear();
         Categories.Add(new CategoryItem(All, _assets.Count));
@@ -134,7 +140,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         AvatarFilters.Clear();
         AvatarFilters.Add(new AvatarItem(All));
-        foreach (var a in _library.Store.GetAvatars()) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned));
+        foreach (var a in avatars) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned));
         SelectedAvatar = AvatarFilters.FirstOrDefault(a => a.Name == avatar)?.Name ?? All;
 
         _reloading = false;
@@ -349,8 +355,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Manage = null;
             if (message is null) return;
             _log.Info($"Category added. name=\"{added}\"");
-            Run(() => Reload(null, added));
-            Status = message;
+            if (Run(() => Reload(null, added))) Status = message;
         }));
     }
 
@@ -366,8 +371,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var avatar = item is AvatarItem a && SelectedAvatar == a.Name ? next : null;
         // 開いていたカテゴリは、改名しても開いたままにする
         var expand = !isDelete && item is CategoryItem { IsExpanded: true } ? next : null;
-        Run(() => Reload(null, category, avatar, expand));
-        Status = message;
+        if (Run(() => Reload(null, category, avatar, expand))) Status = message;
     }
 
     /// <summary>ピン止めと並べ替えができる項目か。「すべて」はいつも先頭に置く。</summary>
@@ -445,8 +449,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             Storage = null;
             if (Settings is not null) Settings.StorageFolder = _library.Files.Folder;
-            Run(() => Reload(null));
-            Status = message;
+            if (Run(() => Reload(null))) Status = message;
         });
     }
 
@@ -466,23 +469,48 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void StartRegister(IEnumerable<string> paths)
     {
         // 保存場所を移している途中に登録すると、新しい場所へ移らない。アップデートでは、登録の途中でアプリが閉じる
-        if (Storage is not null || Update.IsOpen)
+        if (Storage is not null || Update.IsOpen || ExitQuestion.Length > 0 || _isExiting)
         {
             Status = "開いている画面を閉じてから、もう一度お試しください。";
             return;
         }
-        foreach (var path in paths) _pending.Enqueue(path); // 先に入れないと、画面を閉じた時点でアップデートのお知らせが出る
+        var waiting = _pending.Count;
+        foreach (var path in paths.Where(p => !_pending.Contains(p))) _pending.Enqueue(path); // 先に入れないと、画面を閉じた時点でアップデートのお知らせが出る
         Manage = null;
         Settings = null;
+        DeleteTarget = null;
         if (Editor is null) NextPending();
         else if (Editor is { IsNew: true, HasSource: false } empty && _pending.TryDequeue(out var first)) empty.SetSource(first);
+        else if (_pending.Count > waiting) Status = $"登録待ちに追加しました。（あと{_pending.Count}件）";
+        UpdatePending();
+    }
+
+    private void UpdatePending()
+    {
+        if (Editor is not null) Editor.PendingCount = _pending.Count;
+    }
+
+    private void ClearPending()
+    {
+        _log.Info($"Pending files cleared. count={_pending.Count}");
+        _pending.Clear();
+        UpdatePending();
     }
 
     private void NextPending()
     {
-        if (!_pending.TryDequeue(out var path)) return;
+        if (!_pending.TryPeek(out var path)) return;
         OpenEditor(null);
-        Editor?.SetSource(path);
+        if (Editor is null)
+        {
+            // 開けないまま待たせておくと、次に登録画面を開いたときに予告なく出る
+            Status += $"\n登録画面を開けなかったため、{_pending.Count}件の登録をやめました。";
+            _pending.Clear();
+            return;
+        }
+        _pending.Dequeue();
+        UpdatePending();
+        Editor.SetSource(path);
     }
 
     [RelayCommand]
@@ -494,19 +522,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OpenEditor(Asset? asset)
     {
         Status = "";
-        Run(() => Editor = new EditorViewModel(_library, _booth, _boothSettingsPath, _shell, _log, asset, OnEditorClosed));
+        Run(() => Editor = new EditorViewModel(_library, _booth, _boothSettingsPath, _shell, _log, asset, OnEditorClosed, path => StartRegister([path]), ClearPending));
     }
 
     private void OnEditorClosed(Guid? saved, string message)
     {
         Editor = null;
-        if (saved is not null)
-        {
-            Run(() => Reload(saved));
-            Status = message;
-        }
-        NextPending();
-        if (_pending.Count > 0) Status = $"登録待ちがあと{_pending.Count}件あります。";
+        if (saved is not null && !Run(() => Reload(saved))) message = Status;
+        // 絞り込みで隠れていると、別のアセットを登録したものと取り違える
+        else if (saved is not null && SelectedAsset?.Asset.Id != saved && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } hidden) Show(hidden);
+        Status = "";
+        NextPending(); // 次の画面を開くと知らせが消えるため、結果は後から出す
+        if (message.Length > 0) Status = Status.Length > 0 ? $"{message}\n{Status}" : message;
     }
 
     [RelayCommand] private void AskDelete() => DeleteTarget = SelectedAsset;
@@ -529,11 +556,47 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
+    // ---- 終了
+
+    /// <summary>ウィンドウを閉じてよいか。途中の処理や入力があれば、確認を出してfalseを返す。</summary>
+    public bool CanExit()
+    {
+        if (_isExiting) return false; // 後始末を待っている
+        var reason =
+            Editor is { IsBusy: true } ? "アセットを保存している途中です。終了すると、処理を中止します。" :
+            Storage is { IsAskingDelete: true } ? "保存場所の移動は終わりましたが、元のファイルを削除するか決まっていません。終了すると、元のファイルは残ります。" :
+            Storage is { IsBusy: true } ? "保存場所を移動しています。終了すると、移動を中止し、元の場所を使い続けます。" :
+            Import.IsBusy ? "Unityへの読み込みを準備しています。終了すると、処理を中止します。" :
+            _pending.Count > 0 ? $"登録していないものが{_pending.Count + 1}件あります。終了すると、登録されません。" :
+            Editor is { IsNew: false } or { HasSource: true } ? "入力中の内容があります。終了すると、保存されません。" : "";
+        ExitQuestion = reason;
+        return reason.Length == 0;
+    }
+
+    [RelayCommand] private void CancelExit() => ExitQuestion = "";
+
+    /// <summary>処理を中止し、後始末が終わってから閉じる。</summary>
+    [RelayCommand]
+    private async Task Exit()
+    {
+        _isExiting = true;
+        ExitQuestion = "";
+        _pending.Clear();
+        _log.Info("Exit requested while working.");
+        if (Editor is { IsBusy: true }) Editor.CancelCommand.Execute(null);
+        if (Storage is { IsBusy: true }) Storage.CancelCommand.Execute(null);
+        if (Import.IsBusy) Import.CloseCommand.Execute(null);
+        Status = "処理を中止しています…";
+        for (var i = 0; i < 200 && (Editor is { IsBusy: true } || Storage is { IsBusy: true } || Import.IsBusy); i++) await Task.Delay(50);
+        _shell.Exit();
+    }
+
     // ---- キー操作
 
     /// <summary>Escで、いちばん手前の画面を取り消す。</summary>
     public bool CancelTop()
     {
+        if (ExitQuestion.Length > 0) return Execute(CancelExitCommand);
         if (Update.IsOpen) return Execute(Update.CloseCommand);
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? Import.AnswerInstallCommand : Import.CloseCommand, false);
         if (DeleteTarget is not null) return Execute(CancelDeleteCommand);
@@ -543,9 +606,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return Editor is not null && Execute(Editor.CancelCommand);
     }
 
-    /// <summary>Enterで、いちばん手前の画面を確定する。削除、プロジェクトへの追加、アップデートは、誤操作を防ぐため行わない。</summary>
+    /// <summary>Enterで、いちばん手前の画面を確定する。削除、終了、プロジェクトへの追加、アップデートは、誤操作を防ぐため行わない。</summary>
     public bool ConfirmTop()
     {
+        if (ExitQuestion.Length > 0) return false;
         if (Update.IsOpen) return Update.IsDone && Execute(Update.CloseCommand);
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? null : Import.ImportCommand);
         if (DeleteTarget is not null || Storage is not null || Settings is not null) return false;
@@ -560,16 +624,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    private void Run(Action action)
+    /// <returns>成功したか。失敗した場合は、理由をStatusに出す。</returns>
+    private bool Run(Action action)
     {
         try
         {
             action();
+            return true;
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
             _log.Error("Operation failed.", ex);
             Status = ex.Message;
+            return false;
         }
     }
 }

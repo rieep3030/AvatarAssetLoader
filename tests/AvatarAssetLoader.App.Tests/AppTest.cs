@@ -80,5 +80,6 @@ public sealed class FakeShell : IShell
     public Task<bool> LaunchFileAsync(string path) { Launched.Add(path); return Task.FromResult(true); }
     public Task<bool> OpenFolderAsync(string path) { Launched.Add(path); return Task.FromResult(true); }
     public Task<bool> OpenUrlAsync(Uri url) { Opened.Add(url); return Task.FromResult(true); }
-    public void Exit() => Exited = true;
+    public Action? OnExit { get; set; }
+    public void Exit() { Exited = true; OnExit?.Invoke(); }
 }

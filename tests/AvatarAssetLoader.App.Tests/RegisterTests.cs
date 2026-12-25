@@ -1,0 +1,279 @@
+using System.Net;
+using System.Text;
+using AvatarAssetLoader.Core.Booth;
+using AvatarAssetLoader.Core.Library;
+using AvatarAssetLoader.ViewModels;
+using AvatarAssetLoader.Views;
+using Microsoft.Data.Sqlite;
+
+namespace AvatarAssetLoader.AppTests;
+
+/// <summary>登録・編集・削除と、途中で閉じるとき。BOOTHとは通信しない。</summary>
+public class RegisterTests : AppTest
+{
+    private MainViewModel? _main;
+    private MainViewModel Main => _main ??= Open();
+
+    private MainViewModel Open()
+    {
+        Directory.CreateDirectory(DataFolder);
+        new BoothSettings { Enabled = false }.Save(Path.Combine(DataFolder, "booth.json"));
+        return new MainViewModel(Shell, DataFolder, Log);
+    }
+
+    public override void Dispose()
+    {
+        _main?.Dispose();
+        base.Dispose();
+    }
+
+    private string Folder(string name, string content = "a")
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "src", name)).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.txt"), content);
+        return folder;
+    }
+
+    private async Task Save(string category = "衣装")
+    {
+        var editor = Main.Editor!;
+        editor.Category = category;
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("", editor.Error);
+    }
+
+    private void Sql(string text)
+    {
+        using var db = new SqliteConnection($"Data Source={Path.Combine(DataFolder, "library.db")};Pooling=False");
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = text;
+        command.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public Task 続けて登録しても展開できなかったことを知らせる() => OnUi(async () =>
+    {
+        var broken = Folder("壊れた");
+        File.WriteAllText(Path.Combine(broken, "b.zip"), "zipではない");
+        Main.StartRegister([broken, Folder("次")]);
+        Assert.Equal((1, true), (Main.Editor!.PendingCount, Main.Editor.HasPending));
+        await Save();
+        Assert.Equal("次", Main.Editor!.Title);
+        Assert.False(Main.Editor.HasPending);
+        Assert.Contains("b.zip", Main.Status);
+    });
+
+    [Fact]
+    public Task 残りの登録をまとめてやめられる() => OnUi(() =>
+    {
+        Main.StartRegister([Folder("1")]);
+        Main.StartRegister([Folder("2"), Folder("3"), Folder("2")]);
+        Assert.Contains("あと2件", Main.Status);
+        Main.Editor!.ClearPendingCommand.Execute(null);
+        Main.Editor.CancelCommand.Execute(null);
+        Assert.Null(Main.Editor);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task 削除の確認中に受け取ったら確認を閉じる() => OnUi(async () =>
+    {
+        Main.StartRegister([Folder("A")]);
+        await Save();
+        Main.AskDeleteCommand.Execute(null);
+        Main.StartRegister([Folder("B")]);
+        Assert.Null(Main.DeleteTarget);
+        Assert.Equal("B", Main.Editor!.Title);
+    });
+
+    [Fact]
+    public Task フォルダを選んでいる間に受け取ったものも登録できる() => OnUi(async () =>
+    {
+        var picking = new PickingShell();
+        Directory.CreateDirectory(DataFolder);
+        new BoothSettings { Enabled = false }.Save(Path.Combine(DataFolder, "booth.json"));
+        using var main = new MainViewModel(picking, DataFolder, Log);
+        main.OpenRegisterCommand.Execute(null);
+        var pick = main.Editor!.PickFolderCommand.ExecuteAsync(null);
+        main.Receive([Folder("右クリック")]);
+        picking.Picked.SetResult(Folder("選んだもの"));
+        await pick;
+        Assert.Equal(("右クリック", 1), (main.Editor.Title, main.Editor.PendingCount));
+        main.Editor.CancelCommand.Execute(null);
+        Assert.Equal("選んだもの", main.Editor!.Title);
+    });
+
+    [Fact]
+    public Task 絞り込みで隠れるアセットを登録したら条件を外して選ぶ() => OnUi(async () =>
+    {
+        Main.StartRegister([Folder("けむり")]);
+        await Save();
+        Main.SelectedCategory = Main.Categories.Single(c => c.Name == "衣装");
+        Main.StartRegister([Folder("ボブ")]);
+        await Save("髪型");
+        Assert.Equal("ボブ", Main.SelectedAsset!.Info.Title);
+        Assert.Contains("登録しました", Main.Status);
+    });
+
+    [Fact]
+    public Task 一覧の読み直しに失敗しても絞り込みは使える() => OnUi(async () =>
+    {
+        foreach (var name in new[] { "りんご", "みかん" })
+        {
+            Main.StartRegister([Folder(name)]);
+            await Save();
+        }
+        Sql("ALTER TABLE asset_tags RENAME TO moved");
+        Main.TogglePin(Main.Categories.Single(c => c.Name == "衣装"));
+        Assert.Contains("asset_tags", Main.Status);
+        Main.SearchText = "りんご";
+        Assert.Equal("りんご", Assert.Single(Main.VisibleAssets).Info.Title);
+
+        // 登録画面を開けないときは、待っているものをやめて知らせる
+        Main.StartRegister([Folder("1"), Folder("2")]);
+        Assert.Null(Main.Editor);
+        Assert.Contains("2件の登録をやめました", Main.Status);
+        Sql("ALTER TABLE moved RENAME TO asset_tags");
+        Main.StartRegister([Folder("3")]);
+        Assert.Equal(("3", 0), (Main.Editor!.Title, Main.Editor.PendingCount));
+    });
+
+    [Fact]
+    public Task 開いているカテゴリは改名しても閉じない() => OnUi(() =>
+    {
+        var category = Main.Categories.Single(c => c.Name == "衣装");
+        category.IsExpanded = true;
+        Main.OpenManage(category, isDelete: false);
+        Main.Manage!.NewName = "服";
+        Main.Manage.RenameCommand.Execute(null);
+        Assert.True(Main.Categories.Single(c => c.Name == "服").IsExpanded);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task 途中で閉じようとしたら確認し_続けるなら中止してから閉じる() => OnUi(async () =>
+    {
+        var window = new MainWindow { DataContext = Main };
+        window.Show();
+        var folder = Folder("大きい");
+        for (var i = 0; i < 300; i++) File.WriteAllBytes(Path.Combine(folder, $"{i}.bin"), new byte[1 << 20]);
+        Main.StartRegister([folder]);
+        Main.Editor!.Category = "衣装";
+        var save = Main.Editor.SaveCommand.ExecuteAsync(null);
+        window.Close();
+        Assert.True(window.IsVisible);
+        Assert.Contains("途中", Main.ExitQuestion);
+        Assert.True(Main.CancelTop());
+        Assert.Equal("", Main.ExitQuestion);
+        Assert.True(Main.Editor.IsBusy);
+
+        Shell.OnExit = window.Exit;
+        window.Close();
+        await Main.ExitCommand.ExecuteAsync(null);
+        await save;
+        Assert.False(window.IsVisible);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(DataFolder, "assets")));
+    });
+
+    [Fact]
+    public Task 何もしていなければ確認せずに閉じる() => OnUi(() =>
+    {
+        var window = new MainWindow { DataContext = Main };
+        window.Show();
+        window.Close();
+        Assert.False(window.IsVisible);
+        return Task.CompletedTask;
+    });
+
+    // ---- BOOTHの取り直しと検索
+
+    private EditorViewModel Edit(AssetLibrary library, BoothClient booth, Asset? asset, Action<string>? closed = null) =>
+        new(library, booth, Path.Combine(DataFolder, "booth.json"), Shell, Log, asset, (_, message) => closed?.Invoke(message), _ => { }, () => { });
+
+    private static string Item(string name) => $$"""{"id":1234567,"name":"{{name}}","shop":{"name":"店"},"category":{"name":"3D衣装"},"tags":[],"images":[]}""";
+
+    [Fact]
+    public Task 取り直しを反映しなければ保存済みの商品情報は変わらない() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        var name = "旧名";
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(_ => Task.FromResult(Json(Item(name)))));
+        await booth.GetItemAsync(1234567);
+        var (asset, _) = await library.RegisterAsync(Folder("A"), StorageMode.Reference, new AssetInfo { Title = "旧名", Shop = "店", Category = "衣装", BoothId = 1234567 });
+        name = "新名";
+        var editor = Edit(library, booth, asset);
+        editor.RefreshCommand.Execute(null);
+        await WaitUntil(() => editor.IsComparing);
+        editor.DiscardChangesCommand.Execute(null);
+        editor.Memo = "メモ";
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("旧名", booth.FindItem(1234567)!.Name);
+    });
+
+    [Fact]
+    public Task 編集の保存を途中でやめても登録は保存済みと伝える() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        var (name, hold) = ("旧名", new TaskCompletionSource());
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(async request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith(".json", StringComparison.Ordinal)) await hold.Task;
+            return Json(Item(name));
+        }));
+        await booth.GetItemAsync(1234567);
+        var (asset, _) = await library.RegisterAsync(Folder("A"), StorageMode.Reference, new AssetInfo { Title = "旧名", Shop = "店", Category = "衣装", BoothId = 1234567 });
+        name = "新名";
+        var closed = "";
+        var editor = Edit(library, booth, asset, message => closed = message);
+        editor.RefreshCommand.Execute(null);
+        await WaitUntil(() => editor.IsComparing);
+        editor.Changes[0].IsChecked = true;
+        editor.ApplyChangesCommand.Execute(null);
+
+        var search = booth.SearchAsync("ほかの検索", CancellationToken.None); // 通信の順番を待たせる
+        await Task.Delay(100);
+        var save = editor.SaveCommand.ExecuteAsync(null);
+        await WaitUntil(() => editor.IsBusy);
+        editor.CancelCommand.Execute(null);
+        await save;
+        Assert.Equal("新名", library.Store.GetAssets().Single().Info.Title);
+        Assert.StartsWith("保存しましたが", closed);
+        hold.SetResult();
+        await Record.ExceptionAsync(() => search);
+    });
+
+    [Fact]
+    public Task 検索中に登録できなくてもブラウザで探せる() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(async _ => { await Task.Delay(Timeout.Infinite); return null!; }));
+        var editor = Edit(library, booth, null);
+        editor.SetSource(Directory.CreateDirectory(Path.Combine(Root, "src", "空のコート")).FullName);
+        await WaitUntil(() => editor.BoothMessage.Contains("探しています"));
+        editor.Category = "衣装";
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.NotEqual("", editor.Error);
+        Assert.Equal(("", true), (editor.BoothMessage, editor.CanSearchInBrowser));
+    });
+
+    private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+
+    private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => respond(request).WaitAsync(ct);
+    }
+
+    /// <summary>フォルダの選択を、途中で止めておける。</summary>
+    private sealed class PickingShell : IShell
+    {
+        public TaskCompletionSource<string?> Picked { get; } = new();
+        public Task<string?> PickFolderAsync(string title) => Picked.Task;
+        public Task<IReadOnlyList<string>> PickPackagesAsync() => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<string?> PickAssetFileAsync() => Picked.Task;
+        public Task<bool> LaunchFileAsync(string path) => Task.FromResult(true);
+        public Task<bool> OpenFolderAsync(string path) => Task.FromResult(true);
+        public Task<bool> OpenUrlAsync(Uri url) => Task.FromResult(true);
+        public void Exit() { }
+    }
+}
