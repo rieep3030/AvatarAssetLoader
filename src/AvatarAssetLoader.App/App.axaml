@@ -67,6 +67,18 @@
       <Setter Property="FontSize" Value="19" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <!-- 押したときに縮む割合。標準の2%では、小さいボタンの動きが見えないため -->
+    <Style Selector="Button:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.95)" />
+    </Style>
+    <Style Selector="MenuFlyoutPresenter">
+      <Style.Animations>
+        <Animation Duration="0:0:0.15" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
     <Style Selector="Button.danger">
       <Setter Property="Background" Value="#B3261E" />
       <Setter Property="Foreground" Value="White" />

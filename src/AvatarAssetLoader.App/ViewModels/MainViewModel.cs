@@ -39,9 +39,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isMissing;
     [ObservableProperty] private string _filesNote = "";
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DeleteExplanation))]
-    private AssetItem? _deleteTarget;
+    [ObservableProperty] private AssetItem? _deleteTarget;
 
     [ObservableProperty] private AssetItem? _selectedAsset;
 
@@ -90,6 +88,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string DeleteExplanation => DeleteTarget?.Asset.Storage == StorageMode.Reference
         ? "アセットの登録だけを削除します。参照先のファイルは残ります。"
         : "アセットの登録と管理フォルダ内のコピーを削除します。元のファイルは残ります。この操作は元に戻せません。";
+
+    // 閉じるときは知らせない。フェードの途中で文が変わるため
+    partial void OnDeleteTargetChanged(AssetItem? value) { if (value is not null) OnPropertyChanged(nameof(DeleteExplanation)); }
 
     private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || DeleteTarget is not null || Import.IsOpen;
 
