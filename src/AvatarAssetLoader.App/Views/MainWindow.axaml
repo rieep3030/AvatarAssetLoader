@@ -153,7 +153,7 @@
                   <Border Width="146" Height="146" CornerRadius="6" ClipToBounds="True" Background="{Binding Thumbnail}">
                     <Panel>
                       <TextBlock Text="{Binding Info.Category}" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      <v:AssetThumbnail Stretch="UniformToFill" />
+                      <v:AssetThumbnail Width="146" Height="146" Stretch="UniformToFill" />
                     </Panel>
                   </Border>
                   <TextBlock Text="{Binding Info.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,5,0,0" ToolTip.Tip="{Binding Info.Title}" />
