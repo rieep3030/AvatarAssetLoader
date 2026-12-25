@@ -11,6 +11,8 @@ public sealed class AssetThumbnail : Image
     private bool _visible;
     private int _generation;
 
+    protected override Size ArrangeOverride(Size finalSize) => finalSize;
+
     public AssetThumbnail()
     {
         EffectiveViewportChanged += (_, e) =>

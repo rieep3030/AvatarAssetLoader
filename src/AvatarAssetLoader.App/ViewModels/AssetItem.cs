@@ -59,7 +59,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
             using var buffer = new MemoryStream();
             stream.CopyTo(buffer);
             using var bitmap = Decode(buffer.ToArray());
-            using var preview = Resize(bitmap, 292);
+            using var preview = Resize(bitmap, 292); // 表示幅146の2倍
             using var encoded = preview.Encode(SKEncodedImageFormat.Png, 100);
             using var input = encoded.AsStream();
             return new Bitmap(input);
@@ -70,27 +70,33 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
         }
     }
 
+    private const int MaxWidth = 600; // 保存する画像の幅
+
     private static SKBitmap Decode(byte[] bytes)
     {
         const string error = "画像の形式またはサイズに対応していません。";
         using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data);
-        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
+        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp or SKEncodedImageFormat.Gif))
             throw new BoothException(error);
 
         var (w, h) = (codec.Info.Width, codec.Info.Height);
-        if (w <= 0 || h <= 0 || Math.Max(w, h) > 8192 || (long)w * h > 16_777_216 || Math.Max(w, h) > Math.Min(w, h) * 32)
+        if (w <= 0 || h <= 0 || Math.Max(w, h) > 8192 || (long)w * h > 40_000_000 || Math.Max(w, h) > Math.Min(w, h) * 32)
             throw new BoothException(error);
 
-        var bitmap = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+        // 対応する形式では復号時点で縮小する。目標の幅より小さくならない、最も小さい倍率を選ぶ。アニメーションは先頭フレームだけを使う。
+        var scaled = new SKSizeI(w, h);
+        if (codec.EncodedFormat != SKEncodedImageFormat.Webp && w > MaxWidth)
+            scaled = Enumerable.Range(1, 8).Select(n => codec.GetScaledDimensions(n / 8f)).First(s => s.Width >= MaxWidth);
+        var bitmap = new SKBitmap(new SKImageInfo(scaled.Width, scaled.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) == SKCodecResult.Success) return bitmap;
         bitmap.Dispose();
         throw new BoothException(error);
     }
 
-    private static SKBitmap Resize(SKBitmap bitmap, int limit)
+    private static SKBitmap Resize(SKBitmap bitmap, int maxWidth)
     {
-        var ratio = Math.Min(1, (double)limit / Math.Max(bitmap.Width, bitmap.Height));
+        var ratio = Math.Min(1, (double)maxWidth / bitmap.Width);
         var size = new SKSizeI(Math.Max(1, (int)(bitmap.Width * ratio)), Math.Max(1, (int)(bitmap.Height * ratio)));
         return bitmap.Resize(size, new SKSamplingOptions(SKCubicResampler.Mitchell))
             ?? throw new BoothException("画像を縮小できませんでした。");
@@ -99,7 +105,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
     public static byte[] ShrinkImage(byte[] image, bool compress = true)
     {
         try { return PrepareImage(image, compress); }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
+        catch (Exception ex) when (ex is not (BoothException or OperationCanceledException))
         {
             throw new BoothException("画像を処理できませんでした。", ex);
         }
@@ -110,8 +116,8 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
         using var bitmap = Decode(image);
         if (!compress) return image;
         // 起動時に同じWebPを再圧縮しない
-        if (image.Length >= 12 && image.AsSpan(8, 4).SequenceEqual("WEBP"u8) && Math.Max(bitmap.Width, bitmap.Height) <= 600) return image;
-        using var small = Resize(bitmap, 600);
+        if (image.Length >= 12 && image.AsSpan(8, 4).SequenceEqual("WEBP"u8) && bitmap.Width <= MaxWidth) return image;
+        using var small = Resize(bitmap, MaxWidth);
         using var result = small.Encode(SKEncodedImageFormat.Webp, 80);
         return result is not null && result.Size < image.Length ? result.ToArray() : image;
     }
