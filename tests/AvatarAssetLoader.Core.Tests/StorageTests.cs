@@ -11,7 +11,13 @@ public class StorageTests : TempFolder
 
     public StorageTests() => _library = new AssetLibrary(Path.Combine(Root, "data"));
 
-    protected override void BeforeDelete() => _library.Dispose();
+    protected override void BeforeDelete()
+    {
+        _library.Dispose();
+        // Windowsでは、読み取り専用のファイルが残っていると、後片付けで消せない
+        var kept = Path.Combine(Root, "outside", "keep.txt");
+        if (File.Exists(kept)) File.SetAttributes(kept, FileAttributes.Normal);
+    }
 
     private async Task<Asset> Register(string name, StorageMode mode = StorageMode.Copy)
     {
