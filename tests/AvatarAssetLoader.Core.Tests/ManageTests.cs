@@ -42,6 +42,55 @@ public class ManageTests : TempFolder
     }
 
     [Fact]
+    public void 絞り込まない項目の名前はカテゴリにもアバターにも使えない()
+    {
+        Add("コート", avatars: "ミナト");
+        Assert.Throws<LibraryException>(() => _store.RenameCategory("衣装", " すべて "));
+        Assert.Throws<LibraryException>(() => _store.AddCategory("すべて"));
+        Assert.Throws<LibraryException>(() => _store.RenameAvatar(AvatarId("ミナト"), "すべて"));
+        Assert.Throws<LibraryException>(() => Add("a", "すべて"));
+        Assert.Throws<LibraryException>(() => Add("b", avatars: "すべて"));
+        Assert.Throws<LibraryException>(() => Add("c", "アバター", "すべて"));
+        Assert.Single(_store.GetAssets());
+        Assert.Equal(["ミナト"], AvatarNames);
+        Assert.DoesNotContain("すべて", _store.GetCategories());
+    }
+
+    [Fact]
+    public void すでに使われていた名前は開くときに直す()
+    {
+        var path = Path.Combine(Root, "old.db");
+        using (var old = new LibraryStore(path)) old.Add(new Asset(Guid.NewGuid(), new AssetInfo { Title = "a", Category = "衣装", Avatars = ["ミナト"] }, StorageMode.Reference, "x", DateTime.UtcNow));
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                INSERT INTO categories SELECT 'すべて', sort_order, color, pinned FROM categories WHERE name = '衣装';
+                INSERT INTO categories SELECT 'すべて (2)', sort_order, color, pinned FROM categories WHERE name = '髪型';
+                UPDATE assets SET category = 'すべて';
+                UPDATE avatars SET name = 'すべて';
+                """;
+            command.ExecuteNonQuery();
+        }
+        using var store = new LibraryStore(path);
+        var info = Assert.Single(store.GetAssets()).Info;
+        Assert.Equal("すべて (3)", info.Category);
+        Assert.Equal(["すべて (2)"], info.Avatars);
+        Assert.DoesNotContain("すべて", store.GetCategories());
+    }
+
+    [Fact]
+    public void 新しいカテゴリは登録できたときだけ増える()
+    {
+        Add("本体", "アバター", "ミナト");
+        Assert.Throws<LibraryException>(() => Add("別の本体", "新しい分類", "ミナト"));
+        Assert.DoesNotContain("新しい分類", _store.GetCategories());
+        Add("a", "新しい分類");
+        Assert.Contains("新しい分類", _store.GetCategories());
+    }
+
+    [Fact]
     public void カテゴリの削除はアセットを移してから行う()
     {
         Add("コート");

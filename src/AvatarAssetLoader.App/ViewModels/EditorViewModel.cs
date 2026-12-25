@@ -702,7 +702,6 @@ public sealed partial class EditorViewModel : ObservableObject
         Error = "";
         try
         {
-            _library.Store.AddCategory(info.Category);
             if (_editing is not null)
             {
                 _library.Store.Update(_editing.Id, info);
@@ -773,6 +772,8 @@ public sealed partial class EditorViewModel : ObservableObject
         boothId = null;
         if (Title.Trim().Length == 0) return "名前を入力してください。";
         if (Category is null) return "カテゴリを選んでください。";
+        if (Category == LibraryStore.All || (IsAvatar ? AvatarName.Trim() == LibraryStore.All : Avatars.Any(a => a.IsChecked && a.Name == LibraryStore.All)))
+            return $"「{LibraryStore.All}」はカテゴリとアバターの名前に使えません。別の名前を入力してください。";
         if (IsAvatar && AvatarName.Trim().Length == 0) return "アバター名を入力してください。衣装などの対応アバターを選ぶときに使います。";
         if (BoothId.Trim().Length == 0) return null;
         if (BoothLink.ParseId(BoothId) is not { } id) return "BOOTHの商品ページのURLか、商品ID（数字）を入力してください。";

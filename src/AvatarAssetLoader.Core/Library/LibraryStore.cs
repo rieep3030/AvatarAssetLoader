@@ -7,6 +7,9 @@ namespace AvatarAssetLoader.Core.Library;
 public sealed class LibraryStore : IDisposable
 {
     public const string AvatarCategory = "アバター";
+
+    /// <summary>一覧の先頭に置く、絞り込まないときの項目。カテゴリとアバターの名前には使えない。</summary>
+    public const string All = "すべて";
     private const int SchemaVersion = 2;
 
     private readonly SqliteConnection _db;
@@ -19,6 +22,7 @@ public sealed class LibraryStore : IDisposable
         {
             _db.Open();
             Prepare(filePath);
+            FixReservedNames();
         }
         catch
         {
@@ -46,6 +50,23 @@ public sealed class LibraryStore : IDisposable
             """, transaction).ExecuteNonQuery();
         Command($"PRAGMA user_version = {SchemaVersion}", transaction).ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    // v0.8.0-pre.1までは「すべて」という名前を付けられ、付けると画面から操作できなくなった
+    private void FixReservedNames()
+    {
+        var categories = GetCategories();
+        if (categories.Contains(All)) RenameCategory(All, FreeName(categories));
+        var avatars = GetAvatars();
+        if (avatars.FirstOrDefault(a => a.Name == All) is { } avatar) RenameAvatar(avatar.Id, FreeName(avatars.Select(a => a.Name).ToList()));
+
+        static string FreeName(IReadOnlyList<string> used) => Enumerable.Range(2, used.Count + 1).Select(i => $"{All} ({i})").First(n => !used.Contains(n));
+    }
+
+    private static void CheckName(string name)
+    {
+        if (name.Length == 0) throw new LibraryException("新しい名前を入力してください。");
+        if (name == All) throw new LibraryException($"「{All}」は名前に使えません。別の名前を入力してください。");
     }
 
     /// <summary>形式を変える前の控えを作る。前の版へ戻すときに使う。</summary>
@@ -142,7 +163,7 @@ public sealed class LibraryStore : IDisposable
     {
         newName = newName.Trim();
         CheckCategoryChange(name);
-        if (newName.Length == 0) throw new LibraryException("新しい名前を入力してください。");
+        CheckName(newName);
         if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」はすでにあります。まとめたいときは、「{name}」を削除して、移動先に「{newName}」を選んでください。");
 
         using var transaction = _db.BeginTransaction();
@@ -178,7 +199,7 @@ public sealed class LibraryStore : IDisposable
     public void RenameAvatar(Guid id, string newName)
     {
         newName = newName.Trim();
-        if (newName.Length == 0) throw new LibraryException("新しい名前を入力してください。");
+        CheckName(newName);
 
         using var transaction = _db.BeginTransaction();
         (string, object?)[] parameters = [("$id", id.ToString()), ("$name", newName)];
@@ -203,9 +224,11 @@ public sealed class LibraryStore : IDisposable
         Command("DELETE FROM avatars WHERE id = $id", null, ("$id", id.ToString())).ExecuteNonQuery();
     }
 
+    /// <summary>登録する。まだないカテゴリなら、一緒に追加する。</summary>
     public void Add(Asset asset)
     {
         using var transaction = _db.BeginTransaction();
+        InsertCategory(asset.Info.Category, transaction);
         Command("""
             INSERT INTO assets (id, title, shop, category, booth_id, storage_mode, reference_path, memo, created_at)
             VALUES ($id, $title, $shop, $category, $booth, $mode, $path, $memo, $created)
@@ -217,6 +240,7 @@ public sealed class LibraryStore : IDisposable
     public void Update(Guid id, AssetInfo info)
     {
         using var transaction = _db.BeginTransaction();
+        InsertCategory(info.Category, transaction);
         Command("UPDATE assets SET title = $title, shop = $shop, category = $category, booth_id = $booth, memo = $memo WHERE id = $id", transaction, InfoParameters(id, info)).ExecuteNonQuery();
         Command("DELETE FROM asset_tags WHERE asset_id = $id; DELETE FROM asset_avatars WHERE asset_id = $id", transaction, ("$id", id.ToString())).ExecuteNonQuery();
         WriteRelations(id, info, transaction);
@@ -253,6 +277,7 @@ public sealed class LibraryStore : IDisposable
             return;
         }
 
+        CheckName(name);
         // 同じ名前が既にあればそれと結び付け、なければ今の名前を変える。改名は紐付く衣装すべてに反映される
         var existing = Command("SELECT asset_id FROM avatars WHERE name = $name", transaction, ("$name", name)).ExecuteScalar();
         if (existing is string owner && owner != id.ToString()) throw new LibraryException($"アバター「{name}」は、すでに別のアセットとして登録されています。");
@@ -271,11 +296,17 @@ public sealed class LibraryStore : IDisposable
         Command("UPDATE avatars SET asset_id = $id, name = $name WHERE name = $name", transaction, idParameter, ("$name", name)).ExecuteNonQuery();
     }
 
-    private void EnsureAvatar(string name, SqliteTransaction transaction) =>
+    private void EnsureAvatar(string name, SqliteTransaction transaction)
+    {
+        CheckName(name);
         Command("INSERT OR IGNORE INTO avatars (id, name) VALUES ($avatar, $name)", transaction, ("$avatar", Guid.NewGuid().ToString()), ("$name", name)).ExecuteNonQuery();
+    }
 
-    private void InsertCategory(string name, SqliteTransaction transaction) =>
+    private void InsertCategory(string name, SqliteTransaction transaction)
+    {
+        CheckName(name);
         Command("INSERT OR IGNORE INTO categories (name, sort_order, color) SELECT $name, COALESCE(MAX(sort_order), 0) + 1, COALESCE(MAX(color), -1) + 1 FROM categories", transaction, ("$name", name)).ExecuteNonQuery();
+    }
 
     private static (string, object?)[] InfoParameters(Guid id, AssetInfo info) =>
         [("$id", id.ToString()), ("$title", info.Title), ("$shop", info.Shop), ("$category", info.Category), ("$booth", info.BoothId), ("$memo", info.Memo)];
