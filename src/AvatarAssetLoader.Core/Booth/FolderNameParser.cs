@@ -227,7 +227,7 @@ public sealed partial class AvatarNames
     [GeneratedRegex("^" + Gap + "([ぁ-んァ-ヶー一-龠]{2,})(?=$|[-/／〉）)」』:：]|\\s+[-/／])")]
     private static partial Regex JapaneseAfterRegex();
 
-    [GeneratedRegex("([ぁ-んァ-ヶー一-龠]{2,})(?=$|[-/／〉）)」』:：]|\\s+[-/／])" + Gap + "$")]
+    [GeneratedRegex("([ぁ-んァ-ヶー一-龠]{2,})" + Gap + "$")]
     private static partial Regex JapaneseBeforeRegex();
 
     [GeneratedRegex("^(ver|version|original|free|sale|off|model|avatar|vrchat|vrc|vrm|quest|unity|the|and|for|character|body|outfit|costume|dress|physbone|full|set|pack|clothes|clothing|shop)$|キャラクター|素体|衣装|オリジナル|モデル|アバター|無料|対応|公式", RegexOptions.IgnoreCase)]

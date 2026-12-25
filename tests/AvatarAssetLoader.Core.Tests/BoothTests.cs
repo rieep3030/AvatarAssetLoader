@@ -241,6 +241,7 @@ public sealed class BoothTests : TempFolder
     [Theory]
     [InlineData("ミナト", "ミナト Minato / オリジナル3Dモデル", "Minato")]
     [InlineData("ミナト", "Minato〈ミナト〉", "Minato")]
+    [InlineData("Minato", "ミナト Minato", "ミナト")]
     [InlineData("Minato", "オリジナル3Dモデル「minato」-ミナト-", "ミナト")]
     [InlineData("ミナト", "ミナト / ver.2.5", null)]
     [InlineData("Minato", "オリジナル3Dモデル Minato", null)]

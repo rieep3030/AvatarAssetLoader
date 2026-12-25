@@ -167,7 +167,7 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool HasCandidates => UseBooth && Candidates.Count > 0 && Picked is null && !IsFetching;
     public bool CanUndo => Picked is not null && _filled is not null && !IsFetching;
     public bool CanRefresh => UseBooth && !IsFetching && Picked is not null && Picked.Id == _editing?.Info.BoothId;
-    public bool CanSearchInBrowser => IsAutoFailed || !UseBooth || (!IsNew && BoothId.Trim().Length == 0);
+    public bool CanSearchInBrowser => IsAutoFailed || !UseBooth || ((!IsNew || IdCandidates.Count > 0) && BoothId.Trim().Length == 0);
 
     public bool HasPending => PendingCount > 0;
     public string PendingNote => $"登録待ち: あと{PendingCount}件";
@@ -690,6 +690,7 @@ public sealed partial class EditorViewModel : ObservableObject
         IdCandidates.Clear();
         if (hint.IdCandidates.Count != 1)
             foreach (var id in hint.IdCandidates.Concat(hint.OptionalIds)) IdCandidates.Add(id);
+        OnPropertyChanged(nameof(CanSearchInBrowser));
 
         if (!UseBooth) return;
         if (hint.IdCandidates.Count == 1) StartFetch(hint.IdCandidates[0]);
