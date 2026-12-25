@@ -75,14 +75,16 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
         const string error = "画像の形式またはサイズに対応していません。";
         using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data);
-        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
+        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp or SKEncodedImageFormat.Gif))
             throw new BoothException(error);
 
         var (w, h) = (codec.Info.Width, codec.Info.Height);
-        if (w <= 0 || h <= 0 || Math.Max(w, h) > 8192 || (long)w * h > 16_777_216 || Math.Max(w, h) > Math.Min(w, h) * 32)
+        if (w <= 0 || h <= 0 || Math.Max(w, h) > 8192 || (long)w * h > 40_000_000 || Math.Max(w, h) > Math.Min(w, h) * 32)
             throw new BoothException(error);
 
-        var bitmap = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+        // 対応する形式では復号時点で縮小する。アニメーションは先頭フレームだけを使う。
+        var scaled = codec.EncodedFormat == SKEncodedImageFormat.Webp ? new SKSizeI(w, h) : codec.GetScaledDimensions(Math.Min(1f, 600f / Math.Max(w, h)));
+        var bitmap = new SKBitmap(new SKImageInfo(scaled.Width, scaled.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) == SKCodecResult.Success) return bitmap;
         bitmap.Dispose();
         throw new BoothException(error);
@@ -99,7 +101,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
     public static byte[] ShrinkImage(byte[] image, bool compress = true)
     {
         try { return PrepareImage(image, compress); }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
+        catch (Exception ex) when (ex is not (BoothException or OperationCanceledException))
         {
             throw new BoothException("画像を処理できませんでした。", ex);
         }

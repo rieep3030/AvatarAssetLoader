@@ -756,6 +756,10 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             _fetchCancel?.Cancel();
         }
+        catch (Exception ex)
+        {
+            _log.Warning("Image fetch failed after registration.", ex);
+        }
     }
 
     private string? Validate(out int? boothId)
