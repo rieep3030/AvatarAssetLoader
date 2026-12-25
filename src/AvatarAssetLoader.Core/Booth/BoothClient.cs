@@ -22,7 +22,7 @@ public sealed record BoothItem(int Id, string Name, string Shop, string Category
     {
         string[] texts = [Name, .. Tags, .. Variations ?? []];
         return names.Where(n => aliases.Aliases(n).Any(a => texts.Any(t => BoothLink.ContainsName(t, a))
-            || (!Ambiguous.Contains(a) && BoothLink.ContainsName(Description, a)))).ToList();
+            || (!Ambiguous.Contains(a) && BoothLink.ContainsName(Description, a, isSentence: true)))).ToList();
     }
 }
 

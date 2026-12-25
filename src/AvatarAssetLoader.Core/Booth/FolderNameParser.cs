@@ -86,7 +86,7 @@ public static partial class FolderNameParser
     [GeneratedRegex(@"((?<![A-Za-z0-9.])b)?(?<![0-9.])(?<id>[0-9]{6,8})(?![0-9.])", RegexOptions.IgnoreCase)]
     private static partial Regex EmbeddedIdRegex();
 
-    [GeneratedRegex(@"(?<![A-Za-z])v(er)?\.?\s?[0-9]+([._][0-9]+)*", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![A-Za-z])v(er)?\.?\s?[0-9]+([._][0-9]+)*([a-z](?![A-Za-z0-9]))?", RegexOptions.IgnoreCase)]
     private static partial Regex VersionRegex();
 
     [GeneratedRegex(@"[\s_\-\[\]()【】（）「」『』]+")]
@@ -214,22 +214,24 @@ public sealed partial class AvatarNames
     private static string Squash(string name) => name.Replace(" ", "").Replace("　", "");
 
     private const string Gap = @"[\s\-/／〈〉（）()「」『』:：]*";
+    private const string GapBefore = @"[\s\-/／〈〉（）()」』:：]*"; // 「の前は、「ケモノ「Minato」」のように種類を表す語が多い
+    private const string End = @"(?=$|[-/／〉）)」』:：]|\s+(?:[-/／]|オリジナル|ver))";
 
     [GeneratedRegex("(用|対応|専用)$")]
     private static partial Regex SuffixRegex();
 
-    [GeneratedRegex("^" + Gap + "([A-Za-z]{3,})(?=$|[-/／〉）)」』:：]|\\s+[-/／])")]
+    [GeneratedRegex("^" + Gap + "([A-Za-z]{3,})" + End, RegexOptions.IgnoreCase)]
     private static partial Regex EnglishAfterRegex();
 
-    [GeneratedRegex("(?<![A-Za-z0-9])([A-Za-z]{3,})" + Gap + "$")]
+    [GeneratedRegex("(?<![A-Za-z0-9])([A-Za-z]{3,})" + GapBefore + "$")]
     private static partial Regex EnglishBeforeRegex();
 
-    [GeneratedRegex("^" + Gap + "([ぁ-んァ-ヶー一-龠]{2,})(?=$|[-/／〉）)」』:：]|\\s+[-/／])")]
+    [GeneratedRegex("^" + Gap + "([ぁ-んァ-ヶー一-龠]{2,})" + End, RegexOptions.IgnoreCase)]
     private static partial Regex JapaneseAfterRegex();
 
-    [GeneratedRegex("([ぁ-んァ-ヶー一-龠]{2,})" + Gap + "$")]
+    [GeneratedRegex("([ぁ-んァ-ヶー一-龠]{2,})" + GapBefore + "$")]
     private static partial Regex JapaneseBeforeRegex();
 
-    [GeneratedRegex("^(ver|version|original|free|sale|off|model|avatar|vrchat|vrc|vrm|quest|unity|the|and|for|character|body|outfit|costume|dress|physbone|full|set|pack|clothes|clothing|shop)$|キャラクター|素体|衣装|オリジナル|モデル|アバター|無料|対応|公式", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(ver|version|original|free|sale|off|model|avatar|vrchat|vrc|vrm|vroid|blender|quest|unity|the|and|for|character|body|outfit|costume|dress|physbone|full|set|pack|clothes|clothing|shop)$|キャラクター|素体|衣装|オリジナル|モデル|アバター|無料|対応|公式", RegexOptions.IgnoreCase)]
     private static partial Regex NotNameRegex();
 }

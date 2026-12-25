@@ -260,6 +260,11 @@ public sealed class BoothTests : TempFolder
     [InlineData("ミナト", "ミナト - PhysBone", null)]
     [InlineData("Minato", "Minato - キャラクター", null)]
     [InlineData("ミナト", "別の名前", null)]
+    [InlineData("ミナト", "ミナト Minato オリジナル3Dモデル", "Minato")]
+    [InlineData("ミナト", "ミナト Minato ver1.0", "Minato")]
+    [InlineData("Minato", "ケモノ「Minato」", null)]
+    [InlineData("ミナト", "VRoid「ミナト」", null)]
+    [InlineData("ミナト", "Blender ミナト", null)]
     public void 商品名から別の表記を読む(string name, string title, string? expected) =>
         Assert.Equal(expected is null ? [name] : [name, expected], new AvatarNames([(name, title)]).Aliases(name));
 
@@ -267,6 +272,7 @@ public sealed class BoothTests : TempFolder
     [InlineData("萌え", "萌", false)]
     [InlineData("萌専用", "萌", true)]
     [InlineData("しおり", "しお", false)]
+    [InlineData("しおちゃん用", "しお", true)]
     [InlineData("しお対応", "しお", true)]
     [InlineData("アリス対応", "アリス", true)]
     [InlineData("アリスト", "アリス", false)]
@@ -276,7 +282,21 @@ public sealed class BoothTests : TempFolder
     [InlineData("【雪】対応", "雪", true)]
     [InlineData("Alice対応", "Alice", true)]
     [InlineData("a", "", false)]
-    public void アバター名が単語として含まれるか(string text, string name, bool expected) => Assert.Equal(expected, BoothLink.ContainsName(text, name));
+    public void アバター名が単語として含まれるか(string text, string name, bool expected) => Assert.Equal(expected, BoothLink.ContainsName(text, name, isSentence: true));
+
+    [Theory]
+    [InlineData("しなのちゃん用ドレス", "しなの")]
+    [InlineData("しなのver", "しなの")]
+    [InlineData("衣装しなの対応", "しなの")]
+    [InlineData("桔梗セット", "桔梗")]
+    [InlineData("愛莉と桔梗に対応", "愛莉")]
+    public void 商品名とタグでは短い名前も続けて書いたまま探す(string text, string name)
+    {
+        var aliases = new AvatarNames([(name, null)]);
+        Assert.Equal([name], new BoothItem(1, text, "", "", [], null).FindAvatars([name], aliases));
+        Assert.Equal([name], new BoothItem(1, "a", "", "", [text], null).FindAvatars([name], aliases));
+        Assert.Empty(new BoothItem(1, "a", "", "", [], null) { Description = name + "えの服" }.FindAvatars([name], aliases));
+    }
 
     [Fact]
     public async Task 商品ページからアバターを探す()
