@@ -23,7 +23,7 @@
       </StackPanel>
 
       <TextBlock Text="{Binding OldExplanation}" TextWrapping="Wrap" IsVisible="{Binding IsAskingDelete}" />
-      <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <ContentControl Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
       <StackPanel Spacing="6" IsVisible="{Binding IsBusy}">
         <TextBlock Text="{Binding Progress}" TextTrimming="CharacterEllipsis" />
         <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsAskingDelete}" />

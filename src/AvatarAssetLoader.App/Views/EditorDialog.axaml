@@ -31,7 +31,7 @@
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
-        <Border Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Error}" /></Border>
+        <ContentControl Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
         <TextBlock Text="{Binding Progress}" TextTrimming="CharacterEllipsis" IsVisible="{Binding IsBusy}" />
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
@@ -85,7 +85,7 @@
                           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                           <TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Button Grid.Column="2" Content="この商品を選ぶ" CommandParameter="{Binding}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseCommand}" />
+                        <Button Grid.Column="2" Content="選ぶ" CommandParameter="{Binding}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).ChooseCommand}" />
                       </Grid>
                     </Border>
                   </DataTemplate>

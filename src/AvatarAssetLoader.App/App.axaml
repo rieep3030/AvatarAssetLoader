@@ -96,6 +96,19 @@
       <Setter Property="Foreground" Value="{DynamicResource Warn}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
+    <!-- エラーなどのお知らせ。先頭にアイコンを付ける -->
+    <Style Selector="ContentControl.warn">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Classes="warn">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <Path Data="{StaticResource Icon.info}" Fill="{DynamicResource Warn}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Top" Margin="0,1,0,0" />
+              <TextBlock Grid.Column="1" Text="{TemplateBinding Content}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" />
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
     <Style Selector="Border.dialog">
       <Setter Property="Background" Value="{DynamicResource Surface}" />
       <Setter Property="CornerRadius" Value="10" />

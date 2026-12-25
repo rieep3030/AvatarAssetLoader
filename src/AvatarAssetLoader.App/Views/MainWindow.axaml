@@ -183,12 +183,15 @@
               <TextBlock Classes="muted" Text="{Binding BoothLabel}" />
               <TextBlock Classes="muted" Text="{Binding StorageLabel}" TextWrapping="Wrap" />
             </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="編集" Command="{Binding EditCommand}" />
-              <Button Content="フォルダを開く" Command="{Binding OpenFolderCommand}" IsEnabled="{Binding !IsMissing}" />
-              <Button Content="削除" Command="{Binding AskDeleteCommand}" />
-              <Button Content="BOOTH" ToolTip.Tip="商品ページをブラウザで開く" Command="{Binding OpenBoothPageCommand}" IsVisible="{Binding SelectedAsset.HasBooth, FallbackValue=False}" />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="編集" Command="{Binding EditCommand}" />
+                <Button Content="フォルダを開く" Command="{Binding OpenFolderCommand}" IsEnabled="{Binding !IsMissing}" />
+                <!-- 英字だけだと低くなるため、隣のボタンに高さを合わせる -->
+                <Button Content="BOOTH" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="商品ページをブラウザで開く" Command="{Binding OpenBoothPageCommand}" IsVisible="{Binding SelectedAsset.HasBooth, FallbackValue=False}" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="danger" Background="#CCB3261E" Content="削除" Command="{Binding AskDeleteCommand}" />
+            </Grid>
             <StackPanel DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem" IsVisible="{Binding HasAvatars, FallbackValue=False}">
               <TextBlock Classes="section" Text="対応アバター" />
               <ItemsControl ItemsSource="{Binding Info.Avatars}">
