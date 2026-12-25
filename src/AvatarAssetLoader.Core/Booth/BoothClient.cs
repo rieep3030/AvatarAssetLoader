@@ -13,12 +13,16 @@ public sealed record BoothItem(int Id, string Name, string Shop, string Category
     /// <summary>対応アバターを探すための商品説明。取得した直後だけ持ち、保存しない。</summary>
     [JsonIgnore] public string Description { get; init; } = "";
 
+    private static readonly HashSet<string> Ambiguous = new(StringComparer.OrdinalIgnoreCase)
+        { "Lime", "Plum", "Platinum", "Chocolat", "此方", "彼方" };
+
     /// <summary>商品ページに名前があるアバター。</summary>
     /// <param name="aliases">日本語名と英語名の対応。どちらかがあればよい。</param>
     public IReadOnlyList<string> FindAvatars(IEnumerable<string> names, AvatarNames aliases)
     {
-        string[] texts = [Name, Description, .. Tags, .. Variations ?? []];
-        return names.Where(n => aliases.Aliases(n).Any(a => texts.Any(t => BoothLink.ContainsName(t, a)))).ToList();
+        string[] texts = [Name, .. Tags, .. Variations ?? []];
+        return names.Where(n => aliases.Aliases(n).Any(a => texts.Any(t => BoothLink.ContainsName(t, a))
+            || (!Ambiguous.Contains(a) && BoothLink.ContainsName(Description, a, isSentence: true)))).ToList();
     }
 }
 
@@ -45,8 +49,10 @@ public sealed partial class BoothClient : IDisposable
     private readonly HttpClient _json;
     private readonly HttpClient _image;
     private readonly Dictionary<int, BoothItem> _recent = []; // 保存しない商品説明を、使っている間だけ持つ
+    private readonly Dictionary<string, string> _rejected = []; // 受け付けなかった画像と、その理由。何度も取り直さないため
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private DateTime _nextRequest = DateTime.MinValue;
+    private readonly System.Diagnostics.Stopwatch _sinceRequest = new();
+    private readonly HttpMessageHandler _handler;
 
     /// <param name="folder">取得した情報と画像の保存先。</param>
     /// <param name="handler">テストで通信を置き換えるときに指定する。</param>
@@ -56,7 +62,7 @@ public sealed partial class BoothClient : IDisposable
         _folder = folder;
         _shrink = shrink ?? (image => image);
         _interval = interval ?? DefaultInterval;
-        handler ??= new SocketsHttpHandler { UseCookies = false };
+        _handler = handler ??= new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false };
         _json = Create(handler, MaxJsonBytes);
         _image = Create(handler, MaxImageBytes);
     }
@@ -77,6 +83,7 @@ public sealed partial class BoothClient : IDisposable
     /// </summary>
     public async Task<IReadOnlyList<BoothCandidate>> SearchAsync(string words, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(words)) return [];
         await _gate.WaitAsync(ct);
         try
         {
@@ -111,7 +118,7 @@ public sealed partial class BoothClient : IDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            await WriteAsync(ImagePath(id), _shrink(image), ct);
+            await WriteAsync(ImagePath(id), await Task.Run(() => _shrink(image), ct), ct);
         }
         finally
         {
@@ -130,13 +137,14 @@ public sealed partial class BoothClient : IDisposable
             await _gate.WaitAsync(ct);
             try
             {
+                if (new FileInfo(path).Length > MaxImageBytes) continue;
                 var image = await File.ReadAllBytesAsync(path, ct);
-                var small = _shrink(image);
+                var small = await Task.Run(() => _shrink(image), ct);
                 if (small.Length >= image.Length) continue;
                 await WriteAsync(path, small, ct);
                 count++;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BoothException or ArgumentException or InvalidOperationException or OverflowException)
             {
                 // 次に起動したときに、もう一度試す
             }
@@ -206,7 +214,16 @@ public sealed partial class BoothClient : IDisposable
             if (FindImage(item.Id) is { } saved) return saved;
             if (ImageUri(item.ImageUrl) is not { } url) return null;
 
-            await WriteAsync(ImagePath(item.Id), _shrink(await DownloadAsync(_image, url, ct)), ct);
+            if (_rejected.TryGetValue(url.AbsoluteUri, out var reason)) throw new BoothException(reason);
+            var bytes = await DownloadAsync(_image, url, ct);
+            byte[] image;
+            try { image = await Task.Run(() => _shrink(bytes), ct); }
+            catch (BoothException ex)
+            {
+                _rejected[url.AbsoluteUri] = ex.Message;
+                throw;
+            }
+            await WriteAsync(ImagePath(item.Id), image, ct);
             return ImagePath(item.Id);
         }
         finally
@@ -219,6 +236,7 @@ public sealed partial class BoothClient : IDisposable
     {
         _json.Dispose();
         _image.Dispose();
+        _handler.Dispose();
     }
 
     private async Task<BoothItem> DownloadItemAsync(int id, CancellationToken ct) =>
@@ -237,7 +255,7 @@ public sealed partial class BoothClient : IDisposable
     {
         var html = Encoding.UTF8.GetString(await DownloadAsync(_json, BoothLink.SearchPage(words), ct));
         // 商品がないページと、形式が変わって読めないページを区別する
-        var cards = html.Split("<li class=\"item-card").Skip(1).Take(MaxCandidates).ToList();
+        var cards = html.Split("<li class=\"item-card", MaxCandidates + 2).Skip(1).Take(MaxCandidates).ToList();
         if (cards.Count == 0) return html.Contains("商品は見つかりませんでした", StringComparison.Ordinal) ? [] : throw new BoothException(SearchChanged);
 
         var found = cards.Select(ParseCard).OfType<BoothCandidate>().ToList();
@@ -246,41 +264,56 @@ public sealed partial class BoothClient : IDisposable
 
     private static BoothCandidate? ParseCard(string card)
     {
+        if (card.Length > 65536) card = card[..65536];
         if (!int.TryParse(CardIdRegex().Match(card).Groups[1].Value, out var id)) return null;
         var name = Read(CardNameRegex());
-        return name.Length == 0 ? null : new BoothCandidate(id, name, Read(CardShopRegex()), Read(CardCategoryRegex()), Read(CardImageRegex()) is { Length: > 0 } image ? image : null);
+        return name.Length is 0 or > 512 ? null : new BoothCandidate(id, name, Read(CardShopRegex()), Read(CardCategoryRegex()), Read(CardImageRegex()) is { Length: > 0 } image ? image : null);
 
-        string Read(Regex regex) => WebUtility.HtmlDecode(regex.Match(card).Groups[1].Value).Trim();
+        string Read(Regex regex)
+        {
+            var value = WebUtility.HtmlDecode(regex.Match(card).Groups[1].Value).Trim();
+            return value.Length <= 2048 ? value : "";
+        }
     }
 
     private const string SearchChanged = "BOOTHの検索結果を読み取れませんでした。BOOTHのページの形式が変わった可能性があります。";
 
-    [GeneratedRegex("data-product-id=\"([0-9]{1,8})\"")]
+    [GeneratedRegex("data-product-id=\"([0-9]{1,8})\"", RegexOptions.NonBacktracking)]
     private static partial Regex CardIdRegex();
 
-    [GeneratedRegex("item-card__title-anchor[^>]*>([^<]*)<")]
+    [GeneratedRegex("item-card__title-anchor[^>]*>([^<]*)<", RegexOptions.NonBacktracking)]
     private static partial Regex CardNameRegex();
 
-    [GeneratedRegex("class=\"item-card__shop-name\"[^>]*>([^<]*)<")]
+    [GeneratedRegex("class=\"item-card__shop-name\"[^>]*>([^<]*)<", RegexOptions.NonBacktracking)]
     private static partial Regex CardShopRegex();
 
-    [GeneratedRegex("item-card__category-anchor[^>]*>([^<]*)<")]
+    [GeneratedRegex("item-card__category-anchor[^>]*>([^<]*)<", RegexOptions.NonBacktracking)]
     private static partial Regex CardCategoryRegex();
 
-    [GeneratedRegex("data-original=\"([^\"]+)\"")]
+    [GeneratedRegex("data-original=\"([^\"]+)\"", RegexOptions.NonBacktracking)]
     private static partial Regex CardImageRegex();
 
     private async Task<byte[]> DownloadAsync(HttpClient client, Uri url, CancellationToken ct)
     {
-        var wait = _nextRequest - DateTime.UtcNow;
+        var wait = _sinceRequest.IsRunning ? _interval - _sinceRequest.Elapsed : TimeSpan.Zero;
         if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
         try
         {
             using var response = await client.GetAsync(url, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) throw new BoothException("指定したIDの商品が見つかりませんでした。非公開または販売終了の可能性があります。", Status(response));
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                var message = client == _image ? "商品の画像が見つかりませんでした。"
+                    : url.AbsolutePath.EndsWith(".json", StringComparison.Ordinal) ? "指定したIDの商品が見つかりませんでした。非公開または販売終了の可能性があります。"
+                    : "BOOTHの検索ページが見つかりませんでした。";
+                throw new BoothException(message, Status(response));
+            }
             if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new BoothException("BOOTHへのアクセスが一時的に制限されています。少し時間をおいてお試しください。", Status(response));
             if (!response.IsSuccessStatusCode) throw new BoothException($"BOOTHから取得できませんでした（HTTP {(int)response.StatusCode}）。", Status(response));
             return await response.Content.ReadAsByteArrayAsync(ct);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            throw new BoothException(client == _image ? "画像が10MBを超えています。" : "BOOTHの応答が2MBを超えています。", ex);
         }
         catch (HttpRequestException ex)
         {
@@ -292,7 +325,7 @@ public sealed partial class BoothClient : IDisposable
         }
         finally
         {
-            _nextRequest = DateTime.UtcNow + _interval;
+            _sinceRequest.Restart();
         }
     }
 
@@ -313,7 +346,7 @@ public sealed partial class BoothClient : IDisposable
             var image = Items(root, "images").Select(i => Text(i, "original")).FirstOrDefault(i => i is not null);
             return new BoothItem(id, name, Text(Child(root, "shop"), "name") ?? "", Text(Child(root, "category"), "name") ?? "", tags, image, variations) { Description = Text(root, "description") ?? "" };
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             throw new BoothException(FormatChanged, ex);
         }
@@ -325,10 +358,26 @@ public sealed partial class BoothClient : IDisposable
         parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : default;
 
     private static string? Text(JsonElement parent, string name) =>
-        Child(parent, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+        Child(parent, name) is { ValueKind: JsonValueKind.String } value
+            ? Limit(value, name) : null;
+
+    // 1つの項目がおかしいだけで、商品全体を読めなくしない。長い文字は切り詰め、読めない文字やURLは、ないものとして扱う
+    private static string? Limit(JsonElement element, string name)
+    {
+        string value;
+        try { value = element.GetString()!; }
+        catch (InvalidOperationException) { return null; }
+
+        if (name == "original") return value.Length > 2048 ? null : value;
+        var max = name == "description" ? 65536 : 512;
+        if (value.Length <= max) return value;
+        return value[..(char.IsHighSurrogate(value[max - 1]) ? max - 1 : max)];
+    }
 
     private static IEnumerable<JsonElement> Items(JsonElement parent, string name) =>
-        Child(parent, name) is { ValueKind: JsonValueKind.Array } value ? value.EnumerateArray() : [];
+        Child(parent, name) is { ValueKind: JsonValueKind.Array } value
+            ? value.EnumerateArray().Take(512)
+            : [];
 
     // ---- 保存
 
@@ -341,7 +390,7 @@ public sealed partial class BoothClient : IDisposable
         {
             return File.Exists(ItemPath(id)) ? JsonSerializer.Deserialize<BoothItem>(File.ReadAllBytes(ItemPath(id))) : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return null; // 壊れていたら取得し直す
         }

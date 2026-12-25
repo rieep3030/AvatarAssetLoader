@@ -20,7 +20,8 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     private readonly CancellationTokenSource _closing = new();
     private CancellationTokenSource? _download;
     private UpdateInfo? _found;
-    private bool _isWaiting; // ほかの画面が閉じるのを待っている
+    private UpdateStep? _pendingResult;
+    private bool _pendingFound;
     private string _checkResult = "";
 
     [ObservableProperty]
@@ -62,7 +63,13 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     public bool CanOpenPage => IsFound && !IsInstalled;
     public bool CanRetry => IsFailed;
 
-    public string Heading => IsDone ? "アップデートが完了しました！" : "アップデートを確認しました！";
+    public string Heading => Step switch
+    {
+        UpdateStep.Done => "アップデートが完了しました！",
+        UpdateStep.Failed => "アップデートできませんでした",
+        UpdateStep.Downloading => "アップデートしています…",
+        _ => "アップデートを確認しました！"
+    };
     public string VersionLabel => IsDone ? (Previous.Length > 0 ? $"{Previous} → {Version}" : Version)
         : _found is null ? $"現在のバージョン: {Version}" : $"{_found.Version}（現在は {Version}）";
     public string Explanation => IsInstalled
@@ -127,7 +134,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(VersionLabel));
             _checkResult = _found is null ? "最新です！" : $"{_found.Version} にアップデートできます！";
             _log.Info($"Update checked. found={_found?.Version.ToString() ?? "none"}");
-            if (_found is null) return;
+            if (_found is null) { _pendingFound = false; return; }
             Show(UpdateStep.Found, isManual);
         }
         catch (UpdateException ex)
@@ -148,19 +155,29 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     /// <summary>ほかの画面を開いていなければ出す。開いていれば、閉じるまで待つ。</summary>
     private void Show(UpdateStep step, bool isManual = false)
     {
-        _isWaiting = IsOpen || _isBusy() || (_isInSettings() && !isManual);
-        if (!IsOpen)
-        {
-            Step = step;
-            if (step != UpdateStep.Failed) Error = ""; // 閉じるときに消すと、フェードの途中で画面が縮む
-        }
-        if (!_isWaiting) IsOpen = true;
+        if (step == UpdateStep.Found) _pendingFound = true;
+        else _pendingResult = step;
+        ShowNext(isManual);
     }
 
-    /// <summary>ほかの画面が閉じたときに呼ぶ。</summary>
-    public void ShowWaiting()
+    public void ShowWaiting() => ShowNext(false);
+
+    private void ShowNext(bool isManual)
     {
-        if (_isWaiting && !IsOpen) Show(Step);
+        if (IsOpen || _isBusy() || (!isManual && _isInSettings())) return;
+        if (_pendingResult is { } result)
+        {
+            _pendingResult = null;
+            Step = result;
+        }
+        else if (_pendingFound && _found is not null)
+        {
+            _pendingFound = false;
+            Step = UpdateStep.Found;
+        }
+        else return;
+        if (!IsFailed) Error = "";
+        IsOpen = true;
     }
 
     /// <summary>「後で」「閉じる」とEsc。ダウンロード中なら取り消す。</summary>
@@ -174,8 +191,6 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         }
         IsOpen = false;
         // 更新内容などを出している間に見つかっていれば、続けて知らせる
-        if (!_isWaiting) return;
-        Step = UpdateStep.Found;
         ShowWaiting();
     }
 
@@ -191,6 +206,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     private async Task Install()
     {
         if (IsDownloading) return;
+        _pendingFound = false;
         (Error, Progress, Step) = ("", 0, UpdateStep.Downloading);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         _download = cancel;
@@ -214,6 +230,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         }
         catch (UpdateException ex)
         {
+            _found = null; // 再試行では配布状況を確認し直す
             _log.Error("Update failed.", ex);
             Save(s => s.Pending = null);
             Error = $"{ex.Message}現在のバージョンはそのまま使えます。";

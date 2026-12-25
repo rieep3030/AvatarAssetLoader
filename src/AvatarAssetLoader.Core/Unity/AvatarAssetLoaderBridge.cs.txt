@@ -12,38 +12,46 @@ namespace AvatarAssetLoader.Bridge
     internal static class AvatarAssetLoaderBridge
     {
         [Serializable]
-        private class Alive { public int pid; public int version; }
+        private class Alive { public int pid; public int version; public string project; }
 
         // AvatarAssetLoader本体が期待する版と一致したときだけ、接続済みとして扱われる
-        private const int Version = 2;
+        private const int Version = 3;
 
         [Serializable]
-        private class Request { public string packagePath; }
+        private class Request { public string id; public string packagePath; public long createdAt; }
 
-        private static readonly string Folder =
-            Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "AvatarAssetLoaderBridge");
+        [Serializable]
+        private class Result { public string id; public bool found; }
+
+        // AvatarAssetLoaderは30秒で諦める。それより古い依頼は、途中で終了したときの残りなので実行しない
+        private const int MaxAgeSeconds = 60;
+
+        private static readonly string Project = Path.GetDirectoryName(Application.dataPath);
+        private static readonly string Folder = Path.Combine(Project, "Library", "AvatarAssetLoaderBridge");
         private static readonly string AlivePath = Path.Combine(Folder, "alive.json");
         private static readonly string RequestPath = Path.Combine(Folder, "request.json");
         private static readonly string ClaimedPath = Path.Combine(Folder, "claimed.json");
+        private static readonly string ResultPath = Path.Combine(Folder, "result.json");
 
         private static double nextCheck;
+        private static bool aliveWritten; // 前の版の記録が残っていることがあるため、ファイルがあっても一度は書く
 
         static AvatarAssetLoaderBridge()
         {
             // 裏で動くインポート専用プロセスが依頼を横取りしないようにする
             if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
 
-            Directory.CreateDirectory(Folder);
-            WriteAlive();
-
+            // 記録はTickで書く。ここで失敗すると、次に読み直されるまで連携が動かない
             EditorApplication.update += Tick;
             EditorApplication.quitting += () => File.Delete(AlivePath);
         }
 
         private static void WriteAlive()
         {
-            var alive = new Alive { pid = System.Diagnostics.Process.GetCurrentProcess().Id, version = Version };
+            Directory.CreateDirectory(Folder);
+            var alive = new Alive { pid = System.Diagnostics.Process.GetCurrentProcess().Id, version = Version, project = Project };
             File.WriteAllText(AlivePath, JsonUtility.ToJson(alive));
+            aliveWritten = true;
         }
 
         private static void Tick()
@@ -51,30 +59,67 @@ namespace AvatarAssetLoader.Bridge
             if (EditorApplication.timeSinceStartup < nextCheck) return;
             nextCheck = EditorApplication.timeSinceStartup + 0.5;
 
-            if (!File.Exists(AlivePath)) WriteAlive();
-            if (!File.Exists(RequestPath)) return;
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
-
-            string packagePath;
+            Request request;
+            bool found;
             try
             {
+                if (!aliveWritten || !File.Exists(AlivePath)) WriteAlive();
+                if (!File.Exists(RequestPath)) return;
+                if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
+
+                // 先に読めることを確かめる。受け取った後に読めないと、依頼だけが消えてしまう
+                File.ReadAllText(RequestPath);
                 File.Delete(ClaimedPath);
-                File.Move(RequestPath, ClaimedPath);
-                packagePath = JsonUtility.FromJson<Request>(File.ReadAllText(ClaimedPath)).packagePath;
+                File.Move(RequestPath, ClaimedPath); // 移せたら受け取ったことになる。取り消されていれば失敗する
+                request = Parse(File.ReadAllText(ClaimedPath)); // 確かめた後に、次の依頼へ置き換わっていることがある
                 File.Delete(ClaimedPath);
+                if (request == null || IsOld(request)) return;
+
+                found = request.packagePath.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase) && File.Exists(request.packagePath);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                return; // AvatarAssetLoader側が取り消した、または書き込み中。次の確認に回す
+                return; // AvatarAssetLoader側が取り消した、またはほかのソフトが使用中。次の確認に回す
             }
 
-            if (!packagePath.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase) || !File.Exists(packagePath))
-            {
-                Debug.LogError("[AvatarAssetLoader] unitypackageが見つかりません: " + packagePath);
-                return;
-            }
+            WriteResult(new Result { id = request.id, found = found });
+            if (found) AssetDatabase.ImportPackage(request.packagePath, true);
+            else Debug.LogError("[AvatarAssetLoader] unitypackageが見つかりません: " + request.packagePath);
+        }
 
-            AssetDatabase.ImportPackage(packagePath, true);
+        // 読めない内容ならnull
+        private static Request Parse(string json)
+        {
+            try
+            {
+                var request = JsonUtility.FromJson<Request>(json);
+                return request == null || string.IsNullOrEmpty(request.packagePath) ? null : request;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static bool IsOld(Request request)
+        {
+            return Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - request.createdAt) > MaxAgeSeconds;
+        }
+
+        // 書き込みの途中を読まれないよう、別の名前で書いてから移す
+        private static void WriteResult(Result result)
+        {
+            try
+            {
+                var working = ResultPath + ".tmp";
+                File.WriteAllText(working, JsonUtility.ToJson(result));
+                File.Delete(ResultPath);
+                File.Move(working, ResultPath);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // 結果を伝えられないだけなので、読み込みは続ける
+            }
         }
     }
 }

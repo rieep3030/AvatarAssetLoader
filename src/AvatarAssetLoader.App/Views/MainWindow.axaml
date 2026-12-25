@@ -4,7 +4,7 @@
         xmlns:v="using:AvatarAssetLoader.Views"
         x:Class="AvatarAssetLoader.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="AvatarAssetLoader" Icon="/Assets/AppIcon.ico" Width="1240" Height="780" MinWidth="980" MinHeight="600">
+        Title="AvatarAssetLoader" Icon="/Assets/AppIcon.ico" Width="1240" Height="780" MinWidth="980" MinHeight="520">
   <Window.Resources>
     <MenuFlyout x:Key="ManageMenu" Closing="OnMenuClosing">
       <MenuItem Header="ピン止め" Click="OnPinClick" />
@@ -60,7 +60,8 @@
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
             <ListBox ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
               <ListBox.Styles>
-                <Style Selector="ListBoxItem">
+                <Style Selector="ListBoxItem" x:DataType="vm:AvatarItem">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
                   <Setter Property="Padding" Value="10,7,18,7" />
                   <Setter Property="CornerRadius" Value="5" />
                 </Style>
@@ -89,6 +90,10 @@
               <!-- 開閉するのはカテゴリだけ -->
               <Style Selector="TreeView > TreeViewItem" x:DataType="vm:CategoryItem">
                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+              </Style>
+              <Style Selector="TreeViewItem TreeViewItem" x:DataType="vm:AssetItem">
+                <Setter Property="AutomationProperties.Name" Value="{Binding Info.Title}" />
               </Style>
               <!-- 重なった項目が、下に開いたアセットの行からも透けないようにする -->
               <Style Selector="TreeViewItem.dragging /template/ StackPanel">
@@ -117,7 +122,7 @@
       <!-- 中央: 一覧 -->
       <DockPanel Grid.Column="1" Margin="18,16,0,0">
         <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,18,14">
-          <TextBox Text="{Binding SearchText}" PlaceholderText="名前・ショップ・タグ・アバター・メモで検索" />
+          <TextBox Text="{Binding SearchText}" PlaceholderText="名前・ショップ・タグ・アバター・メモで検索" AutomationProperties.Name="検索" />
           <Button Grid.Column="1" Padding="8,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="並べ替え" AutomationProperties.Name="並べ替え">
             <Path Data="{StaticResource Icon.sort}" Fill="{DynamicResource Ink}" Width="16" Height="11" Stretch="Uniform" />
             <Button.Flyout>
@@ -135,13 +140,14 @@
           </Button>
         </Grid>
         <Panel>
-          <ListBox ItemsSource="{Binding VisibleAssets}" SelectedItem="{Binding SelectedAsset}" Background="Transparent"
+          <ListBox x:Name="AssetList" ItemsSource="{Binding VisibleAssets}" SelectedItem="{Binding SelectedAsset}" Background="Transparent"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemsPanel>
-              <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+              <ItemsPanelTemplate><v:UniformWrapPanel /></ItemsPanelTemplate>
             </ListBox.ItemsPanel>
             <ListBox.Styles>
-              <Style Selector="ListBoxItem">
+              <Style Selector="ListBoxItem" x:DataType="vm:AssetItem">
+                <Setter Property="AutomationProperties.Name" Value="{Binding Info.Title}" />
                 <Setter Property="Padding" Value="8" />
                 <Setter Property="Margin" Value="0,0,6,6" />
                 <Setter Property="CornerRadius" Value="8" />
@@ -153,7 +159,7 @@
                   <Border Width="146" Height="146" CornerRadius="6" ClipToBounds="True" Background="{Binding Thumbnail}">
                     <Panel>
                       <TextBlock Text="{Binding Info.Category}" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                      <v:AssetThumbnail Width="146" Height="146" Stretch="UniformToFill" />
                     </Panel>
                   </Border>
                   <TextBlock Text="{Binding Info.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,5,0,0" ToolTip.Tip="{Binding Info.Title}" />
@@ -224,15 +230,15 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock Text="{Binding FilesNote}" TextWrapping="Wrap" IsVisible="{Binding FilesNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-                <StackPanel.IsVisible>
+              <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,8,0,0">
+                <WrapPanel.IsVisible>
                   <MultiBinding Converter="{x:Static BoolConverters.And}">
                     <Binding Path="IsMissing" /><Binding Path="SelectedAsset.IsReference" FallbackValue="False" />
                   </MultiBinding>
-                </StackPanel.IsVisible>
+                </WrapPanel.IsVisible>
                 <Button Content="移動先のフォルダを選ぶ" Command="{Binding RelocateToFolderCommand}" />
                 <Button Content="移動先のファイルを選ぶ" Command="{Binding RelocateToFileCommand}" />
-              </StackPanel>
+              </WrapPanel>
             </StackPanel>
             <StackPanel DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem" Spacing="16">
               <StackPanel IsVisible="{Binding HasMemo, FallbackValue=False}">
@@ -288,8 +294,26 @@
     <v:Fade Background="#99000000" IsOpen="{Binding Import.IsOpen}"><v:ImportDialog x:Name="ImportView" DataContext="{Binding Import}" /></v:Fade>
     <v:Fade Background="#99000000" IsOpen="{Binding Update.IsOpen}"><v:UpdateDialog x:Name="UpdateView" DataContext="{Binding Update}" /></v:Fade>
 
+    <v:Fade Background="#99000000" Item="{Binding ExitQuestion}">
+      <Border x:Name="ExitView" x:DataType="x:String" Classes="dialog" Width="500">
+        <Panel>
+        <StackPanel Spacing="14">
+          <TextBlock Text="アプリを終了しますか？" FontSize="16" FontWeight="SemiBold" Margin="0,0,24,0" />
+          <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Classes="initial" Content="キャンセル" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).CancelExitCommand}" />
+            <Button Classes="danger" Content="終了する" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ExitCommand}" />
+          </StackPanel>
+        </StackPanel>
+        <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).CancelExitCommand}">
+          <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+        </Button>
+        </Panel>
+      </Border>
+    </v:Fade>
+
     <!-- 操作の結果。しばらくすると消える（MainWindow.axaml.cs） -->
-    <v:Fade Item="{Binding Status}">
+    <v:Fade Item="{Binding Status}" IsModal="False">
       <Border x:DataType="x:String" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"
               Margin="24,0,24,72" MaxWidth="620" Padding="16,10" CornerRadius="6" Background="{DynamicResource Ink}">
         <TextBlock Text="{Binding}" Foreground="{DynamicResource Base}" TextWrapping="Wrap" />

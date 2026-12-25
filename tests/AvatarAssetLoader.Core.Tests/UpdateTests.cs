@@ -105,6 +105,15 @@ public sealed class UpdateTests : TempFolder
     }
 
     [Fact]
+    public async Task 配布終了時は再確認を案内する()
+    {
+        using var updater = Create(() => new(HttpStatusCode.NotFound));
+        var ex = await Assert.ThrowsAsync<UpdateException>(() => updater.DownloadAsync(new(V("0.8.0"), Url("0.8.0"), Hash)));
+        Assert.Contains("配布を終了", ex.Message);
+        Assert.Empty(Directory.GetFiles(Root));
+    }
+
+    [Fact]
     public async Task ダウンロードして中身を確かめる()
     {
         using var updater = Create(() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Setup) });
@@ -128,10 +137,13 @@ public sealed class UpdateTests : TempFolder
     [Fact]
     public async Task 途中で止まれば失敗にし取り消しは取り消しのまま伝える()
     {
-        using var updater = Create(() => new(HttpStatusCode.OK) { Content = new StreamContent(new StuckStream()) });
+        using var cancel = new CancellationTokenSource();
+        Action? onRead = null;
+        using var updater = Create(() => new(HttpStatusCode.OK) { Content = new StreamContent(new StuckStream(onRead)) });
         var update = new UpdateInfo(V("0.8.0"), Url("0.8.0"), Hash);
         await Assert.ThrowsAsync<UpdateException>(() => updater.DownloadAsync(update));
-        using var cancel = new CancellationTokenSource(50);
+        // 2回目は読み込み開始時に取り消す。タイマーの実行順には依存しない。
+        onRead = cancel.Cancel;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.DownloadAsync(update, ct: cancel.Token));
         Assert.Empty(Directory.GetFiles(Root));
     }
@@ -174,8 +186,10 @@ public sealed class UpdateTests : TempFolder
         Assert.Equal(expected, string.Join(',', ReleaseNotes.Read(text, AppVersion.Parse(previous), V(current))));
     }
 
-    [Fact]
-    public void 今の版の更新内容がアプリに入っている() => Assert.NotEmpty(ReleaseNotes.Read(null, V("0.7.0")));
+    [Theory]
+    [InlineData("0.7.0")]
+    [InlineData("0.8.0-pre.1")]
+    public void 今の版の更新内容がアプリに入っている(string version) => Assert.NotEmpty(ReleaseNotes.Read(null, V(version)));
 
     private sealed class Handler(Func<HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -186,10 +200,11 @@ public sealed class UpdateTests : TempFolder
         }
     }
 
-    private sealed class StuckStream : MemoryStream
+    private sealed class StuckStream(Action? onRead) : MemoryStream
     {
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
+            onRead?.Invoke();
             await Task.Delay(Timeout.Infinite, ct);
             return 0;
         }

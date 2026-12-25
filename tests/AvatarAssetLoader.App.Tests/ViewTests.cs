@@ -1,0 +1,350 @@
+using AvatarAssetLoader.Core.Booth;
+using AvatarAssetLoader.Core.Library;
+using AvatarAssetLoader.ViewModels;
+using AvatarAssetLoader.Views;
+using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+
+namespace AvatarAssetLoader.AppTests;
+
+/// <summary>実物のメイン画面を、キー操作で動かす。</summary>
+public class ViewTests : AppTest
+{
+    private void Register(int count)
+    {
+        Directory.CreateDirectory(DataFolder);
+        using var store = new LibraryStore(Path.Combine(DataFolder, "library.db"));
+        for (var i = 1; i <= count; i++)
+            store.Add(new Asset(new Guid(i, 0, 0, new byte[8]), new AssetInfo { Title = $"衣装{i:0000}", Category = "衣装", Avatars = ["ミナト"] }, StorageMode.Reference, Root, new DateTime(2026, 1, 1).AddMinutes(-i)));
+    }
+
+    private Task OnWindow(Func<MainWindow, MainViewModel, Task> test, int width = 1240, int height = 780) => OnUi(async () =>
+    {
+        Directory.CreateDirectory(DataFolder);
+        new BoothSettings { Enabled = false }.Save(Path.Combine(DataFolder, "booth.json")); // 登録画面を開くだけで、実際に検索してしまう
+        using var main = new MainViewModel(Shell, DataFolder, Log);
+        var window = new MainWindow { DataContext = main, Width = width, Height = height };
+        window.Show();
+        await Settle(window);
+        await test(window, main);
+        window.Close();
+    });
+
+    private static async Task Settle(Window window)
+    {
+        for (var i = 0; i < 6; i++)
+        {
+            await Task.Delay(5);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+        window.UpdateLayout();
+    }
+
+    private static async Task Press(Window window, Key key, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        window.KeyPressQwerty(key switch { Key.Tab => PhysicalKey.Tab, Key.Enter => PhysicalKey.Enter, Key.Escape => PhysicalKey.Escape, Key.Down => PhysicalKey.ArrowDown, Key.Right => PhysicalKey.ArrowRight, Key.End => PhysicalKey.End, _ => throw new ArgumentException() }, (RawInputModifiers)modifiers);
+        window.KeyReleaseQwerty(key switch { Key.Tab => PhysicalKey.Tab, Key.Enter => PhysicalKey.Enter, Key.Escape => PhysicalKey.Escape, Key.Down => PhysicalKey.ArrowDown, Key.Right => PhysicalKey.ArrowRight, _ => PhysicalKey.End }, (RawInputModifiers)modifiers);
+        await Settle(window);
+    }
+
+    private static Control? Focused(Window window) => window.FocusManager?.GetFocusedElement() as Control;
+    private static T Find<T>(Visual root, string name) where T : Control => root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    [Theory]
+    [InlineData(KeyModifiers.None)]
+    [InlineData(KeyModifiers.Shift)]
+    public Task 重ねて出した画面からTabで後ろへ抜けない(KeyModifiers modifiers)
+    {
+        Register(3);
+        return OnWindow(async (window, main) =>
+        {
+            main.AskDeleteCommand.Execute(null);
+            await Settle(window);
+            var dialog = Find<Border>(window, "DeleteView");
+            Assert.Equal("キャンセル", (Focused(window) as Button)?.Content);
+            for (var i = 0; i < 10; i++)
+            {
+                await Press(window, Key.Tab, modifiers);
+                Assert.True(dialog.IsVisualAncestorOf(Focused(window)!));
+            }
+
+            // 後ろに入力先が残っていても、後ろのボタンは押されない
+            window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "アセットを登録").Focus();
+            await Press(window, Key.Enter);
+            Assert.Null(main.Editor);
+            Assert.True(dialog.IsVisualAncestorOf(Focused(window)!));
+        });
+    }
+
+    [Fact]
+    public Task 編集中に後ろの編集ボタンで入力が消えない()
+    {
+        Register(1);
+        return OnWindow(async (window, main) =>
+        {
+            main.EditCommand.Execute(null);
+            await Settle(window);
+            var editor = main.Editor!;
+            editor.Memo = "長い入力";
+            for (var i = 0; i < 30; i++) await Press(window, Key.Tab);
+            Assert.True(Find<EditorDialog>(window, "EditorView").IsVisualAncestorOf(Focused(window)!));
+            Assert.Same(editor, main.Editor);
+            Assert.Equal("長い入力", main.Editor!.Memo);
+        });
+    }
+
+    [Fact]
+    public Task 閉じると入力先が元の場所へ戻る()
+    {
+        Register(5);
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            list.ContainerFromIndex(0)!.Focus();
+            await Press(window, Key.Right);
+            Assert.Equal(1, list.SelectedIndex);
+            main.OpenSettingsCommand.Execute(null);
+            await Settle(window);
+            Assert.True(Find<SettingsDialog>(window, "SettingsView").IsVisualAncestorOf(Focused(window)!));
+            await Press(window, Key.Escape);
+            Assert.Same(list.ContainerFromIndex(1), Focused(window));
+
+            // 一覧を作り直したときは、選んでいるものへ移す
+            main.EditCommand.Execute(null);
+            await Settle(window);
+            main.Editor!.Title = "変更後";
+            await main.Editor.SaveCommand.ExecuteAsync(null);
+            await Settle(window);
+            Assert.Same(list.ContainerFromIndex(list.SelectedIndex), Focused(window));
+        });
+    }
+
+    [Fact]
+    public Task スクロールした後もTabで選んでいる項目へ入る()
+    {
+        Register(300);
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            list.SelectedIndex = 7;
+            window.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "並べ替え").Focus();
+            list.GetVisualDescendants().OfType<ScrollViewer>().First().Offset = new Vector(0, 8000);
+            await Settle(window);
+            await Press(window, Key.Tab);
+            Assert.Same(list.ContainerFromIndex(7), Focused(window));
+        });
+    }
+
+    [Fact]
+    public Task 処理が終わった後に打った文字で名前が消えない()
+    {
+        Register(1);
+        return OnWindow(async (window, main) =>
+        {
+            main.EditCommand.Execute(null);
+            await Settle(window);
+            main.Editor!.IsBusy = true;
+            await Settle(window);
+            main.Editor.IsBusy = false;
+            await Settle(window);
+            Assert.True(Find<EditorDialog>(window, "EditorView").IsVisualAncestorOf(Focused(window)!));
+            window.KeyTextInput("x");
+            await Settle(window);
+            Assert.Contains("衣装0001", main.Editor.Title);
+        });
+    }
+
+    [Fact]
+    public Task 続けて登録しても最初の入力先へ戻る() => OnWindow(async (window, main) =>
+    {
+        var paths = new[] { "a", "b" }.Select(n => Directory.CreateDirectory(Path.Combine(Root, n)).FullName).ToArray();
+        new BoothSettings { Enabled = false }.Save(Path.Combine(DataFolder, "booth.json"));
+        var search = window.GetVisualDescendants().OfType<TextBox>().First();
+        search.Focus();
+        main.StartRegister(paths);
+        await Settle(window);
+        main.Editor!.CancelCommand.Execute(null);
+        await Settle(window);
+        Assert.NotNull(main.Editor);
+        main.Editor.CancelCommand.Execute(null);
+        await Settle(window);
+        Assert.Null(main.Editor);
+        Assert.Same(search, Focused(window));
+    });
+
+    [Fact]
+    public Task 右クリックメニューから開いた画面を閉じると左の欄へ戻る() => OnWindow(async (window, main) =>
+    {
+        var item = window.GetVisualDescendants().OfType<TreeViewItem>().Single(i => (i.DataContext as CategoryItem)?.Name == "髪型");
+        item.Focus();
+        item.RaiseEvent(new ContextRequestedEventArgs());
+        await Settle(window);
+        var menu = (MenuFlyout)window.Resources["ManageMenu"]!;
+        menu.Items.OfType<MenuItem>().ElementAt(1).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        await Settle(window);
+        Assert.NotNull(main.Manage);
+        await Press(window, Key.Escape);
+        await Task.Delay(300);
+        await Settle(window);
+        Assert.Same(item, Focused(window));
+    });
+
+    [Fact]
+    public Task 画面の中で問いが出たら取り消す側へ入力先が移る() => OnWindow(async (window, main) =>
+    {
+        await main.Import.OpenCommand.ExecuteAsync(null);
+        await Settle(window);
+        Assert.True(Find<ImportDialog>(window, "ImportView").IsVisualAncestorOf(Focused(window)!)); // リストが空で「読み込む」を押せないとき
+        main.Import.InstallQuestion = "追加しますか？";
+        await Settle(window);
+        Assert.Equal("キャンセル", (Focused(window) as Button)?.Content);
+        main.Import.InstallQuestion = "";
+        await Settle(window);
+        Assert.True(Find<ImportDialog>(window, "ImportView").IsVisualAncestorOf(Focused(window)!));
+    });
+
+    [Fact]
+    public Task 件数が多くても見えている分だけ部品を作る()
+    {
+        Register(1500);
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            int Made() => list.GetVisualDescendants().OfType<ListBoxItem>().Count();
+            Assert.InRange(Made(), 8, 60);
+
+            list.ContainerFromIndex(0)!.Focus();
+            await Press(window, Key.Down);
+            Assert.Equal(4, list.SelectedIndex); // 1行に4件
+            await Press(window, Key.End);
+            Assert.Equal(1499, list.SelectedIndex);
+            Assert.Same(list.ContainerFromIndex(1499), Focused(window));
+            Assert.InRange(Made(), 8, 60);
+
+            main.SearchText = "衣装0777";
+            await Settle(window);
+            Assert.Equal("衣装0777", main.SelectedAsset?.Info.Title);
+            Assert.Equal(1, Made());
+            main.SearchText = "";
+            await Settle(window);
+            Assert.Equal("衣装0777", main.SelectedAsset?.Info.Title);
+            Assert.InRange(Made(), 8, 60);
+        });
+    }
+
+    [Fact]
+    public Task 一覧の部品は重ならずに並び幅を変えると折り返す()
+    {
+        Register(30);
+        return OnWindow(async (window, _) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            int Columns() => list.GetVisualDescendants().OfType<ListBoxItem>().Select(i => i.Bounds.X).Distinct().Count();
+            var items = list.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+            Assert.Equal(items.Count, items.Select(i => i.Bounds.Position).Distinct().Count());
+            Assert.Equal(4, Columns());
+            window.Width = 1600;
+            await Settle(window);
+            Assert.Equal(6, Columns());
+        });
+    }
+
+    [Fact]
+    public Task 同じ結果の絞り込みではファイルを読み直さない()
+    {
+        File.WriteAllText(Path.Combine(Root, "a.unitypackage"), "x");
+        Register(3);
+        return OnWindow(async (window, main) =>
+        {
+            await WaitUntil(() => main.Files.Count > 0);
+            var changes = 0;
+            main.Files.CollectionChanged += (_, _) => changes++;
+            foreach (var text in new[] { "衣", "衣装", "衣装0", "衣装0001" }) main.SearchText = text;
+            await Settle(window);
+            Assert.Equal(0, changes);
+            main.SearchText = "衣装0002";
+            await WaitUntil(() => changes > 0 && main.Files.Count > 0);
+            main.SearchText = "ない";
+            Assert.Empty(main.Files);
+        });
+    }
+
+    [Fact]
+    public Task 読み上げの名前が付いている()
+    {
+        Register(2);
+        return OnWindow(async (window, main) =>
+        {
+            static string? Name(Control c) => ControlAutomationPeer.CreatePeerForElement(c).GetName();
+            Assert.Equal(["衣装0001", "衣装0002"], Find<ListBox>(window, "AssetList").GetVisualDescendants().OfType<ListBoxItem>().Select(Name));
+            var names = window.GetVisualDescendants().OfType<Control>().Where(c => c is ListBoxItem or TreeViewItem).Select(Name).ToList();
+            Assert.Contains("ミナト", names);
+            Assert.Contains("髪型", names);
+
+            main.EditCommand.Execute(null);
+            await Settle(window);
+            var inputs = window.GetVisualDescendants().OfType<Control>().Where(c => c is TextBox or ComboBox && c.IsEffectivelyVisible).ToList();
+            Assert.NotEmpty(inputs);
+            Assert.All(inputs, i => Assert.False(string.IsNullOrEmpty(Name(i))));
+        });
+    }
+
+    [Fact]
+    public Task 案内文と選択中の文字が読める濃さになっている() => OnWindow(async (window, main) =>
+    {
+        var placeholder = window.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_Placeholder" && t.IsEffectivelyVisible);
+        Assert.Equal(1, placeholder.Opacity);
+        var box = window.GetVisualDescendants().OfType<TextBox>().First();
+        Assert.Equal(Colors.White, (box.SelectionForegroundBrush as ISolidColorBrush)?.Color);
+        main.Theme.SelectCommand.Execute(main.Theme.Colors.Single(c => c.Key == "sakura"));
+        Assert.Equal(Color.Parse("#3A1622"), (box.SelectionForegroundBrush as ISolidColorBrush)?.Color);
+        main.Theme.SelectCommand.Execute(main.Theme.Colors[0]);
+
+        main.StartRegister([Directory.CreateDirectory(Path.Combine(Root, "登録")).FullName]);
+        await Settle(window);
+        var hint = window.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "選択してください" && t.IsEffectivelyVisible);
+        window.TryFindResource("Muted", window.ActualThemeVariant, out var muted);
+        Assert.Equal((1, (muted as ISolidColorBrush)!.Color), (hint.Opacity, (hint.Foreground as ISolidColorBrush)!.Color));
+    });
+
+    [Fact]
+    public Task 読み込み先の選択肢は名前と起動中を読み上げ_処理の後は入力先が戻る() => OnWindow(async (window, main) =>
+    {
+        await main.Import.OpenCommand.ExecuteAsync(null);
+        await Settle(window);
+        var box = window.GetVisualDescendants().OfType<ComboBox>().Single(b => ControlAutomationPeer.CreatePeerForElement(b).GetName() == "読み込み先");
+        main.Import.Destinations[0].ProcessId = 1;
+        box.IsDropDownOpen = true;
+        await Settle(window);
+        Assert.Equal(main.Import.Destinations[0].Label + "、起動中", ControlAutomationPeer.CreatePeerForElement(box.ContainerFromIndex(0)!).GetName());
+        box.IsDropDownOpen = false;
+        await Settle(window);
+
+        box.Focus();
+        main.Import.IsBusy = true;
+        await Settle(window);
+        main.Import.IsBusy = false;
+        await Settle(window);
+        Assert.True(window.FocusManager!.GetFocusedElement() is Control { IsEffectivelyEnabled: true } and not Window);
+    });
+
+    [Fact]
+    public Task 移動先を選ぶボタンが右の欄に収まる()
+    {
+        Register(1);
+        using (var store = new LibraryStore(Path.Combine(DataFolder, "library.db"))) store.SetReferencePath(new Guid(1, 0, 0, new byte[8]), Path.Combine(Root, "ない場所"));
+        return OnWindow(async (window, main) =>
+        {
+            await WaitUntil(() => main.IsMissing);
+            await Settle(window);
+            var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "移動先のファイルを選ぶ");
+            Assert.True(button.TranslatePoint(new Point(button.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width - 10);
+        });
+    }
+}

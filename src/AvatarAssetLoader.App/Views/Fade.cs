@@ -26,7 +26,17 @@ public sealed class Fade : Border
         (IsVisible, Opacity) = (false, 0);
         Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = Time, Easing = new CubicEaseOut() }];
         _end.Tick += (_, _) => End();
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle); // Tabで後ろの画面へ抜けないようにする
     }
+
+    /// <summary>出ている間、後ろの操作を止める画面か。お知らせなどはfalseにする。</summary>
+    public bool IsModal { get; set; } = true;
+
+    /// <summary>出ているか、出ようとしている。消えかけのときはfalse。</summary>
+    public bool IsShown => _shown;
+
+    /// <summary>出し始めたときと、消し始めたとき。</summary>
+    public event EventHandler? ShownChanged;
 
     /// <summary>中に出すもの。nullか空の文字列で閉じ、消え終わるまでは前の中身を見せる。</summary>
     public object? Item { get => GetValue(ItemProperty); set => SetValue(ItemProperty, value); }
@@ -66,6 +76,7 @@ public sealed class Fade : Border
         _end.Stop();
         IsCovering = false;
         IsHitTestVisible = show;
+        ShownChanged?.Invoke(this, EventArgs.Empty);
         if (show)
         {
             IsVisible = true;
@@ -73,8 +84,6 @@ public sealed class Fade : Border
             Dispatcher.UIThread.Post(() => { if (_shown) Start(1); }, DispatcherPriority.Background);
             return;
         }
-        // 消えかけの画面のボタンを、キーでもう一度押せないようにする
-        if (IsKeyboardFocusWithin) TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
         Start(0);
     }
 

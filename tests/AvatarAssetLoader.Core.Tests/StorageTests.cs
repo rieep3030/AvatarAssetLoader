@@ -11,7 +11,13 @@ public class StorageTests : TempFolder
 
     public StorageTests() => _library = new AssetLibrary(Path.Combine(Root, "data"));
 
-    protected override void BeforeDelete() => _library.Dispose();
+    protected override void BeforeDelete()
+    {
+        _library.Dispose();
+        // Windowsでは、読み取り専用のファイルが残っていると、後片付けで消せない
+        var kept = Path.Combine(Root, "outside", "keep.txt");
+        if (File.Exists(kept)) File.SetAttributes(kept, FileAttributes.Normal);
+    }
 
     private async Task<Asset> Register(string name, StorageMode mode = StorageMode.Copy)
     {
@@ -171,6 +177,241 @@ public class StorageTests : TempFolder
         _library.Dispose();
         File.WriteAllText(Path.Combine(Data, "storage.json"), "{");
         Assert.Throws<LibraryException>(() => new AssetLibrary(Data));
+    }
+
+    [Fact]
+    public void 設定の控えだけが残っていても既定の場所で動かさない()
+    {
+        _library.Dispose();
+        var path = Path.Combine(Data, "storage.json");
+        new StorageSettings { AssetsFolder = New }.Save(path);
+        File.Delete(path);
+        Assert.Contains("storage.json.bak", Assert.Throws<LibraryException>(() => new AssetLibrary(Data)).Message);
+        File.Move(path + ".bak", path);
+        Reopen();
+        Assert.Equal(New, _library.Files.Folder);
+    }
+
+    [Fact]
+    public async Task 削除している途中のフォルダは移動で読まない()
+    {
+        await Register("A");
+        var link = Directory.CreateDirectory(Path.Combine(Old, ".deleting-x")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(link, "リンク"), Path.Combine(Root, "src")); // 中を読めば、リンクがあるため中止になる
+        var moved = await _library.MoveFilesAsync(New);
+        Assert.Equal(2, moved.Count);
+        Assert.Equal(0, await AssetFolderMover.DeleteOldAsync(Old, moved));
+        Assert.True(Directory.Exists(link));
+    }
+
+    [Fact]
+    public async Task 日時が丸められる移動先でも作ったコピーは消せる()
+    {
+        await Register("A");
+        var moved = await _library.MoveFilesAsync(New);
+        foreach (var file in Directory.GetFiles(New, "*", SearchOption.AllDirectories)) File.SetLastWriteTimeUtc(file, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(2, await AssetFolderMover.DeleteOldAsync(New, moved));
+        Assert.Equal(0, await AssetFolderMover.DeleteOldAsync(New, moved, checkTime: false));
+        Assert.False(Directory.Exists(New));
+    }
+
+    // ---- リンク
+
+    /// <summary>管理フォルダの外に、読み取り専用のファイルを1つ持つフォルダを作る。</summary>
+    private string Outside()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "outside")).FullName;
+        File.WriteAllText(Path.Combine(folder, "keep.txt"), "x");
+        File.SetAttributes(Path.Combine(folder, "keep.txt"), FileAttributes.ReadOnly);
+        return folder;
+    }
+
+    [Fact]
+    public async Task 登録するフォルダの中のリンクは_取り込まずに知らせる()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "src", "リンク")).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "a");
+        Directory.CreateSymbolicLink(Path.Combine(folder, "先"), Outside());
+        File.CreateSymbolicLink(Path.Combine(folder, "b.txt"), Path.Combine(folder, "a.txt"));
+        var (asset, warnings) = await _library.RegisterAsync(folder, StorageMode.Copy, new AssetInfo { Title = "a", Category = "衣装" });
+        Assert.Contains("2件", Assert.Single(warnings));
+        Assert.Contains("「先」", warnings[0]);
+        Assert.Equal(["a.txt"], (await _library.Files.ListAsync(asset)).Select(f => f.RelativePath));
+    }
+
+    [Fact]
+    public async Task 上を指すリンクがあっても_参照の一覧は重複しない()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "src", "循環")).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "a");
+        Directory.CreateSymbolicLink(Path.Combine(folder, "上"), Path.GetDirectoryName(folder)!);
+        var (asset, _) = await _library.RegisterAsync(folder, StorageMode.Reference, new AssetInfo { Title = "a", Category = "衣装" });
+        Assert.Equal(["a.txt"], (await _library.Files.ListAsync(asset)).Select(f => f.RelativePath));
+    }
+
+    [Fact]
+    public async Task 削除しても_リンクの先は変わらない()
+    {
+        var (asset, outside) = (await Register("A"), Outside());
+        Directory.CreateSymbolicLink(Path.Combine(_library.Files.GetRoot(asset), "先"), outside);
+        await _library.Delete(asset);
+        Assert.Empty(Directory.GetFileSystemEntries(Old));
+        Assert.True((File.GetAttributes(Path.Combine(outside, "keep.txt")) & FileAttributes.ReadOnly) != 0);
+    }
+
+    [Fact]
+    public async Task 管理フォルダにリンクがあれば移さず_後から増えたリンクの先も消さない()
+    {
+        var (asset, outside) = (await Register("A"), Outside());
+        var folder = Path.Combine(_library.Files.GetRoot(asset), "中");
+        var link = Path.Combine(folder, "先");
+        Directory.CreateSymbolicLink(link, outside);
+        Assert.Contains(link, (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New))).Message);
+        Assert.Empty(Leftovers);
+
+        Directory.Delete(link);
+        var moved = await _library.MoveFilesAsync(New);
+        Directory.Move(folder, Path.Combine(Root, "移した中"));
+        Directory.CreateSymbolicLink(folder, Path.Combine(Root, "移した中"));
+        await AssetFolderMover.DeleteOldAsync(Old, moved);
+        Assert.True(File.Exists(Path.Combine(Root, "移した中", "a.txt")));
+        Assert.True(File.Exists(Path.Combine(outside, "keep.txt")));
+    }
+
+    // ---- 見つからないファイルと、途中で終わった処理
+
+    [Fact]
+    public async Task 一部が見つからなければ_確認なしに移さない()
+    {
+        var a = await Register("A");
+        await Register("B");
+        Directory.Delete(_library.Files.GetRoot(a), true);
+        Assert.Equal(1, _library.CountMissing());
+        Assert.Contains("1件", (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New))).Message);
+        Assert.Equal(Old, _library.Files.Folder);
+        Assert.Equal(2, (await _library.MoveFilesAsync(New, allowMissing: true)).Count);
+    }
+
+    [Fact]
+    public async Task 登録を消せなければ_ファイルを元に戻す()
+    {
+        var asset = await Register("A");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _library.Files.Delete(asset, () => throw new InvalidOperationException()));
+        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+        Assert.Single(Directory.GetDirectories(Old));
+    }
+
+    [Fact]
+    public async Task 途中で終わった削除と移動の残りを_次の起動で消す()
+    {
+        await Register("A");
+        var deleting = Directory.CreateDirectory(Path.Combine(Old, $".deleting-{Guid.NewGuid()}")).FullName;
+        File.WriteAllText(Path.Combine(deleting, "a"), "a");
+        var working = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(New)!, ".moving-assets")).FullName;
+        File.WriteAllText(Path.Combine(working, "a"), "a");
+        new StorageSettings { MovingTo = New }.Save(Path.Combine(Data, "storage.json"));
+
+        Reopen();
+        await _library.Cleanup;
+        Assert.False(Directory.Exists(deleting));
+        Assert.False(Directory.Exists(working));
+        Assert.Null(StorageSettings.Load(Path.Combine(Data, "storage.json")).MovingTo);
+        Assert.Equal(Old, _library.Files.Folder);
+    }
+
+    [Fact]
+    public async Task 登録を消す前に終わった削除は_次の起動で取り消す()
+    {
+        var (a, b) = (await Register("A"), await Register("B"));
+        foreach (var asset in new[] { a, b }) Directory.Move(_library.Files.GetRoot(asset), Path.Combine(Old, $".deleting-{asset.Id}"));
+        Directory.CreateDirectory(_library.Files.GetRoot(b)); // 元の場所にも別のものがある
+        Reopen();
+        await _library.Cleanup;
+        Assert.Equal(2, (await _library.Files.ListAsync(a)).Count);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(Old, $"削除の途中-{b.Id}"), "*", SearchOption.AllDirectories).Length);
+        Assert.Empty(Directory.GetDirectories(Old, ".deleting-*"));
+    }
+
+    [Fact]
+    public async Task 控えだけを書けなくても_保存場所は切り替わる()
+    {
+        var asset = await Register("A");
+        Directory.CreateDirectory(Path.Combine(Data, "storage.json.bak"));
+        await _library.MoveFilesAsync(New);
+        Reopen();
+        Assert.Equal(New, _library.Files.Folder);
+        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 移し終えたデータは_設定を読めなくても元の名前に戻さない(bool locked)
+    {
+        var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));
+        new AssetLibrary(renamed).Dispose();
+        var settings = Path.Combine(renamed, "storage.json");
+        File.WriteAllText(settings, "{");
+        using (locked ? File.Open(settings, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
+            Assert.False(AssetLibrary.MoveOldData(old, renamed));
+        Assert.True(File.Exists(Path.Combine(renamed, "library.db")));
+        Assert.False(Directory.Exists(old));
+    }
+
+    [Fact]
+    public async Task 移している間だけ移動先を記録する()
+    {
+        await Register("A");
+        string? during = null;
+        await _library.MoveFilesAsync(New, new Immediate(_ => during ??= StorageSettings.Load(Path.Combine(Data, "storage.json")).MovingTo));
+        Assert.Equal(New, during);
+        var settings = StorageSettings.Load(Path.Combine(Data, "storage.json"));
+        Assert.Equal((New, null), (settings.AssetsFolder, settings.MovingTo));
+    }
+
+    [Fact]
+    public async Task 登録と結び付かないフォルダを見つける()
+    {
+        await Register("A");
+        var orphan = Directory.CreateDirectory(Path.Combine(Old, Guid.NewGuid().ToString())).FullName;
+        Directory.CreateDirectory(Path.Combine(Old, "自分で作ったフォルダ"));
+        Assert.Equal([orphan], _library.Files.FindUnregistered(_library.Store.GetAssets()));
+    }
+
+    [Fact]
+    public async Task 管理フォルダの中は参照でも登録できない()
+    {
+        var asset = await Register("A");
+        var reference = await Register("参照", StorageMode.Reference);
+        var root = _library.Files.GetRoot(asset);
+        await Assert.ThrowsAsync<LibraryException>(() => _library.RegisterAsync(root, StorageMode.Reference, new AssetInfo { Title = "B", Category = "衣装" }));
+        Assert.Throws<LibraryException>(() => _library.SetReferencePath(reference.Id, root));
+        Assert.Equal(2, _library.Store.GetAssets().Count);
+    }
+
+    [Fact]
+    public void 設定が壊れたら控えからの戻し方を示す()
+    {
+        var path = Path.Combine(Data, "storage.json");
+        _library.Dispose();
+        File.WriteAllText(path, "");
+        Assert.DoesNotContain(".bak", Assert.Throws<LibraryException>(() => StorageSettings.Load(path)).Message);
+
+        new StorageSettings { AssetsFolder = New }.Save(path);
+        File.WriteAllText(path, "");
+        Assert.Contains(".bak", Assert.Throws<LibraryException>(() => StorageSettings.Load(path)).Message);
+        File.Move(path + ".bak", path, overwrite: true);
+        Assert.Equal(New, StorageSettings.Load(path).AssetsFolder);
+    }
+
+    [Fact]
+    public void 引き継ぎで設定の保存だけに失敗していたら_次の起動で直す()
+    {
+        var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));
+        new AssetLibrary(renamed).Dispose();
+        new StorageSettings { AssetsFolder = Path.Combine(old, "assets") }.Save(Path.Combine(renamed, "storage.json"));
+        Assert.False(AssetLibrary.MoveOldData(old, renamed));
+        Assert.Equal(Path.Combine(renamed, "assets"), StorageSettings.Load(Path.Combine(renamed, "storage.json")).AssetsFolder);
     }
 
     private sealed class Immediate(Action<MoveProgress> action) : IProgress<MoveProgress>

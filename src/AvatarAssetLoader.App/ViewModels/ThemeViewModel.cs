@@ -33,6 +33,8 @@ public sealed partial class ThemeViewModel : ObservableObject
         "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed",
         "CheckBoxCheckGlyphForegroundChecked", "CheckBoxCheckGlyphForegroundCheckedPointerOver", "CheckBoxCheckGlyphForegroundCheckedPressed",
         "ToggleSwitchKnobFillOn", "ToggleSwitchKnobFillOnPointerOver", "ToggleSwitchKnobFillOnPressed",
+        "RadioButtonCheckGlyphFill", "RadioButtonCheckGlyphFillPointerOver", "RadioButtonCheckGlyphFillPressed",
+        "SelectedText", // 入力欄で選択中の文字（App.axaml）
     ];
 
     private readonly string _settingsPath;

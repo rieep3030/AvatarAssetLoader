@@ -12,13 +12,16 @@
         <TextBlock Classes="title" Text="Unityへ読み込む" Margin="0,0,0,6" />
         <TextBlock Classes="section" Text="読み込み先" Margin="0" />
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-          <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
-                    PlaceholderText="読み込み先を選んでください">
+          <ComboBox AutomationProperties.Name="読み込み先" ItemsSource="{Binding Destinations}" SelectedItem="{Binding SelectedDestination}" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
+                    HorizontalContentAlignment="Stretch" PlaceholderText="読み込み先を選んでください">
+            <ComboBox.Styles><Style Selector="ComboBoxItem" x:DataType="vm:Destination">
+              <Setter Property="AutomationProperties.Name" Value="{Binding SpokenLabel}" />
+            </Style></ComboBox.Styles>
             <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Destination">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{Binding Label}" />
-                <TextBlock Text="起動中" FontWeight="SemiBold" IsVisible="{Binding IsRunning}" />
-              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Background="Transparent" ToolTip.Tip="{Binding Location}">
+                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="起動中" FontWeight="SemiBold" IsVisible="{Binding IsRunning}" />
+              </Grid>
             </DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
           <Button Grid.Column="1" Content="プロジェクトを追加" Command="{Binding AddProjectCommand}" />
@@ -32,6 +35,7 @@
         <TextBlock Classes="muted" IsVisible="{Binding CanInstall}" TextWrapping="Wrap"
                    Text="{Binding InstallPath, StringFormat='追加するのは、プロジェクト内の {0} の1ファイルです。'}" />
         <CheckBox IsChecked="{Binding AutoInstall}" Content="連携スクリプトを確認せずに追加・更新する" IsEnabled="{Binding !IsBusy}" />
+        <ContentControl Classes="warn" IsVisible="{Binding AutoInstallError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding AutoInstallError}" />
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,14,0,0">
@@ -39,8 +43,11 @@
                 CornerRadius="6" Background="{DynamicResource Base}" Padding="14,12" Cursor="Hand" PointerPressed="OnDragPressed">
           <TextBlock Text="ここからUnityのProjectウィンドウへドラッグしてください。" TextWrapping="Wrap" HorizontalAlignment="Center" />
         </Border>
-        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ScrollViewer MaxHeight="130" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+        </ScrollViewer>
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+        <TextBlock Classes="muted" Text="{Binding WaitingNote}" TextWrapping="Wrap" IsVisible="{Binding WaitingNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <DockPanel>
           <Button DockPanel.Dock="Left" Content="ファイルを追加" Command="{Binding AddFilesCommand}" />
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
@@ -81,6 +88,13 @@
               </ItemsControl>
             </StackPanel>
           </Border>
+          <StackPanel Spacing="2" IsVisible="{Binding HasNotices}">
+            <TextBlock Classes="section" Text="スクリプトや設定を含むパッケージ" Margin="0,0,0,2" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="スクリプトは、読み込むとUnityの中で動きます。入手元を確認してから読み込んでください。" />
+            <ItemsControl ItemsSource="{Binding Notices}">
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,3" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </DockPanel>
@@ -99,7 +113,7 @@
         <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).InstallPath, StringFormat='対象: {0}（1ファイル）。あとから取り外せます。'}" />
         <CheckBox IsChecked="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).RememberAnswer}" Content="次回から確認せずに追加・更新する（すべてのプロジェクト）" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-          <Button Content="キャンセル" Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
+          <Button Classes="initial" Content="キャンセル" Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
           <Button Classes="accent" Content="続けて読み込む" Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>True</x:Boolean></Button.CommandParameter></Button>
         </StackPanel>
       </StackPanel>

@@ -1,9 +1,9 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows.Input;
 using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Booth;
 using AvatarAssetLoader.Core.Library;
-using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Data.Sqlite;
@@ -12,7 +12,7 @@ namespace AvatarAssetLoader.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
-    public const string All = "すべて";
+    public const string All = LibraryStore.All;
     private const int MaxFilesShown = 200;
 
     private readonly IShell _shell;
@@ -20,12 +20,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly AssetLibrary _library;
     private readonly BoothClient _booth;
     private readonly string _boothSettingsPath;
-    private readonly Dictionary<int, Bitmap> _images = [];
     private readonly Queue<string> _pending = new();
     private List<AssetItem> _assets = [];
     private readonly bool _hadData;
     private bool _reloading;
     private bool _filtering;
+    private AssetItem? _filesOf; // 右の欄にファイルを出しているアセット
 
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private CategoryItem? _selectedCategory;
@@ -43,20 +43,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private AssetItem? _selectedAsset;
 
+    /// <summary>処理の途中でウィンドウを閉じようとしたときの確認。確認していなければ空。</summary>
+    [ObservableProperty] private string _exitQuestion = "";
+    private bool _isExiting;
+
     public MainViewModel(IShell shell, string dataFolder, AppLog log)
     {
         (_shell, _log) = (shell, log);
         _hadData = File.Exists(Path.Combine(dataFolder, "library.db"));
         _library = new AssetLibrary(dataFolder);
         _boothSettingsPath = Path.Combine(dataFolder, "booth.json");
-        _booth = new BoothClient(Path.Combine(dataFolder, "booth"), shrink: image => BoothSettings.Load(_boothSettingsPath).CompressImages ? AssetItem.ShrinkImage(image) : image);
+        _booth = new BoothClient(Path.Combine(dataFolder, "booth"), shrink: image => AssetItem.ShrinkImage(image, BoothSettings.Load(_boothSettingsPath).CompressImages));
         Import = new ImportViewModel(shell, dataFolder, log);
         Theme = new ThemeViewModel(Path.Combine(dataFolder, "appearance.json"));
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
         Update = new UpdateViewModel(new Updater(Path.Combine(dataFolder, "updates"), Updater.ReadBaseId(AppContext.BaseDirectory)), Path.Combine(dataFolder, "update.json"), App.Version,
             Updater.IsInstalled(AppContext.BaseDirectory), shell, log, () => HasDialog || Import.IsBusy || _pending.Count > 0, () => Settings is not null);
-        PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Storage) or nameof(Settings) or nameof(DeleteTarget)) Update.ShowWaiting(); };
+        PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Storage) or nameof(Settings) or nameof(DeleteTarget) or nameof(ExitQuestion)) Update.ShowWaiting(); };
         Import.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Import.IsOpen) or nameof(Import.IsBusy)) Update.ShowWaiting(); };
+        // 終了の確認を出している間に処理が終わったら、説明を今の状態に合わせる
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is not (nameof(Editor) or nameof(Storage))) return;
+            if ((e.PropertyName == nameof(Editor) ? (INotifyPropertyChanged?)Editor : Storage) is { } opened) opened.PropertyChanged += RefreshExitQuestion;
+            UpdateExitQuestion();
+        };
+        Import.PropertyChanged += RefreshExitQuestion;
         Reload(null);
         _ = ShrinkImagesAsync();
     }
@@ -87,12 +99,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsNoMatch => _assets.Count > 0 && VisibleAssets.Count == 0;
     public string DeleteExplanation => DeleteTarget?.Asset.Storage == StorageMode.Reference
         ? "アセットの登録だけを削除します。参照先のファイルは残ります。"
+        : DeleteTarget is { } target && !_library.Files.Exists(target.Asset)
+        ? "このアセットのファイルが見つかりません。外付けドライブなどに保存している場合は、つながっているか確認してください。このまま削除すると、登録だけが消えます。この操作は元に戻せません。"
         : "アセットの登録と管理フォルダ内のコピーを削除します。元のファイルは残ります。この操作は元に戻せません。";
 
     // 閉じるときは知らせない。フェードの途中で文が変わるため
     partial void OnDeleteTargetChanged(AssetItem? value) { if (value is not null) OnPropertyChanged(nameof(DeleteExplanation)); }
 
-    private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || DeleteTarget is not null || Import.IsOpen;
+    private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || DeleteTarget is not null || Import.IsOpen || ExitQuestion.Length > 0 || _isExiting;
 
     /// <summary>画面が出た後に呼ぶ。</summary>
     public Task StartUpdateAsync() => Update.StartAsync(_hadData);
@@ -106,17 +120,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     // ---- 一覧
 
-    private void Reload(Guid? select, string? newCategory = null, string? newAvatar = null)
+    private void Reload(Guid? select, string? newCategory = null, string? newAvatar = null, string? expand = null)
     {
+        // 読み取りに失敗しても今の一覧を使い続けられるよう、先にすべて読む
+        var categories = _library.Store.GetCategoryDetails();
+        var avatars = _library.Store.GetAvatars();
+        var colors = categories.ToDictionary(c => c.Name, c => c.Color);
+        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, colors.GetValueOrDefault(a.Info.Category))
+        {
+            ImagePath = a.Info.BoothId is { } id ? _booth.FindImage(id) : null
+        }).ToList();
+
         _reloading = true;
         var category = newCategory ?? SelectedCategory?.Name;
         var avatar = newAvatar ?? SelectedAvatar;
         var node = (SelectedNode as AssetItem)?.Asset.Id;
         var expanded = Categories.Where(c => c.IsExpanded).Select(c => c.Name).ToHashSet();
-
-        var categories = _library.Store.GetCategoryDetails();
-        var colors = categories.ToDictionary(c => c.Name, c => c.Color);
-        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, colors.GetValueOrDefault(a.Info.Category))).ToList();
+        if (expand is not null) expanded.Add(expand);
 
         Categories.Clear();
         Categories.Add(new CategoryItem(All, _assets.Count));
@@ -130,30 +150,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         AvatarFilters.Clear();
         AvatarFilters.Add(new AvatarItem(All));
-        foreach (var a in _library.Store.GetAvatars()) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned));
+        foreach (var a in avatars) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned));
         SelectedAvatar = AvatarFilters.FirstOrDefault(a => a.Name == avatar)?.Name ?? All;
 
         _reloading = false;
         Filter(select ?? SelectedAsset?.Asset.Id);
         if (node is not null && SelectedAsset?.Asset.Id == node && SelectedAsset.Info.Category == SelectedCategory.Name) SelectedNode = SelectedAsset;
-        _ = LoadImagesAsync(_assets);
-    }
-
-    private async Task LoadImagesAsync(List<AssetItem> assets)
-    {
-        foreach (var asset in assets)
-        {
-            if (asset.Info.BoothId is not { } id) continue;
-            if (!_images.TryGetValue(id, out var image))
-            {
-                if (_booth.FindImage(id) is not { } path) continue;
-                image = await Task.Run(() => AssetItem.LoadImage(path));
-                if (image is null) continue;
-                if (!_images.TryAdd(id, image)) image = _images[id];
-            }
-            if (_assets != assets) return; // 読んでいる間に一覧が作り直された
-            asset.Image = image;
-        }
     }
 
     partial void OnSearchTextChanged(string value) => Filter(SelectedAsset?.Asset.Id);
@@ -212,14 +214,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_reloading) return;
         _filtering = true;
-        VisibleAssets.Clear();
-        foreach (var asset in Sorted())
+        var visible = Sorted().Where(a => (SelectedCategory is not { } c || c.Name == All || a.Info.Category == c.Name) && IsMatch(a)).ToList();
+        // 同じ結果なら入れ直さない。検索の1文字ごとに一覧を作り直すと、件数が多いときに入力が遅れる
+        if (!visible.SequenceEqual(VisibleAssets))
         {
-            if (SelectedCategory is { } c && c.Name != All && asset.Info.Category != c.Name) continue;
-            if (IsMatch(asset)) VisibleAssets.Add(asset);
+            VisibleAssets.Clear();
+            foreach (var asset in visible) VisibleAssets.Add(asset);
         }
-        SelectedAsset = VisibleAssets.FirstOrDefault(a => a.Asset.Id == select) ?? VisibleAssets.FirstOrDefault();
+        SelectedAsset = visible.FirstOrDefault(a => a.Asset.Id == select) ?? visible.FirstOrDefault();
         _filtering = false;
+        ShowFiles();
         FollowSelection();
         OnPropertyChanged(nameof(IsLibraryEmpty));
         OnPropertyChanged(nameof(IsNoMatch));
@@ -230,7 +234,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedAssetChanged(AssetItem? value)
     {
         FollowSelection();
-        _ = LoadFilesAsync(value);
+        if (!_filtering) ShowFiles(); // 絞り込みの途中では、選択が一度外れて戻る
+    }
+
+    // 選んでいるものが変わったときだけ読む。一覧を読み直すと別のものになるため、番号ではなく中身そのもので比べる
+    private void ShowFiles()
+    {
+        if (_filesOf == SelectedAsset) return;
+        _filesOf = SelectedAsset;
+        _ = LoadFilesAsync(SelectedAsset);
     }
 
     /// <summary>左の欄でアセットを選んでいるときに、一覧で選んだものへ合わせる。</summary>
@@ -329,7 +341,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         Run(() =>
         {
-            _library.Store.SetReferencePath(item.Asset.Id, Path.TrimEndingDirectorySeparator(path));
+            _library.SetReferencePath(item.Asset.Id, path);
             Reload(item.Asset.Id);
             _log.Info($"Reference path changed. title=\"{item.Info.Title}\" path=\"{path}\"");
             Status = "参照先を変更しました！";
@@ -363,8 +375,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Manage = null;
             if (message is null) return;
             _log.Info($"Category added. name=\"{added}\"");
-            Run(() => Reload(null, added));
-            Status = message;
+            if (Run(() => Reload(null, added))) Status = message;
         }));
     }
 
@@ -378,8 +389,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // 変更した項目で絞り込んでいたら、改名後の名前か、削除時の移動先に合わせる
         var category = item is CategoryItem c && SelectedCategory?.Name == c.Name ? next : null;
         var avatar = item is AvatarItem a && SelectedAvatar == a.Name ? next : null;
-        Run(() => Reload(null, category, avatar));
-        Status = message;
+        // 開いていたカテゴリは、改名しても開いたままにする
+        var expand = !isDelete && item is CategoryItem { IsExpanded: true } ? next : null;
+        if (Run(() => Reload(null, category, avatar, expand))) Status = message;
     }
 
     /// <summary>ピン止めと並べ替えができる項目か。「すべて」はいつも先頭に置く。</summary>
@@ -457,8 +469,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             Storage = null;
             if (Settings is not null) Settings.StorageFolder = _library.Files.Folder;
-            Run(() => Reload(null));
-            Status = message;
+            if (Run(() => Reload(null))) Status = message;
         });
     }
 
@@ -478,23 +489,48 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void StartRegister(IEnumerable<string> paths)
     {
         // 保存場所を移している途中に登録すると、新しい場所へ移らない。アップデートでは、登録の途中でアプリが閉じる
-        if (Storage is not null || Update.IsOpen)
+        if (Storage is not null || Update.IsOpen || ExitQuestion.Length > 0 || _isExiting)
         {
             Status = "開いている画面を閉じてから、もう一度お試しください。";
             return;
         }
-        foreach (var path in paths) _pending.Enqueue(path); // 先に入れないと、画面を閉じた時点でアップデートのお知らせが出る
+        var waiting = _pending.Count;
+        foreach (var path in paths.Where(p => !_pending.Contains(p))) _pending.Enqueue(path); // 先に入れないと、画面を閉じた時点でアップデートのお知らせが出る
         Manage = null;
         Settings = null;
+        DeleteTarget = null;
         if (Editor is null) NextPending();
         else if (Editor is { IsNew: true, HasSource: false } empty && _pending.TryDequeue(out var first)) empty.SetSource(first);
+        else if (_pending.Count > waiting) Status = $"登録待ちに追加しました。（あと{_pending.Count}件）";
+        UpdatePending();
+    }
+
+    private void UpdatePending()
+    {
+        if (Editor is not null) Editor.PendingCount = _pending.Count;
+    }
+
+    private void ClearPending()
+    {
+        _log.Info($"Pending files cleared. count={_pending.Count}");
+        _pending.Clear();
+        UpdatePending();
     }
 
     private void NextPending()
     {
-        if (!_pending.TryDequeue(out var path)) return;
+        if (!_pending.TryPeek(out var path)) return;
         OpenEditor(null);
-        Editor?.SetSource(path);
+        if (Editor is null)
+        {
+            // 開けないまま待たせておくと、次に登録画面を開いたときに予告なく出る
+            Status += $"\n登録画面を開けなかったため、{_pending.Count}件の登録をやめました。";
+            _pending.Clear();
+            return;
+        }
+        _pending.Dequeue();
+        UpdatePending();
+        Editor.SetSource(path);
     }
 
     [RelayCommand]
@@ -506,21 +542,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OpenEditor(Asset? asset)
     {
         Status = "";
-        Run(() => Editor = new EditorViewModel(_library, _booth, _boothSettingsPath, _shell, _log, asset, OnEditorClosed));
+        Run(() => Editor = new EditorViewModel(_library, _booth, _boothSettingsPath, _shell, _log, asset, OnEditorClosed, path => StartRegister([path]), ClearPending));
     }
 
     private void OnEditorClosed(Guid? saved, string message)
     {
         Editor = null;
-        if (saved is not null)
-        {
-            // 取り直した画像を読み直す
-            if (_assets.FirstOrDefault(a => a.Asset.Id == saved)?.Info.BoothId is { } id) _images.Remove(id);
-            Run(() => Reload(saved));
-            Status = message;
-        }
-        NextPending();
-        if (_pending.Count > 0) Status = $"登録待ちがあと{_pending.Count}件あります。";
+        if (saved is not null && !Run(() => Reload(saved))) message = Status;
+        // 絞り込みで隠れていると、別のアセットを登録したものと取り違える
+        else if (saved is not null && SelectedAsset?.Asset.Id != saved && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } hidden) Show(hidden);
+        Status = "";
+        NextPending(); // 次の画面を開くと知らせが消えるため、結果は後から出す
+        if (message.Length > 0) Status = Status.Length > 0 ? $"{message}\n{Status}" : message;
     }
 
     [RelayCommand] private void AskDelete() => DeleteTarget = SelectedAsset;
@@ -533,11 +566,61 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DeleteTarget = null;
         Run(() =>
         {
+            var folder = _library.Files.GetRoot(item.Asset);
             _library.Delete(item.Asset);
+            // コピー方式ではファイルも消えるため、リストに残すと読み込めない
+            var removed = item.Asset.Storage == StorageMode.Copy ? Import.RemoveUnder(folder) : 0;
             _log.Info($"Asset deleted. title=\"{item.Info.Title}\" storage={item.Asset.Storage}");
             Reload(null);
-            Status = $"「{item.Info.Title}」を削除しました。";
+            Status = $"「{item.Info.Title}」を削除しました。" + (removed > 0 ? $"インポートリストからも{removed}件を外しました。" : "");
         });
+    }
+
+    // ---- 終了
+
+    /// <summary>ウィンドウを閉じてよいか。途中の処理や入力があれば、確認を出してfalseを返す。</summary>
+    public bool CanExit()
+    {
+        if (_isExiting) return false; // 後始末を待っている
+        var reason =
+            Editor is { IsBusy: true } ? "アセットを保存している途中です。終了すると、処理を中止します。" :
+            Storage is { IsAskingDelete: true, IsBusy: true } ? "元のファイルを削除している途中です。終了すると、一部が残ることがあります。" :
+            Storage is { IsAskingDelete: true } ? "保存場所の移動は終わりましたが、元のファイルを削除するか決まっていません。終了すると、元のファイルは残ります。" :
+            Storage is { IsBusy: true } ? "保存場所を移動しています。終了すると、移動を中止し、元の場所を使い続けます。" :
+            Import.IsBusy ? "Unityへの読み込みを準備しています。終了すると、処理を中止します。" :
+            _pending.Count > 0 && Editor is { IsNew: false } ? $"編集中の内容と、登録していないもの{_pending.Count}件があります。終了すると、保存も登録もされません。" :
+            _pending.Count > 0 ? $"登録していないものが{_pending.Count + 1}件あります。終了すると、登録されません。" :
+            Editor is { IsNew: false } or { HasSource: true } ? "入力中の内容があります。終了すると、保存されません。" : "";
+        ExitQuestion = reason;
+        return reason.Length == 0;
+    }
+
+    private void RefreshExitQuestion(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is "IsBusy" or nameof(StorageViewModel.IsAskingDelete)) UpdateExitQuestion();
+    }
+
+    private void UpdateExitQuestion()
+    {
+        if (ExitQuestion.Length > 0) CanExit();
+    }
+
+    [RelayCommand] private void CancelExit() => ExitQuestion = "";
+
+    /// <summary>処理を中止し、後始末が終わってから閉じる。</summary>
+    [RelayCommand]
+    private async Task Exit()
+    {
+        _isExiting = true;
+        ExitQuestion = "";
+        _pending.Clear();
+        _log.Info("Exit requested while working.");
+        if (Editor is { IsBusy: true }) Editor.CancelCommand.Execute(null);
+        if (Storage is { IsBusy: true }) Storage.CancelCommand.Execute(null);
+        if (Import.IsBusy) Import.CloseCommand.Execute(null);
+        Status = "処理を中止しています…";
+        for (var i = 0; i < 200 && (Editor is { IsBusy: true } || Storage is { IsBusy: true } || Import.IsBusy); i++) await Task.Delay(50);
+        _shell.Exit();
     }
 
     // ---- キー操作
@@ -545,6 +628,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Escで、いちばん手前の画面を取り消す。</summary>
     public bool CancelTop()
     {
+        if (ExitQuestion.Length > 0) return Execute(CancelExitCommand);
         if (Update.IsOpen) return Execute(Update.CloseCommand);
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? Import.AnswerInstallCommand : Import.CloseCommand, false);
         if (DeleteTarget is not null) return Execute(CancelDeleteCommand);
@@ -554,9 +638,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return Editor is not null && Execute(Editor.CancelCommand);
     }
 
-    /// <summary>Enterで、いちばん手前の画面を確定する。削除、プロジェクトへの追加、アップデートは、誤操作を防ぐため行わない。</summary>
+    /// <summary>Enterで、いちばん手前の画面を確定する。削除、終了、プロジェクトへの追加、アップデートは、誤操作を防ぐため行わない。</summary>
     public bool ConfirmTop()
     {
+        if (ExitQuestion.Length > 0) return false;
         if (Update.IsOpen) return Update.IsDone && Execute(Update.CloseCommand);
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? null : Import.ImportCommand);
         if (DeleteTarget is not null || Storage is not null || Settings is not null) return false;
@@ -571,16 +656,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    private void Run(Action action)
+    /// <returns>成功したか。失敗した場合は、理由をStatusに出す。</returns>
+    private bool Run(Action action)
     {
         try
         {
             action();
+            return true;
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
             _log.Error("Operation failed.", ex);
             Status = ex.Message;
+            return false;
         }
     }
 }

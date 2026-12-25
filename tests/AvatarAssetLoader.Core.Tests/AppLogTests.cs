@@ -87,6 +87,20 @@ public sealed class AppLogTests : TempFolder
     }
 
     [Fact]
+    public void 商品名などの中身で_記録の区切りや重大さを誤らない()
+    {
+        var log = new AppLog(Root, new Clock());
+        log.Info("name=\"衣装 [SALE] FATAL Dress\"");
+        log.Warning("name=\"a\r\n2026-12-24 21:04:10.482 +09:00 [Asia/Tokyo] FATAL fake\"", new IOException("b\nc"));
+        var file = Path.Combine(Logs, "2026-12-24.log");
+        Assert.Equal(2, File.ReadAllLines(file).Length);
+        File.Move(file, Path.Combine(Logs, "2026-12-01.log"));
+
+        _ = new AppLog(Root, new Clock());
+        Assert.Empty(Directory.GetFiles(Logs));
+    }
+
+    [Fact]
     public void 画面用の記録は千件まで()
     {
         var log = new AppLog(Root);

@@ -1,0 +1,39 @@
+name: アップデート情報の再作成
+on:
+  workflow_call:
+  workflow_dispatch: # リリースを取り下げたら、mainから手動で実行する。リリースのイベントはタグから動き、github-pagesの既定の保護で拒まれる
+
+concurrency: update-manifest
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  pages:
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write # GitHub Pagesへの公開に必要
+    environment: github-pages
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - name: アップデートの情報を作る
+        shell: bash
+        run: |
+          mkdir site
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            python3 .github/update_manifest.py > site/update.json
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          path: site
+
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

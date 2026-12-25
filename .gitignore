@@ -3,3 +3,11 @@ obj/
 publish/
 *.zip
 !tests/**/Data/*.zip
+installer/output/
+installer/check/
+*.7z
+!tests/**/Data/*.7z
+TestResults/
+.vs/
+*.user
+setup-*.log
