@@ -189,7 +189,7 @@ public class RegisterTests : AppTest
     // ---- BOOTHの取り直しと検索
 
     private EditorViewModel Edit(AssetLibrary library, BoothClient booth, Asset? asset, Action<string>? closed = null) =>
-        new(library, booth, Path.Combine(DataFolder, "booth.json"), Shell, Log, asset, (_, message) => closed?.Invoke(message), _ => { }, () => { });
+        new(library, booth, Path.Combine(DataFolder, "booth.json"), Shell, Log, asset, (_, message) => closed?.Invoke(message));
 
     private static string Item(string name) => $$"""{"id":1234567,"name":"{{name}}","shop":{"name":"店"},"category":{"name":"3D衣装"},"tags":[],"images":[]}""";
 

@@ -48,8 +48,8 @@ public sealed partial class EditorViewModel : ObservableObject
     private readonly IReadOnlyList<Asset> _existing;
     private readonly AvatarNames _names;
     private readonly Action<Guid?, string> _closed;
-    private readonly Action<string> _addPending;
-    private readonly Action _clearPending;
+    private readonly Action<string>? _addPending;
+    private readonly Action? _clearPending;
     private CancellationTokenSource? _running;
 
     // BOOTHからの取得。商品情報の後に画像を取得する
@@ -130,7 +130,7 @@ public sealed partial class EditorViewModel : ObservableObject
     /// <param name="closed">閉じるときに呼ぶ。保存した場合はアセットのIDと、利用者に伝える文を渡す。</param>
     /// <param name="addPending">この後に登録するものとして加える。</param>
     /// <param name="clearPending">この後に登録するものを、すべてやめる。</param>
-    public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, AppLog log, Asset? editing, Action<Guid?, string> closed, Action<string> addPending, Action clearPending)
+    public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, AppLog log, Asset? editing, Action<Guid?, string> closed, Action<string>? addPending = null, Action? clearPending = null)
     {
         (_library, _shell, _log, _editing, _closed) = (library, shell, log, editing, closed);
         (_booth, _addPending, _clearPending) = (booth, addPending, clearPending);
@@ -654,11 +654,11 @@ public sealed partial class EditorViewModel : ObservableObject
     // 選んでいる間に、右クリックメニューなどから別のものを受け取っていることがある
     private void SetPicked(string path)
     {
-        if (HasSource) _addPending(path);
+        if (HasSource) _addPending?.Invoke(path);
         else SetSource(path);
     }
 
-    [RelayCommand] private void ClearPending() => _clearPending();
+    [RelayCommand] private void ClearPending() => _clearPending?.Invoke();
 
     /// <summary>登録するものを決め、名前から読み取れる項目を埋める。</summary>
     public void SetSource(string path)
