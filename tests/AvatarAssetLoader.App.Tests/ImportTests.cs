@@ -53,6 +53,29 @@ public class ImportTests : AppTest
         Assert.True(BridgeSettings.Load(Path.Combine(DataFolder, "bridge.json")).AutoInstall);
     });
 
+    [Fact]
+    public Task 書き出し直したファイルをもう一度渡すと読み直す() => OnUi(async () =>
+    {
+        var import = MakeImport();
+        var a = MakePackage("a.unitypackage", (1, "Assets/a.png", "a"));
+        await import.AddPathsAsync([a, MakePackage("b.unitypackage", (2, "Assets/b.png", "b"))]);
+        MakePackage("a.unitypackage", (1, "Assets/a.png", "a"), (3, "Assets/c.png", "c"));
+        await import.AddPathsAsync([a]);
+        Assert.Equal(["a.unitypackage", "b.unitypackage"], import.Queue.Select(q => q.Name));
+        Assert.Equal(2, import.Queue[0].Package.Assets.Count);
+    });
+
+    [Fact]
+    public Task 追加できなかった理由は起動中のUnityを自動で選んでも残る() => OnUi(async () =>
+    {
+        var project = MakeProject("P");
+        var import = MakeImport(() => [(1, $"-projectPath \"{project}\"")]);
+        await import.AddPathsAsync([Path.Combine(Root, "x.txt")]);
+        await import.OpenCommand.ExecuteAsync(null);
+        Assert.Equal(project, import.SelectedDestination?.Location);
+        Assert.Contains("x.txt", import.Message);
+    });
+
     // 処理が始まった時点で1度だけ行う。小さいファイルはすぐに読み終わるため、後から呼ぶと間に合わないことがある
     private static void WhenBusy(ImportViewModel import, Action action)
     {
