@@ -12,22 +12,60 @@
       <Setter Property="Padding" Value="8" />
       <Setter Property="Margin" Value="0,0,0,5" />
     </Style>
+    <!-- 右上のXボタン -->
+    <Style Selector="Button.close">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="9" />
+      <Setter Property="Margin" Value="0,-10,-10,0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Button.choice">
+      <Setter Property="Background" Value="{DynamicResource Base}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12,26" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
   </UserControl.Styles>
-  <Border Classes="dialog" Width="820" MaxHeight="760" Margin="0,12">
+  <Panel>
+  <!-- 登録するものを選ぶ画面。ドロップなどで渡されたときは出さない -->
+  <Border Classes="dialog" Width="520" IsVisible="{Binding IsChoosing}">
+    <Panel>
+      <StackPanel Spacing="16">
+        <TextBlock Classes="title" Text="{Binding Heading}" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+          <Button Classes="choice initial" Command="{Binding PickFolderCommand}">
+            <StackPanel Spacing="8">
+              <Path Data="{StaticResource Icon.folder}" Fill="{DynamicResource Ink}" Width="40" Height="32" Stretch="Uniform" Margin="0,0,0,6" />
+              <TextBlock Text="フォルダを選ぶ" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock Classes="muted" Text="展開済みのアセット" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="1" Classes="choice" Command="{Binding PickFileCommand}">
+            <StackPanel Spacing="8">
+              <Path Data="{StaticResource Icon.folder_zip}" Fill="{DynamicResource Ink}" Width="40" Height="32" Stretch="Uniform" Margin="0,0,0,6" />
+              <TextBlock Text="ファイルを選ぶ" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock Classes="muted" Text="zip・rar・7z・unitypackage" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+        <TextBlock Classes="muted" Text="ここにドロップしても登録できます。" HorizontalAlignment="Center" />
+      </StackPanel>
+      <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding CancelCommand}">
+        <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+      </Button>
+    </Panel>
+  </Border>
+
+  <Border x:Name="Form" Classes="dialog" Width="820" MaxHeight="760" Margin="0,12" IsVisible="{Binding !IsChoosing}">
     <Panel>
     <DockPanel IsVisible="{Binding !IsComparing}">
       <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,16">
         <TextBlock Classes="title" Text="{Binding Heading}" Margin="0,0,0,6" />
-        <StackPanel IsVisible="{Binding IsNew}" Spacing="8">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <Panel VerticalAlignment="Center">
-              <TextBlock Text="{Binding SourcePath}" TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding SourcePath}" />
-              <TextBlock Classes="muted" Text="フォルダや圧縮ファイル（zip・rar・7z）を選択するか、ここにドロップしてください。" IsVisible="{Binding !HasSource}" TextWrapping="Wrap" />
-            </Panel>
-            <Button Grid.Column="1" Content="フォルダを選ぶ" Command="{Binding PickFolderCommand}" />
-            <Button Grid.Column="2" Content="ファイルを選ぶ" Command="{Binding PickFileCommand}" />
-          </Grid>
-        </StackPanel>
+        <TextBlock Classes="muted" Text="{Binding SourcePath}" TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding SourcePath}" IsVisible="{Binding IsNew}" />
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
@@ -44,7 +82,7 @@
         <Grid ColumnDefinitions="*,*" ColumnSpacing="24" Margin="0,0,18,0" IsEnabled="{Binding !IsBusy}">
           <StackPanel Spacing="8">
             <TextBlock Classes="section" Text="名前" Margin="0" />
-            <TextBox Classes="initial" Text="{Binding Title}" />
+            <TextBox x:Name="TitleBox" Classes="initial" Text="{Binding Title}" />
             <TextBlock Classes="section" Text="BOOTHの商品情報" Margin="0" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Text="{Binding BoothId}" PlaceholderText="商品ページのURLまたは商品ID（数字）を入力"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
@@ -94,7 +132,6 @@
             </StackPanel>
             <TextBlock Classes="muted" Text="{Binding BoothMessage}" TextWrapping="Wrap" IsVisible="{Binding BoothMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <Button Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" IsVisible="{Binding CanSearchInBrowser}" />
-            <CheckBox Content="BOOTHから商品情報を取得する" ToolTip.Tip="オフにすると、アプリ内での商品検索と情報の取得を停止します。ブラウザでの検索は引き続き使えます。" IsChecked="{Binding UseBooth}" />
             <TextBlock Classes="section" Text="ショップ" Margin="0" />
             <TextBox Text="{Binding Shop}" />
             <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -131,11 +168,10 @@
             </StackPanel>
             <TextBlock Classes="section" Text="メモ" Margin="0" />
             <TextBox Text="{Binding Memo}" AcceptsReturn="True" TextWrapping="Wrap" Height="84" />
-            <StackPanel IsVisible="{Binding IsNew}">
+            <StackPanel IsVisible="{Binding CanChooseStorage}">
               <TextBlock Classes="section" Text="ファイルの保存" Margin="0" />
               <RadioButton GroupName="storage" IsChecked="{Binding IsCopy}" Content="管理フォルダへコピーする（圧縮ファイルは展開）" />
-              <RadioButton GroupName="storage" IsChecked="{Binding IsReference}" IsEnabled="{Binding CanReference}" Content="元の場所を参照する" />
-              <TextBlock Classes="muted" Text="圧縮ファイルを登録するには「管理フォルダへコピーする」を選んでください。" IsVisible="{Binding !CanReference}" />
+              <RadioButton GroupName="storage" IsChecked="{Binding IsReference}" Content="元の場所を参照する" />
             </StackPanel>
           </StackPanel>
         </Grid>
@@ -179,6 +215,10 @@
         </ItemsControl>
       </ScrollViewer>
     </DockPanel>
+      <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding CancelCommand}">
+        <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+      </Button>
     </Panel>
   </Border>
+  </Panel>
 </UserControl>

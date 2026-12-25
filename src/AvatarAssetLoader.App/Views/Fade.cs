@@ -3,7 +3,9 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace AvatarAssetLoader.Views;
 
@@ -31,6 +33,9 @@ public sealed class Fade : Border
 
     public bool IsOpen { get => GetValue(IsOpenProperty); set => SetValue(IsOpenProperty, value); }
 
+    /// <summary>画面の外側を押したときに、画面を一瞬縮めるか。</summary>
+    public bool ShrinksOnOutsidePress { get; set; }
+
     /// <summary>表示し終わり、後ろを隠してもよい状態。</summary>
     public bool IsCovering { get; private set => SetAndRaise(IsCoveringProperty, ref field, value); }
 
@@ -44,6 +49,17 @@ public sealed class Fade : Border
             Show(hasItem);
         }
         else if (change.Property == IsOpenProperty) Show(IsOpen);
+    }
+
+    /// <summary>先にこの画面を終える必要があることを伝える。入力中の内容が消えるため、閉じはしない。</summary>
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (!ShrinksOnOutsidePress || e.Source != this) return;
+        if (this.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("dialog") && b.IsEffectivelyVisible) is not { } dialog) return;
+        dialog.Transitions ??= [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(100) }];
+        dialog.RenderTransform = TransformOperations.Parse("scale(0.97)");
+        DispatcherTimer.RunOnce(() => dialog.RenderTransform = TransformOperations.Parse("scale(1)"), TimeSpan.FromMilliseconds(100));
     }
 
     private void Show(bool show)

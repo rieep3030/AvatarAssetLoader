@@ -42,7 +42,6 @@ public sealed partial class EditorViewModel : ObservableObject
 {
     private readonly AssetLibrary _library;
     private readonly BoothClient _booth;
-    private readonly string _boothSettingsPath;
     private readonly IShell _shell;
     private readonly AppLog _log;
     private readonly Asset? _editing;
@@ -71,7 +70,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private sealed record Filled(string Title, string Shop, string? Category, string? Tags, IReadOnlyList<AvatarChoice> Avatars, string OldTitle, string OldShop);
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSource))]
+    [NotifyPropertyChangedFor(nameof(HasSource), nameof(IsChoosing))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private string _sourcePath = "";
 
@@ -98,11 +97,6 @@ public sealed partial class EditorViewModel : ObservableObject
     [ObservableProperty] private bool _isComparing;
     [ObservableProperty] private string _sameNote = "";
 
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(FetchCommand))]
-    [NotifyPropertyChangedFor(nameof(HasCandidates), nameof(CanSearchInBrowser), nameof(CanRefresh))]
-    private bool _useBooth;
-
     [ObservableProperty] private string? _category;
     [ObservableProperty] private string _newCategory = "";
     [ObservableProperty] private string _avatarName = "";
@@ -111,7 +105,10 @@ public sealed partial class EditorViewModel : ObservableObject
     [ObservableProperty] private string _memo = "";
     [ObservableProperty] private bool _isCopy = true;
     [ObservableProperty] private bool _isReference;
-    [ObservableProperty] private bool _canReference = true;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanChooseStorage))]
+    private bool _canReference = true;
+
     [ObservableProperty] private string _notice = "";
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _progress = "";
@@ -124,8 +121,8 @@ public sealed partial class EditorViewModel : ObservableObject
     public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, AppLog log, Asset? editing, Action<Guid?, string> closed)
     {
         (_library, _shell, _log, _editing, _closed) = (library, shell, log, editing, closed);
-        (_booth, _boothSettingsPath) = (booth, boothSettingsPath);
-        _useBooth = BoothSettings.Load(boothSettingsPath).Enabled;
+        _booth = booth;
+        UseBooth = BoothSettings.Load(boothSettingsPath).Enabled;
         _existing = library.Store.GetAssets();
         _names = new AvatarNames(library.Store.GetAvatars().Select(a => (a.Name, _existing.FirstOrDefault(e => e.Id == a.AssetId)?.Info.Title)));
         Categories = [.. library.Store.GetCategories()];
@@ -154,6 +151,7 @@ public sealed partial class EditorViewModel : ObservableObject
     public ObservableCollection<BoothCard> Candidates { get; } = [];
     public ObservableCollection<BoothChange> Changes { get; } = [];
 
+    private bool UseBooth { get; }
     public bool HasCandidates => UseBooth && Candidates.Count > 0 && Picked is null && !IsFetching;
     public bool CanUndo => Picked is not null && _filled is not null && !IsFetching;
     public bool CanRefresh => UseBooth && !IsFetching && Picked is not null && Picked.Id == _editing?.Info.BoothId;
@@ -162,7 +160,13 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool IsNew => _editing is null;
     public string Heading => IsNew ? "アセットを登録" : "アセットを編集";
     public string SaveLabel => IsNew ? "登録する" : "保存する";
+
+    /// <summary>登録するものを、まだ選んでいないか。</summary>
+    public bool IsChoosing => IsNew && !HasSource;
     public bool HasSource => SourcePath.Length > 0;
+
+    /// <summary>圧縮ファイルはコピーでしか登録できないため、選ばせない。</summary>
+    public bool CanChooseStorage => IsNew && CanReference;
     public bool IsAvatar => Category == LibraryStore.AvatarCategory;
 
     private bool NotBusy => !IsBusy;
@@ -184,27 +188,6 @@ public sealed partial class EditorViewModel : ObservableObject
         ShowRegistered();
         // 商品ページのURLを貼り付けたときは、そのまま取得する。IDの手入力は途中の可能性があるため、ボタンを待つ
         if (id is not null && UseBooth && value.Contains('/')) StartFetch(id.Value);
-    }
-
-    partial void OnUseBoothChanged(bool value)
-    {
-        if (!value)
-        {
-            StopSearch();
-            StopFetch();
-            ShowRegistered();
-        }
-        try
-        {
-            var settings = BoothSettings.Load(_boothSettingsPath);
-            settings.Enabled = value;
-            settings.Save(_boothSettingsPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log.Warning("Failed to save the BOOTH setting.", ex);
-            Error = $"設定を保存できませんでした。{ex.Message}";
-        }
     }
 
     // ---- BOOTH
