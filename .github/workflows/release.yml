@@ -45,6 +45,10 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: 更新内容を確認
+        if: github.event_name == 'workflow_dispatch'
+        run: bash .github/release-notes.sh "$VERSION"
+
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
@@ -310,11 +314,7 @@ jobs:
         run: |
           mv app AvatarAssetLoader
           zip -qr "AvatarAssetLoader-v$VERSION-win-x64.zip" AvatarAssetLoader
-          # 「開発記録.md」の、この版の「更新内容」を先頭に載せる
-          awk -v head="## v${VERSION%%-*}" '
-            /^## / { on = index($0, head) == 1 && substr($0, length(head) + 1) !~ /^[0-9.]/; notes = 0 }
-            /^### / { notes = $0 ~ /^### 更新内容/ }
-            on && notes' docs/開発記録.md > notes.md
+          bash .github/release-notes.sh "$VERSION" > notes.md
           options=(--notes-file notes.md)
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
           gh release create "v$VERSION" *.exe *.7z *.zip \

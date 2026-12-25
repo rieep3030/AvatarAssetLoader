@@ -174,8 +174,10 @@ public sealed class UpdateTests : TempFolder
         Assert.Equal(expected, string.Join(',', ReleaseNotes.Read(text, AppVersion.Parse(previous), V(current))));
     }
 
-    [Fact]
-    public void 今の版の更新内容がアプリに入っている() => Assert.NotEmpty(ReleaseNotes.Read(null, V("0.7.0")));
+    [Theory]
+    [InlineData("0.7.0")]
+    [InlineData("0.8.0-pre.1")]
+    public void 今の版の更新内容がアプリに入っている(string version) => Assert.NotEmpty(ReleaseNotes.Read(null, V(version)));
 
     private sealed class Handler(Func<HttpResponseMessage> respond) : HttpMessageHandler
     {
