@@ -179,6 +179,41 @@ public class PackageTests : TempFolder
     }
 
     [Fact]
+    public async Task 項目の名前が長すぎれば読み切らずに拒否する()
+    {
+        var file = Path.Combine(Root, "long.unitypackage");
+        using (var gzip = new GZipStream(File.Create(file), CompressionLevel.Fastest))
+        {
+            // GNU形式の長い名前。TarWriterでは作れないため、見出しを直接書く
+            var header = new byte[512];
+            Encoding.ASCII.GetBytes("././@LongLink").CopyTo(header, 0);
+            Encoding.ASCII.GetBytes("0000644\00000000\00000000\0").CopyTo(header, 100);
+            Encoding.ASCII.GetBytes("01000000000\000000000000\0        L").CopyTo(header, 124); // 128MB
+            Encoding.ASCII.GetBytes("ustar  ").CopyTo(header, 257);
+            Encoding.ASCII.GetBytes(Convert.ToString(header.Sum(b => b), 8).PadLeft(6, '0') + "\0 ").CopyTo(header, 148);
+            gzip.Write(header);
+            var name = new byte[1 << 20];
+            Array.Fill(name, (byte)'a');
+            for (var i = 0; i < 128; i++) gzip.Write(name);
+        }
+        var ex = await Assert.ThrowsAsync<PackageException>(() => PackageReader.ReadAsync(file));
+        Assert.Contains("too large", ex.InnerException!.Message);
+    }
+
+    [Fact]
+    public async Task 古い形式のフォルダの項目は読み飛ばす()
+    {
+        var file = Path.Combine(Root, "old.unitypackage");
+        using (var tar = new TarWriter(new GZipStream(File.Create(file), CompressionLevel.Fastest), TarEntryFormat.V7))
+        {
+            tar.WriteEntry(new V7TarEntry(TarEntryType.V7RegularFile, FakeGuid(1) + "/"));
+            foreach (var (name, text) in new[] { ("asset", "a"), ("asset.meta", "m"), ("pathname", "Assets/a.png") })
+                tar.WriteEntry(new V7TarEntry(TarEntryType.V7RegularFile, $"{FakeGuid(1)}/{name}") { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(text)) });
+        }
+        Assert.Equal("Assets/a.png", Assert.Single((await PackageReader.ReadAsync(file)).Assets).Path);
+    }
+
+    [Fact]
     public async Task 保存先が長すぎれば読まずに拒否する()
     {
         var file = MakeRaw("long.unitypackage", (FakeGuid(1) + "/pathname", new string('a', 70_000)));
