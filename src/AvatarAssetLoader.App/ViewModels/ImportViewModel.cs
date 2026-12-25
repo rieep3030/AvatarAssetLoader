@@ -89,10 +89,13 @@ public sealed partial class ImportViewModel : ObservableObject
 
     public ObservableCollection<QueueItem> Queue { get; } = [];
     public ObservableCollection<string> Conflicts { get; } = [];
+    /// <summary>スクリプトやプロジェクト設定を含むパッケージ。</summary>
+    public ObservableCollection<string> Notices { get; } = [];
     public ObservableCollection<Destination> Destinations { get; }
 
     public bool HasQueue => Queue.Count > 0;
     public bool HasConflicts => Conflicts.Count > 0;
+    public bool HasNotices => Notices.Count > 0;
     public bool IsProject => SelectedDestination?.Project is not null;
     public string QueueLabel => $"インポートリスト　{Queue.Count}件";
     public string ImportLabel => Queue.Count > 1 ? $"{Queue.Count}件を結合して読み込む" : "読み込む";
@@ -116,31 +119,37 @@ public sealed partial class ImportViewModel : ObservableObject
     public Task AddPathsAsync(IReadOnlyList<string> paths) => RunAsync("ファイルを確認しています…", "Adding packages", async ct =>
     {
         var errors = new List<string>();
-        foreach (var path in paths)
+        try
         {
-            if (Queue.Any(q => string.Equals(q.FilePath, path, StringComparison.OrdinalIgnoreCase))) continue;
+            foreach (var path in paths) await AddAsync(path);
+        }
+        finally
+        {
+            QueueChanged(); // 途中で止まっても、リストに入った分と計画をそろえる
+        }
+        return string.Join("\n", errors);
+
+        async Task AddAsync(string path)
+        {
+            if (Queue.Any(q => string.Equals(q.FilePath, path, StringComparison.OrdinalIgnoreCase))) return;
             if (!path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
             {
                 _log.Warning($"Not a unitypackage. file=\"{Path.GetFileName(path)}\"");
                 errors.Add($"「{Path.GetFileName(path)}」はunitypackageではないので、追加しませんでした。");
-                continue;
+                return;
             }
             try
             {
                 Queue.Add(new QueueItem(await PackageReader.ReadAsync(path, ct)));
                 _log.Info($"Package added to the import list. file=\"{Path.GetFileName(path)}\"");
+                OnPropertyChanged(nameof(QueueLabel));
             }
             catch (PackageException ex)
             {
                 _log.Warning($"Failed to read the package. file=\"{Path.GetFileName(path)}\"", ex);
                 errors.Add(ex.Message);
             }
-            finally
-            {
-                QueueChanged();
-            }
         }
-        return string.Join("\n", errors);
     });
 
     [RelayCommand(CanExecute = nameof(NotBusy))]
@@ -148,6 +157,19 @@ public sealed partial class ImportViewModel : ObservableObject
     {
         Queue.Remove(item);
         QueueChanged();
+    }
+
+    /// <summary>フォルダの中のファイルをリストから外す。アセットを削除したときに使う。</summary>
+    /// <returns>外した数。</returns>
+    public int RemoveUnder(string folder)
+    {
+        var inside = Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar;
+        var gone = Queue.Where(q => q.FilePath.StartsWith(inside, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (gone.Count == 0) return 0;
+        foreach (var item in gone) Queue.Remove(item);
+        QueueChanged();
+        _log.Info($"Packages removed from the import list with the asset. count={gone.Count}");
+        return gone.Count;
     }
 
     private bool CanMoveUp(QueueItem? item) => NotBusy && item is not null && Queue.IndexOf(item) > 0;
@@ -181,6 +203,14 @@ public sealed partial class ImportViewModel : ObservableObject
             Conflicts.Add($"{c.Path}\n{reason}（{string.Join("、", c.Packages)}）→ {c.Winner} を使います");
         }
 
+        Notices.Clear();
+        foreach (var n in _plan?.Notices ?? [])
+        {
+            var parts = new[] { n.Scripts > 0 ? $"スクリプト{n.Scripts}件" : null, n.Settings > 0 ? $"プロジェクト設定{n.Settings}件" : null };
+            Notices.Add($"{n.Package}（{string.Join("、", parts.OfType<string>())}）");
+        }
+
+        OnPropertyChanged(nameof(HasNotices));
         OnPropertyChanged(nameof(HasQueue));
         OnPropertyChanged(nameof(HasConflicts));
         OnPropertyChanged(nameof(QueueLabel));
@@ -458,8 +488,13 @@ public sealed partial class ImportViewModel : ObservableObject
         return "";
     });
 
-    private async Task<string> PrepareAsync(CancellationToken ct) =>
-        ReadyFile ??= await PackageMerger.MergeAsync(_plan!, _tempFolder, ct);
+    private async Task<string> PrepareAsync(CancellationToken ct)
+    {
+        // 結合済みのファイルは使い回す。1件だけのときは元のファイルなので、渡す直前に毎回確かめる
+        if (Queue.Count > 1 && ReadyFile is { } ready && File.Exists(ready)) return ready;
+        ReadyFile = null;
+        return ReadyFile = await PackageMerger.MergeAsync(_plan!, _tempFolder, ct);
+    }
 
     /// <summary>時間のかかる処理を1つずつ実行し、返された文を画面に出す。</summary>
     /// <param name="name">ログに書く、処理の名前。</param>
