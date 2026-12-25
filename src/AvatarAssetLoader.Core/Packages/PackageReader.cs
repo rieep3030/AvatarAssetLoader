@@ -12,6 +12,8 @@ public static partial class PackageReader
 {
     private const int MaxPathnameBytes = 64 * 1024; // 保存先を書くだけなので、正しいものは数百バイトに収まる
 
+    private const int MaxHeaderBytes = 1024 * 1024; // 項目の見出しと長い名前。正しいものは数キロバイトに収まる
+
     public static Task<UnityPackage> ReadAsync(string filePath, CancellationToken ct = default) =>
         Task.Run(() => Read(filePath, ct), ct);
 
@@ -55,13 +57,18 @@ public static partial class PackageReader
     {
         using var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
         using var gzip = new GZipStream(file, CompressionMode.Decompress);
-        using var tar = new TarReader(gzip, leaveOpen: true);
+        using var limited = new LimitedStream(gzip);
+        using var tar = new TarReader(limited, leaveOpen: true);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        while (tar.GetNextEntry() is { } entry)
+        TarEntry? previous = null;
+        while (Next(tar, limited, previous) is { } entry)
         {
+            previous = entry;
             ct.ThrowIfCancellationRequested();
             if (entry.EntryType == TarEntryType.Directory) continue;
+            // 古い形式では、フォルダを「/」で終わる空のファイルとして書く
+            if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile && entry.Length == 0 && entry.Name.EndsWith('/')) continue;
 
             // 読み飛ばしたり、片方だけを調べたりした項目も、Unityは読むかもしれない。そのため、紛らわしいものは受け付けない
             var match = EntryRegex().Match(entry.Name);
@@ -82,6 +89,39 @@ public static partial class PackageReader
         while (gzip.Read(rest) > 0) ct.ThrowIfCancellationRequested();
     }
 
+    // TarReaderは長い名前を丸ごとメモリに読むため、細工されたファイルではメモリが足りなくなる。中身は先に読み終え、見出しだけに上限を付ける
+    private static TarEntry? Next(TarReader tar, LimitedStream stream, TarEntry? previous)
+    {
+        previous?.DataStream?.CopyTo(Stream.Null);
+        stream.Remaining = MaxHeaderBytes;
+        try { return tar.GetNextEntry(); }
+        catch (OutOfMemoryException ex) { throw new InvalidDataException("The entry header is too large.", ex); }
+        finally { stream.Remaining = long.MaxValue; }
+    }
+
+    private sealed class LimitedStream(Stream inner) : Stream
+    {
+        public long Remaining { get; set; } = long.MaxValue;
+
+        public override int Read(Span<byte> buffer)
+        {
+            var read = inner.Read(buffer);
+            if ((Remaining -= read) < 0) throw new InvalidDataException("The entry header is too large.");
+            return read;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private static string Hash(TarEntry entry) =>
         Convert.ToHexString(entry.DataStream is { } s ? SHA256.HashData(s) : SHA256.HashData([]));
 
@@ -90,7 +130,7 @@ public static partial class PackageReader
     {
         if (entry.DataStream is null) return "";
         if (entry.Length > MaxPathnameBytes) throw new InvalidDataException($"The pathname is too long: {entry.Length}");
-        using var reader = new StreamReader(entry.DataStream);
+        using var reader = new StreamReader(entry.DataStream, leaveOpen: true);
         return reader.ReadLine()?.Trim() ?? "";
     }
 
