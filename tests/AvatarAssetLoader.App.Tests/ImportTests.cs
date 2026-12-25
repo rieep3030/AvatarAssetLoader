@@ -53,15 +53,31 @@ public class ImportTests : AppTest
         Assert.True(BridgeSettings.Load(Path.Combine(DataFolder, "bridge.json")).AutoInstall);
     });
 
+    // 処理が始まった時点で1度だけ行う。小さいファイルはすぐに読み終わるため、後から呼ぶと間に合わないことがある
+    private static void WhenBusy(ImportViewModel import, Action action)
+    {
+        import.PropertyChanged += Once;
+        void Once(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(import.IsBusy) || !import.IsBusy) return;
+            import.PropertyChanged -= Once;
+            action();
+        }
+    }
+
     [Fact]
     public Task 処理の途中で渡されたファイルは終わってから追加する() => OnUi(async () =>
     {
         var import = MakeImport();
-        var first = import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
-        Assert.True(import.IsBusy);
-        await import.AddPathsAsync([MakePackage("b.unitypackage", (2, "Assets/b.png", "b")), Path.Combine(Root, "x.txt")]);
-        Assert.Contains("2件", import.WaitingNote);
-        await first;
+        var b = MakePackage("b.unitypackage", (2, "Assets/b.png", "b"));
+        var note = "";
+        WhenBusy(import, () =>
+        {
+            _ = import.AddPathsAsync([b, Path.Combine(Root, "x.txt")]);
+            note = import.WaitingNote;
+        });
+        await import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
+        Assert.Contains("2件", note);
         Assert.Equal(["a.unitypackage", "b.unitypackage"], import.Queue.Select(q => q.Name));
         Assert.Contains("x.txt", import.Message);
         Assert.Equal("", import.WaitingNote);
@@ -72,10 +88,9 @@ public class ImportTests : AppTest
     {
         var import = MakeImport();
         await import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
-        var running = import.ImportCommand.ExecuteAsync(null);
-        Assert.True(import.IsBusy);
-        await import.AddPathsAsync([MakePackage("b.unitypackage", (2, "Assets/b.png", "b"))]);
-        await running;
+        var b = MakePackage("b.unitypackage", (2, "Assets/b.png", "b"));
+        WhenBusy(import, () => _ = import.AddPathsAsync([b]));
+        await import.ImportCommand.ExecuteAsync(null);
         Assert.Equal(2, import.Queue.Count);
         Assert.Equal("Unityで開きました！", import.Message);
     });
@@ -84,10 +99,13 @@ public class ImportTests : AppTest
     public Task 途中で画面を閉じたら待っているファイルは追加しない() => OnUi(async () =>
     {
         var import = MakeImport();
-        var first = import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
-        await import.AddPathsAsync([MakePackage("b.unitypackage", (2, "Assets/b.png", "b"))]);
-        import.CloseCommand.Execute(null);
-        await first;
+        var b = MakePackage("b.unitypackage", (2, "Assets/b.png", "b"));
+        WhenBusy(import, () =>
+        {
+            _ = import.AddPathsAsync([b]);
+            import.CloseCommand.Execute(null);
+        });
+        await import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
         Assert.DoesNotContain(import.Queue, q => q.Name == "b.unitypackage");
         Assert.Equal("", import.WaitingNote);
     });
