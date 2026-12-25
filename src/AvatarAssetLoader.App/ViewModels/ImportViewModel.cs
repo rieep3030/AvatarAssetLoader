@@ -410,13 +410,16 @@ public sealed partial class ImportViewModel : ObservableObject
         }
 
         Message = "Unityの応答を待っています…";
-        if (await _bridge.SendAsync(project, file, _timeout, ct))
+        var result = await _bridge.SendAsync(project, file, _timeout, ct);
+        if (result == SendResult.Opened) _log.Info($"Package sent to Unity. project=\"{project.Name}\" files={Queue.Count}");
+        else _log.Warning($"Package was not opened in Unity. result={result} project=\"{project.Name}\"");
+        return result switch
         {
-            _log.Info($"Package sent to Unity. project=\"{project.Name}\" files={Queue.Count}");
-            return $"{project.Name} に送りました！ Unityのインポート画面で内容を確認してください。";
-        }
-        _log.Warning($"Unity did not respond. project=\"{project.Name}\"");
-        return "Unityから応答がなかったため、中止しました。再生中やコンパイル中でないか確認して、もう一度お試しください。";
+            SendResult.Opened => $"{project.Name} に送りました！ Unityのインポート画面で内容を確認してください。",
+            SendResult.FileNotFound => "Unityがファイルを見つけられませんでした。ファイルを移動していないか確認して、もう一度お試しください。",
+            SendResult.Unconfirmed => $"{project.Name} に送りましたが、結果を確認できませんでした。Unityにインポート画面が出ているか確認してください。",
+            _ => "Unityから応答がなかったため、中止しました。再生中やコンパイル中でないか確認して、もう一度お試しください。",
+        };
     });
 
     /// <summary>必要なら連携スクリプトを追加し、接続できるまで待つ。</summary>
