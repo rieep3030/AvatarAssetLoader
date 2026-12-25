@@ -30,17 +30,18 @@ public static partial class BoothLink
     public static string SplitWords(string words) => WordRegex().Replace(words, " ");
 
     /// <summary>名前が含まれるか。英数字とカタカナの名前は、別の単語の一部には一致させない。</summary>
-    public static bool ContainsName(string text, string name)
+    /// <param name="isSentence">文章か。「萌え」や「しおり」などに一致しないよう、短い漢字とひらがなの名前は、前後も見る。</param>
+    public static bool ContainsName(string text, string name, bool isSentence = false)
     {
         if (name.Length == 0) return false;
         for (var i = text.IndexOf(name, StringComparison.OrdinalIgnoreCase); i >= 0; i = text.IndexOf(name, i + 1, StringComparison.OrdinalIgnoreCase))
         {
             var end = i + name.Length;
-            if (name.Length <= 3 && name.All(c => c is >= 'ぁ' and <= 'ん' or >= '一' and <= '龠'))
+            if (isSentence && name.Length <= 3 && name.All(c => c is >= 'ぁ' and <= 'ん' or >= '一' and <= '龠'))
             {
                 if (i > 0 && char.IsLetterOrDigit(text[i - 1])) continue;
                 if (end < text.Length && char.IsLetterOrDigit(text[end])
-                    && !new[] { "対応", "用", "専用" }.Any(x => text.AsSpan(end).StartsWith(x, StringComparison.Ordinal))) continue;
+                    && !new[] { "対応", "用", "専用", "ちゃん" }.Any(x => text.AsSpan(end).StartsWith(x, StringComparison.Ordinal))) continue;
             }
             if (!(i > 0 && SameWord(text[i - 1], name[0])) && !(end < text.Length && SameWord(name[^1], text[end]))) return true;
         }
