@@ -49,7 +49,8 @@ public sealed record WindowSettings
     /// </summary>
     public WindowSettings Fit(IReadOnlyList<ScreenArea> screens, ScreenArea main)
     {
-        foreach (var screen in screens.Where(CanGrab))
+        // 2つの画面にまたがっていれば、広く重なるほうを置いてある画面とみなす
+        if (screens.Where(CanGrab).OrderByDescending(Overlap).Select(s => (ScreenArea?)s).FirstOrDefault() is { } screen)
         {
             var (maxWidth, maxHeight) = Largest(screen);
             var (isWide, isTall) = (Width > maxWidth + Tolerance, Height > maxHeight + Tolerance);
@@ -80,6 +81,10 @@ public sealed record WindowSettings
             Height = height,
         };
     }
+
+    private double Overlap(ScreenArea screen) =>
+        Math.Max(0, Math.Min(X + Width * screen.Scale, screen.X + screen.Width) - Math.Max(X, screen.X))
+        * Math.Max(0, Math.Min(Y + Height * screen.Scale, screen.Y + screen.Height) - Math.Max(Y, screen.Y));
 
     // 幅の一部が画面に入り、タイトルバーの高さの半分以上が見えていれば、つかんで動かせる
     private bool CanGrab(ScreenArea screen)

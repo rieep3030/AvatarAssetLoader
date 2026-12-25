@@ -1,3 +1,4 @@
+using AvatarAssetLoader.Core.Booth;
 using AvatarAssetLoader.Core.Library;
 using AvatarAssetLoader.ViewModels;
 using AvatarAssetLoader.Views;
@@ -120,6 +121,77 @@ public class ViewTests : AppTest
             Assert.Same(list.ContainerFromIndex(list.SelectedIndex), Focused(window));
         });
     }
+
+    [Fact]
+    public Task スクロールした後もTabで選んでいる項目へ入る()
+    {
+        Register(300);
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            list.SelectedIndex = 7;
+            window.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "並べ替え").Focus();
+            list.GetVisualDescendants().OfType<ScrollViewer>().First().Offset = new Vector(0, 8000);
+            await Settle(window);
+            await Press(window, Key.Tab);
+            Assert.Same(list.ContainerFromIndex(7), Focused(window));
+        });
+    }
+
+    [Fact]
+    public Task 処理が終わった後に打った文字で名前が消えない()
+    {
+        Register(1);
+        return OnWindow(async (window, main) =>
+        {
+            main.EditCommand.Execute(null);
+            await Settle(window);
+            main.Editor!.IsBusy = true;
+            await Settle(window);
+            main.Editor.IsBusy = false;
+            await Settle(window);
+            Assert.True(Find<EditorDialog>(window, "EditorView").IsVisualAncestorOf(Focused(window)!));
+            window.KeyTextInput("x");
+            await Settle(window);
+            Assert.Contains("衣装0001", main.Editor.Title);
+        });
+    }
+
+    [Fact]
+    public Task 続けて登録しても最初の入力先へ戻る() => OnWindow(async (window, main) =>
+    {
+        var paths = new[] { "a", "b" }.Select(n => Directory.CreateDirectory(Path.Combine(Root, n)).FullName).ToArray();
+        new BoothSettings { Enabled = false }.Save(Path.Combine(DataFolder, "booth.json"));
+        var search = window.GetVisualDescendants().OfType<TextBox>().First();
+        search.Focus();
+        main.StartRegister(paths);
+        await Settle(window);
+        main.Editor!.CancelCommand.Execute(null);
+        await Settle(window);
+        Assert.NotNull(main.Editor);
+        main.Editor.CancelCommand.Execute(null);
+        await Settle(window);
+        Assert.Null(main.Editor);
+        Assert.Same(search, Focused(window));
+    });
+
+    [Fact]
+    public Task 右クリックメニューから開いた画面を閉じると左の欄へ戻る() => OnWindow(async (window, main) =>
+    {
+        var item = window.GetVisualDescendants().OfType<TreeViewItem>().Single(i => (i.DataContext as CategoryItem)?.Name == "髪型");
+        item.Focus();
+        item.RaiseEvent(new ContextRequestedEventArgs());
+        await Settle(window);
+        var menu = (MenuFlyout)window.Resources["ManageMenu"]!;
+        menu.Items.OfType<MenuItem>().ElementAt(1).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        await Settle(window);
+        Assert.NotNull(main.Manage);
+        await Press(window, Key.Escape);
+        await Task.Delay(300);
+        await Settle(window);
+        Assert.Same(item, Focused(window));
+    });
 
     [Fact]
     public Task 画面の中で問いが出たら取り消す側へ入力先が移る() => OnWindow(async (window, main) =>

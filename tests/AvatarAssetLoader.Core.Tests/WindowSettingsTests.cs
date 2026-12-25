@@ -62,6 +62,15 @@ public sealed class WindowSettingsTests : TempFolder
     }
 
     [Fact]
+    public void 二つの画面にまたがるときは_広く重なる画面の大きさで決める()
+    {
+        var big = new ScreenArea(1920, 0, 2560, 1400, 1);
+        var saved = new WindowSettings { X = 1800, Y = 0, Width = 2300, Height = 1300 };
+        Assert.Equal(saved, saved.Fit([Main, big], Main));
+        Assert.Equal(saved, saved.Fit([big, Main], Main));
+    }
+
+    [Fact]
     public void 最初の大きさが画面に収まらなければ縮めて中央に置く()
     {
         Assert.Null(WindowSettings.Shrink(1240, 780, Main));
