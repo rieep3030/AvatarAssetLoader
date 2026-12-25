@@ -61,6 +61,7 @@ public sealed partial class EditorViewModel : ObservableObject
     // 検索。候補の後に、候補の画像を1枚ずつ取得する
     private CancellationTokenSource? _searchCancel;
     private bool _isSearched;
+    private string _automaticSearch = "";
 
     // 取り直した内容。保存するときに書き込む
     private BoothItem? _newItem;
@@ -281,8 +282,14 @@ public sealed partial class EditorViewModel : ObservableObject
         _isSearched = true;
         Candidates.Clear();
         OnPropertyChanged(nameof(HasCandidates));
+        if (string.IsNullOrWhiteSpace(_automaticSearch))
+        {
+            IsAutoFailed = true;
+            BoothMessage = "検索する名前を入力してください。";
+            return;
+        }
         _searchCancel = new CancellationTokenSource();
-        _ = SearchAsync(SearchWords, _searchCancel.Token);
+        _ = SearchAsync(_automaticSearch, _searchCancel.Token);
     }
 
     private void StopSearch()
@@ -622,11 +629,13 @@ public sealed partial class EditorViewModel : ObservableObject
         (_isSearched, IsAutoFailed) = (false, false);
         StopFetch();
         ClearFilled();
-        var name = Path.GetFileName(SourcePath);
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(SourcePath));
         var hint = FolderNameParser.Parse(name);
         Title = hint.SearchText.Length > 0 ? hint.SearchText : name;
         foreach (var avatar in _namedAvatars) avatar.IsChecked = false;
-        var avatars = _names.Split(Title).Avatars;
+        var search = _names.Split(Title);
+        _automaticSearch = search.Words;
+        var avatars = search.Avatars;
         _namedAvatars = Avatars.Where(a => !a.IsChecked && avatars.Contains(a.Name)).ToList();
         _namedAvatars.ForEach(a => a.IsChecked = true);
         UpdateAvatarNote();

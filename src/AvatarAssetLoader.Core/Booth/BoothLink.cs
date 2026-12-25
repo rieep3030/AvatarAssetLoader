@@ -36,6 +36,12 @@ public static partial class BoothLink
         for (var i = text.IndexOf(name, StringComparison.OrdinalIgnoreCase); i >= 0; i = text.IndexOf(name, i + 1, StringComparison.OrdinalIgnoreCase))
         {
             var end = i + name.Length;
+            if (name.Length <= 3 && name.All(c => c is >= 'ぁ' and <= 'ん' or >= '一' and <= '龠'))
+            {
+                if (i > 0 && char.IsLetterOrDigit(text[i - 1])) continue;
+                if (end < text.Length && char.IsLetterOrDigit(text[end])
+                    && !new[] { "対応", "用", "専用" }.Any(x => text.AsSpan(end).StartsWith(x, StringComparison.Ordinal))) continue;
+            }
             if (!(i > 0 && SameWord(text[i - 1], name[0])) && !(end < text.Length && SameWord(name[^1], text[end]))) return true;
         }
         return false;

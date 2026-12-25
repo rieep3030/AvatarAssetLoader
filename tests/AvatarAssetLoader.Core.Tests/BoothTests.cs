@@ -244,11 +244,17 @@ public sealed class BoothTests : TempFolder
     [InlineData("Minato", "オリジナル3Dモデル「minato」-ミナト-", "ミナト")]
     [InlineData("ミナト", "ミナト / ver.2.5", null)]
     [InlineData("Minato", "オリジナル3Dモデル Minato", null)]
+    [InlineData("ミナト", "ミナト - PhysBone", null)]
+    [InlineData("Minato", "Minato - キャラクター", null)]
     [InlineData("ミナト", "別の名前", null)]
     public void 商品名から別の表記を読む(string name, string title, string? expected) =>
         Assert.Equal(expected is null ? [name] : [name, expected], new AvatarNames([(name, title)]).Aliases(name));
 
     [Theory]
+    [InlineData("萌え", "萌", false)]
+    [InlineData("萌専用", "萌", true)]
+    [InlineData("しおり", "しお", false)]
+    [InlineData("しお対応", "しお", true)]
     [InlineData("アリス対応", "アリス", true)]
     [InlineData("アリスト", "アリス", false)]
     [InlineData("for alice.", "Alice", true)]

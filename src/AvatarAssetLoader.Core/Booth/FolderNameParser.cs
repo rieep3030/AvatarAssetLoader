@@ -13,6 +13,9 @@ public static partial class FolderNameParser
     {
         var name = ExtensionRegex().Replace(folderName.Trim(), "");
 
+        name = CopyRegex().Replace(name, "");
+        name = SeparatedDateRegex().Replace(name, " ");
+
         // 5桁以下は年号や型番と区別できないため、名前全体がIDの形をしている場合だけ候補にする
         var regex = WholeIdRegex().IsMatch(name) ? WholeIdRegex() : EmbeddedIdRegex();
 
@@ -24,11 +27,21 @@ public static partial class FolderNameParser
             .ToList();
 
         var text = regex.Replace(name, " ");
+        text = BareVersionRegex().Replace(text, " ");
         text = VersionRegex().Replace(text, " ");
         text = SeparatorRegex().Replace(text, " ").Trim();
 
         return new FolderNameHint(ids, text);
     }
+
+    [GeneratedRegex(@"\s*(?:-\s*(?:コピー|Copy)(?:\s*\(\d{1,2}\))?|\(\d{1,2}\))$", RegexOptions.IgnoreCase)]
+    private static partial Regex CopyRegex();
+
+    [GeneratedRegex(@"(?<!\d)20\d\d[-_.]\d\d[-_.]\d\d(?!\d)")]
+    private static partial Regex SeparatedDateRegex();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9.])\d+(\.\d+){1,3}[a-z]?(?![A-Za-z0-9.])", RegexOptions.IgnoreCase)]
+    private static partial Regex BareVersionRegex();
 
     // 20240131 のような日付を商品IDと誤認しないための除外
     private static bool IsDate(string value) =>
@@ -87,10 +100,19 @@ public sealed partial class AvatarNames
     public AvatarNames(IEnumerable<(string Name, string? Title)> registered)
     {
         foreach (var line in Known) Link(line.Split(' '));
-        foreach (var (name, title) in registered)
+        var entries = registered.ToArray();
+        var reserved = entries.Select(e => Squash(e.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, title) in entries)
         {
             _registered.Add(name);
-            Link(title is not null && FindOtherName(name, title) is { } other ? [name, other] : [name]);
+            Link([name]);
+            if (title is null || FindOtherName(name, title) is not { } other) continue;
+            var key = Squash(other);
+            if (reserved.Contains(key) || _groups.ContainsKey(key)) continue;
+            // 登録名同士を、商品名から推測した別名で結合しない
+            var group = _groups[Squash(name)];
+            group.Add(other);
+            _groups[key] = group;
         }
     }
 
@@ -152,12 +174,13 @@ public sealed partial class AvatarNames
     /// <summary>「マヌカ - Manuka」のような商品名から、隣にある別の表記を読む。</summary>
     private static string? FindOtherName(string name, string title)
     {
+        if (title.Length > 512 || string.IsNullOrWhiteSpace(name)) return null;
         var i = title.IndexOf(name, StringComparison.OrdinalIgnoreCase);
         if (i < 0) return null;
         var isEnglish = name.All(char.IsAscii);
         var after = (isEnglish ? JapaneseAfterRegex() : EnglishAfterRegex()).Match(title[(i + name.Length)..]);
         var before = (isEnglish ? JapaneseBeforeRegex() : EnglishBeforeRegex()).Match(title[..i]);
-        return new[] { after, before }.Where(m => m.Success).Select(m => m.Groups[1].Value).FirstOrDefault(v => !NotNameRegex().IsMatch(v));
+        return new[] { after, before }.Where(m => m.Success).Select(m => m.Groups[1].Value).FirstOrDefault(v => v.Length <= 48 && !Generic.Contains(v) && !NotNameRegex().IsMatch(v));
     }
 
     private static string Squash(string name) => name.Replace(" ", "").Replace("　", "");
@@ -167,18 +190,18 @@ public sealed partial class AvatarNames
     [GeneratedRegex("(用|対応|専用)$")]
     private static partial Regex SuffixRegex();
 
-    [GeneratedRegex("^" + Gap + "([A-Za-z]{3,})(?![A-Za-z0-9])")]
+    [GeneratedRegex("^" + Gap + "([A-Za-z]{3,})(?=$|[-/／〉）)」』:：]|\\s+[-/／])")]
     private static partial Regex EnglishAfterRegex();
 
     [GeneratedRegex("(?<![A-Za-z0-9])([A-Za-z]{3,})" + Gap + "$")]
     private static partial Regex EnglishBeforeRegex();
 
-    [GeneratedRegex("^" + Gap + "([ぁ-んァ-ヶー一-龠]{2,})")]
+    [GeneratedRegex("^" + Gap + "([ぁ-んァ-ヶー一-龠]{2,})(?=$|[-/／〉）)」』:：]|\\s+[-/／])")]
     private static partial Regex JapaneseAfterRegex();
 
-    [GeneratedRegex("([ぁ-んァ-ヶー一-龠]{2,})" + Gap + "$")]
+    [GeneratedRegex("([ぁ-んァ-ヶー一-龠]{2,})(?=$|[-/／〉）)」』:：]|\\s+[-/／])" + Gap + "$")]
     private static partial Regex JapaneseBeforeRegex();
 
-    [GeneratedRegex("^(ver|version|original|free|sale|off|model|avatar|vrchat|vrc|vrm|quest|unity|the|and|for)$|オリジナル|モデル|アバター|無料|対応|公式", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(ver|version|original|free|sale|off|model|avatar|vrchat|vrc|vrm|quest|unity|the|and|for|character|body|outfit|costume|dress|physbone|full|set|pack|clothes|clothing|shop)$|キャラクター|素体|衣装|オリジナル|モデル|アバター|無料|対応|公式", RegexOptions.IgnoreCase)]
     private static partial Regex NotNameRegex();
 }

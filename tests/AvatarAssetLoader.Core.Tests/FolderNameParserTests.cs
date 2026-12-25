@@ -5,6 +5,9 @@ namespace AvatarAssetLoader.Core.Tests;
 public class FolderNameParserTests
 {
     [Theory]
+    [InlineData("衣装_2024-03-01_1.2.3 (1).zip", "", "衣装")]
+    [InlineData("衣装 - コピー (2).7z", "", "衣装")]
+    [InlineData("Dress - Copy.rar", "", "Dress")]
     [InlineData("1234567", "1234567", "")]
     [InlineData("12345678", "12345678", "")]
     [InlineData("12345", "12345", "")]
