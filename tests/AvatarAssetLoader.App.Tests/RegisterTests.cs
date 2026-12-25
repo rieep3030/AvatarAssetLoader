@@ -188,6 +188,36 @@ public class RegisterTests : AppTest
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task 終了の確認は処理が進んだら今の状態に合わせる() => OnUi(async () =>
+    {
+        Main.StartRegister([Folder("A")]);
+        await Save();
+        Main.OpenStorageCommand.Execute(null);
+        var storage = Main.Storage!;
+        storage.Target = Path.Combine(Root, "drive", "assets");
+        var move = storage.MoveCommand.ExecuteAsync(null);
+        Assert.False(Main.CanExit());
+        Assert.Contains("移動しています", Main.ExitQuestion);
+        await move;
+        Assert.Contains("元のファイルは残ります", Main.ExitQuestion);
+        var delete = storage.DeleteOldCommand.ExecuteAsync(null);
+        Assert.Contains("一部が残る", Main.ExitQuestion);
+        await delete;
+        Assert.Equal("", Main.ExitQuestion);
+    });
+
+    [Fact]
+    public Task 編集中に登録待ちがあれば両方を知らせる() => OnUi(async () =>
+    {
+        Main.StartRegister([Folder("A")]);
+        await Save();
+        Main.EditCommand.Execute(null);
+        Main.StartRegister([Folder("B")]);
+        Assert.False(Main.CanExit());
+        Assert.Contains("編集中の内容と、登録していないもの1件", Main.ExitQuestion);
+    });
+
     // ---- BOOTHの取り直しと検索
 
     private EditorViewModel Edit(AssetLibrary library, BoothClient booth, Asset? asset, Action<string>? closed = null) =>
@@ -257,6 +287,30 @@ public class RegisterTests : AppTest
         await editor.SaveCommand.ExecuteAsync(null);
         Assert.NotEqual("", editor.Error);
         Assert.Equal(("", true), (editor.BoothMessage, editor.CanSearchInBrowser));
+    });
+
+    [Fact]
+    public Task 候補の画像を取得中に登録できなければ続きを取得する() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        var images = 0;
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(async request =>
+        {
+            if (request.RequestUri!.Host == "booth.pm") return Json("""
+                <ul class="search-items"><li class="item-card l-card " data-product-id="1"><a class="js-thumbnail-image" data-original="https://booth.pximg.net/1.jpg"></a>
+                <a class="item-card__title-anchor--multiline nav" href="x">コート</a></li></ul>
+                """);
+            if (++images == 1) await Task.Delay(Timeout.Infinite);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) };
+        }), TimeSpan.Zero);
+        var editor = Edit(library, booth, null);
+        editor.SetSource(Directory.CreateDirectory(Path.Combine(Root, "src", "空のコート")).FullName);
+        await WaitUntil(() => images == 1);
+        editor.Category = "衣装";
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.NotEqual("", editor.Error);
+        await WaitUntil(() => images == 2);
+        Assert.False(editor.CanSearchInBrowser);
     });
 
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };

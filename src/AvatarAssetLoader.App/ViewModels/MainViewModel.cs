@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows.Input;
 using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Booth;
@@ -59,6 +60,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Updater.IsInstalled(AppContext.BaseDirectory), shell, log, () => HasDialog || Import.IsBusy || _pending.Count > 0, () => Settings is not null);
         PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Storage) or nameof(Settings) or nameof(DeleteTarget) or nameof(ExitQuestion)) Update.ShowWaiting(); };
         Import.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Import.IsOpen) or nameof(Import.IsBusy)) Update.ShowWaiting(); };
+        // 終了の確認を出している間に処理が終わったら、説明を今の状態に合わせる
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is not (nameof(Editor) or nameof(Storage))) return;
+            if ((e.PropertyName == nameof(Editor) ? (INotifyPropertyChanged?)Editor : Storage) is { } opened) opened.PropertyChanged += RefreshExitQuestion;
+            UpdateExitQuestion();
+        };
+        Import.PropertyChanged += RefreshExitQuestion;
         Reload(null);
         _ = ShrinkImagesAsync();
     }
@@ -564,13 +573,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_isExiting) return false; // 後始末を待っている
         var reason =
             Editor is { IsBusy: true } ? "アセットを保存している途中です。終了すると、処理を中止します。" :
+            Storage is { IsAskingDelete: true, IsBusy: true } ? "元のファイルを削除している途中です。終了すると、一部が残ることがあります。" :
             Storage is { IsAskingDelete: true } ? "保存場所の移動は終わりましたが、元のファイルを削除するか決まっていません。終了すると、元のファイルは残ります。" :
             Storage is { IsBusy: true } ? "保存場所を移動しています。終了すると、移動を中止し、元の場所を使い続けます。" :
             Import.IsBusy ? "Unityへの読み込みを準備しています。終了すると、処理を中止します。" :
+            _pending.Count > 0 && Editor is { IsNew: false } ? $"編集中の内容と、登録していないもの{_pending.Count}件があります。終了すると、保存も登録もされません。" :
             _pending.Count > 0 ? $"登録していないものが{_pending.Count + 1}件あります。終了すると、登録されません。" :
             Editor is { IsNew: false } or { HasSource: true } ? "入力中の内容があります。終了すると、保存されません。" : "";
         ExitQuestion = reason;
         return reason.Length == 0;
+    }
+
+    private void RefreshExitQuestion(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is "IsBusy" or nameof(StorageViewModel.IsAskingDelete)) UpdateExitQuestion();
+    }
+
+    private void UpdateExitQuestion()
+    {
+        if (ExitQuestion.Length > 0) CanExit();
     }
 
     [RelayCommand] private void CancelExit() => ExitQuestion = "";
