@@ -6,7 +6,7 @@
         x:DataType="vm:MainViewModel"
         Title="AvatarAssetLoader" Icon="/Assets/AppIcon.ico" Width="1240" Height="780" MinWidth="980" MinHeight="600">
   <Window.Resources>
-    <MenuFlyout x:Key="ManageMenu">
+    <MenuFlyout x:Key="ManageMenu" Closing="OnMenuClosing">
       <MenuItem Header="ピン止め" Click="OnPinClick" />
       <MenuItem Header="名前を変更" Click="OnRenameClick" />
       <MenuItem Header="削除" Classes="danger" Click="OnDeleteClick" />
@@ -121,7 +121,7 @@
           <Button Grid.Column="1" Padding="8,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="並べ替え" AutomationProperties.Name="並べ替え">
             <Path Data="{StaticResource Icon.sort}" Fill="{DynamicResource Ink}" Width="16" Height="11" Stretch="Uniform" />
             <Button.Flyout>
-              <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnSortOpening">
+              <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnSortOpening" Closing="OnMenuClosing">
                 <MenuItem Header="追加日 新しい順" Tag="added-desc" Click="OnSortClick" />
                 <MenuItem Header="追加日 古い順" Tag="added-asc" Click="OnSortClick" />
                 <Separator />
