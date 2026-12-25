@@ -22,12 +22,17 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15 # 止まらなくなったときに無料枠を使い切らないため
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - name: 公開元を確認
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::リリースはmainから実行してください。"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: 番号を確かめる
         id: version
@@ -47,9 +52,15 @@ jobs:
 
       - name: 更新内容を確認
         if: github.event_name == 'workflow_dispatch'
-        run: bash .github/release-notes.sh "$VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          bash .github/release-notes.sh "$VERSION"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            python3 .github/update_manifest.py "v$VERSION"
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
 
@@ -64,6 +75,7 @@ jobs:
           rm -f ./*.pdb # 部品に付いてくる開発用の情報。動作には使わない
           # アプリ以外の部品（土台）が前の版と同じなら、アプリの部品だけで更新できる。その見分けに使う番号と、ファイルの一覧
           if [ -n "$(find . -mindepth 1 -type d)" ]; then echo "::error::フォルダがあると、インストーラーに入らない。"; exit 1; fi
+          test -s LICENSE.txt && test -s THIRD-PARTY-NOTICES.txt || exit 1
           mapfile -t base < <(find . -type f ! -name 'AvatarAssetLoader*' -printf '%f\n' | LC_ALL=C sort)
           { sha256sum "${base[@]}" | sha256sum | cut -c1-16; printf '%s\n' "${base[@]}"; } > ../base.txt
           mv ../base.txt .
@@ -73,7 +85,7 @@ jobs:
           ls | wc -l
           du -sb . ../AvatarAssetLoader.7z
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: exe
           path: publish
@@ -82,23 +94,31 @@ jobs:
   # Inno SetupはWindowsでしか動かない
   installer:
     needs: build
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 8 # まれに環境ごと応答しなくなり、次の実行をふさぐため、短めにする
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: exe
           path: publish
 
       - name: インストーラーを作成
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $setup = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw "Inno Setup SHA-256" }
+          $dir = "$env:RUNNER_TEMP\inno"
+          $result = Start-Process $setup -ArgumentList "/CURRENTUSER /VERYSILENT /NORESTART /DIR=`"$dir`"" -Wait -PassThru
+          if ($result.ExitCode) { throw "Inno Setup installation failed" }
+          $iscc = "$dir\ISCC.exe"
           $size = (Get-ChildItem publish\app | Measure-Object Length -Sum).Sum
           $base = Get-Content publish\app\base.txt -First 1
+          Get-ChildItem publish\app -File -Name | Set-Content publish\full-files.txt -Encoding utf8BOM
+          Get-ChildItem publish\app -File -Name -Filter 'AvatarAssetLoader*' | Set-Content publish\delta-files.txt -Encoding utf8BOM
           $common = "/Qp", "/DAppVersion=$env:VERSION", "/DFiles=$PWD\publish\app", "/DArchive=$PWD\publish\AvatarAssetLoader.7z", "/DSize=$size"
           & $iscc @common installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
@@ -109,6 +129,9 @@ jobs:
           Get-ChildItem installer\output | Format-Table Name, Length
           # 確認用。ダウンロード元だけを、次の手順で動かす仮の配布元に変える
           & $iscc @common /DUrl=http://127.0.0.1:8123/AvatarAssetLoader.7z "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+          & $iscc @common /DOffline /DCheckRollback "/O$PWD\installer\check" installer\AvatarAssetLoader.iss
           if ($LASTEXITCODE) { exit 1 }
 
       # 環境ごと止まると記録が残らないため、どこまで進んだかが分かるように分ける
@@ -178,6 +201,7 @@ jobs:
           Check "スタートメニューに出る" (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\AvatarAssetLoader.lnk")
           $p = StartApp
           Check "起動する" $true
+          Check "起動中はアンインストールを中止" ((Run "$app\unins000.exe") -ne 0 -and (IsSame))
           Stop-Process $p; $p.WaitForExit()
 
           Move-Item $data "$env:LOCALAPPDATA\AssetLoader"
@@ -185,6 +209,15 @@ jobs:
           $p = StartApp
           Check "前の名前のデータを移す" ((Test-Path "$data\mark.txt") -and -not (Test-Path "$env:LOCALAPPDATA\AssetLoader"))
           Stop-Process $p; $p.WaitForExit()
+
+      - name: 更新中断時に元のファイルに戻ることを確認
+        run: |
+          . "$env:RUNNER_TEMP\check.ps1"
+          $rollback = "installer\check\AvatarAssetLoader-v$env:VERSION-setup-offline.exe"
+          Set-Content "$app\AvatarAssetLoader.dll" "before"
+          Check "途中で中断する" ((Run $rollback) -ne 0)
+          Check "前の版を復元する" ((Get-Content "$app\AvatarAssetLoader.dll") -eq "before")
+          Check "再インストールできる" ((Run $offline) -eq 0 -and (IsSame))
 
       - name: ダウンロードしての更新を確かめる
         timeout-minutes: 4
@@ -286,16 +319,16 @@ jobs:
           Get-Process | Where-Object Path -match "AvatarAssetLoader|\\Temp\\|python" | Format-Table Id, StartTime, Path -AutoSize | Out-String -Width 200
           Get-ChildItem setup-*.log, "$env:LOCALAPPDATA\AvatarAssetLoader\logs\*.log" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 60 }
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: installer
           path: installer/output/*.exe
           retention-days: 1
 
   publish:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [build, installer]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write # タグとリリースの作成に必要
@@ -304,9 +337,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           merge-multiple: true
 
@@ -320,36 +353,11 @@ jobs:
           gh release create "v$VERSION" *.exe *.7z *.zip \
             --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes "${options[@]}"
 
-  # アプリが読むアップデートの情報を、GitHub Pagesに置く。リポジトリを公開するまでは行わない
   pages:
     needs: publish
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: read
       pages: write
-      id-token: write # GitHub Pagesへの公開に必要
-    environment: github-pages
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: アップデートの情報を作る
-        run: |
-          mkdir site
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
-            def newest: sort_by(.published_at) | last | if . == null then null else
-              def file: {url: .browser_download_url, sha256: (.digest | ltrimstr("sha256:"))};
-              {version: (.tag_name | ltrimstr("v"))}
-              + (.assets[] | select(.name | endswith("-setup-offline.exe")) | file)
-              + {update: ([.assets[] | select(.name | test("-update-[0-9a-f]{16}\\.exe$"))
-                  | file + {base: (.name | capture("-update-(?<id>[0-9a-f]{16})\\.exe$").id)}] | first)} end;
-            map(select(.draft | not)) | {stable: (map(select(.prerelease | not)) | newest), pre: (map(select(.prerelease)) | newest)}
-          ' > site/update.json
-          jq -e '.stable // .pre' site/update.json
-
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
-
-      - uses: actions/deploy-pages@v5
+      id-token: write
+    uses: ./.github/workflows/pages.yml

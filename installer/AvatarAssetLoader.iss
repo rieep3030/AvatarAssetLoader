@@ -5,6 +5,10 @@
 ; 土台は.NETやAvaloniaなど、アプリ以外の部品。番号とファイルの一覧をbase.txtに書く
 ; Inno Setup 6.5以降が必要
 
+#if Ver < EncodeVer(6, 5, 0)
+  #error Inno Setup 6.5 or later is required
+#endif
+
 #define Name "AvatarAssetLoader"
 #define ExeName Name + ".exe"
 #define Repository "https://github.com/rieep3030/AvatarAssetLoader"
@@ -53,6 +57,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "contextmenu"; Description: "zip・7z・rar・unitypackageの右クリックメニューに追加する"; GroupDescription: "エクスプローラー:"
 
 [Files]
+; release.ymlで作る上書き対象の一覧。アプリのフォルダには配置しない
+#ifdef Update
+Source: "{#Files}\..\delta-files.txt"; DestName: "targets.txt"; Flags: dontcopy
+#else
+Source: "{#Files}\..\full-files.txt"; DestName: "targets.txt"; Flags: dontcopy
+#endif
 #ifdef Offline
 Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion
 #elif defined(Update)
@@ -60,6 +70,10 @@ Source: "{#Files}\{#Name}*"; DestDir: "{app}"; Flags: ignoreversion
 #else
 ; 作ったときの7zとSHA-256が違えば、入れずに中止する
 Source: "{#Url}"; DestDir: "{app}"; DestName: "{#Name}.7z"; ExternalSize: {#Size}; Hash: "{#GetSHA256OfFile(Archive)}"; Flags: external download extractarchive ignoreversion
+#endif
+
+#ifdef CheckRollback
+Source: "{#Files}\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: SimulateFailure
 #endif
 
 ; 右クリックメニュー。一度に100件まで選べるように、Playerを指定する
@@ -89,11 +103,73 @@ Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: 
 ; 登録データ（%LOCALAPPDATA%\AvatarAssetLoader）は、ここで作らないため、アンインストールしても残る
 
 [Code]
+var
+  OldFiles, Targets: TArrayOfString;
+  RollbackNeeded: Boolean;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := not CheckForMutexes('Local\AvatarAssetLoader-Running');
+  if not Result and not UninstallSilent then
+    MsgBox('AvatarAssetLoaderを閉じてから、もう一度アンインストールしてください。', mbInformation, MB_OK);
+end;
+
+#ifdef CheckRollback
+procedure SimulateFailure;
+begin
+  RaiseException('Rollback test');
+end;
+#endif
+
+// 配布物に含まれるファイルだけを、上書きが始まる前に退避する
+procedure BackupInstalledFiles;
+var
+  I: Integer;
+  Src, Dest: String;
+begin
+  ExtractTemporaryFile('targets.txt');
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\targets.txt'), Targets) then
+    RaiseException('ファイル一覧を読み込めませんでした。');
+  for I := 0 to GetArrayLength(Targets) - 1 do
+  begin
+    Src := ExpandConstant('{app}\') + Targets[I];
+    Dest := ExpandConstant('{tmp}\backup-') + IntToStr(I);
+    if FileExists(Src) and not CopyFile(Src, Dest, True) then
+      RaiseException('現在のファイルをバックアップできませんでした。');
+  end;
+  RollbackNeeded := True;
+end;
+
+function RestoreInstalledFiles: Boolean;
+var
+  I: Integer;
+  Src, Dest: String;
+begin
+  Result := True;
+  for I := 0 to GetArrayLength(Targets) - 1 do
+  begin
+    Src := ExpandConstant('{tmp}\backup-') + IntToStr(I);
+    Dest := ExpandConstant('{app}\') + Targets[I];
+    if FileExists(Src) then
+    begin
+      if not CopyFile(Src, Dest, False) then Result := False;
+    end
+    else if FileExists(Dest) and not DeleteFile(Dest) then Result := False;
+  end;
+end;
+
 // アプリからの更新（/UPDATE=1）では、終わったら開き直す。失敗したときも、前の版を開く
 procedure DeinitializeSetup;
 var
   Code: Integer;
 begin
+  if RollbackNeeded and not RestoreInstalledFiles then
+  begin
+    DeleteFile(ExpandConstant('{app}\base.txt'));
+    Log('Restore failed. Do not restart.');
+    SuppressibleMsgBox('復元に失敗しました。本体入りインストーラーで再インストールしてください。', mbError, MB_OK, IDOK);
+    Exit;
+  end;
   if ExpandConstant('{param:UPDATE|0}') <> '1' then Exit;
   try
     Exec(ExpandConstant('{app}\{#ExeName}'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
@@ -113,9 +189,7 @@ begin
     if GetArrayLength(Lines) > 0 then
       if Lines[0] = '{#Update}' then Result := '';
 end;
-#else
-var
-  OldFiles: TArrayOfString;
+#endif
 
 // 前の版の土台にあって、新しい版にないファイルを消す。一覧にないファイルには触れない
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -124,8 +198,14 @@ var
   I, J: Integer;
   Keep: Boolean;
 begin
-  if CurStep = ssInstall then LoadStringsFromFile(ExpandConstant('{app}\base.txt'), OldFiles);
+  if CurStep = ssInstall then
+  begin
+    BackupInstalledFiles;
+    LoadStringsFromFile(ExpandConstant('{app}\base.txt'), OldFiles);
+  end;
   if CurStep <> ssPostInstall then Exit;
+  RollbackNeeded := False;
+#ifndef Update
   if not LoadStringsFromFile(ExpandConstant('{app}\base.txt'), NewFiles) then Exit;
   for I := 1 to GetArrayLength(OldFiles) - 1 do
   begin
@@ -135,8 +215,8 @@ begin
       if CompareText(OldFiles[I], NewFiles[J]) = 0 then Keep := True;
     if not Keep then DeleteFile(ExpandConstant('{app}\') + OldFiles[I]);
   end;
-end;
 #endif
+end;
 
 #if !defined(Offline) && !defined(Update)
 // 7zの中のexeは使用中か調べられないため、ここで伝えて、起動中なら閉じてもらう

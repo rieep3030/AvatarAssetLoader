@@ -12,7 +12,26 @@ public abstract class TempFolder : IDisposable
     public void Dispose()
     {
         BeforeDelete();
-        Directory.Delete(Root, true);
+        // Windowsでは接続を閉じた直後にファイルの共有違反が残ることがある。
+        // 一時的なロックだけを待ち、解消しない場合はテストを失敗させる。
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Root, true);
+                break;
+            }
+            catch (IOException ex) when (OperatingSystem.IsWindows() && attempt < 10
+                && (ex.HResult & 0xffff) is 32 or 33 or 145)
+            {
+                if (attempt == 0)
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                }
+                Thread.Sleep(100);
+            }
+        }
         GC.SuppressFinalize(this);
     }
 

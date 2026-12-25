@@ -105,6 +105,15 @@ public sealed class UpdateTests : TempFolder
     }
 
     [Fact]
+    public async Task 配布終了時は再確認を案内する()
+    {
+        using var updater = Create(() => new(HttpStatusCode.NotFound));
+        var ex = await Assert.ThrowsAsync<UpdateException>(() => updater.DownloadAsync(new(V("0.8.0"), Url("0.8.0"), Hash)));
+        Assert.Contains("配布を終了", ex.Message);
+        Assert.Empty(Directory.GetFiles(Root));
+    }
+
+    [Fact]
     public async Task ダウンロードして中身を確かめる()
     {
         using var updater = Create(() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Setup) });
