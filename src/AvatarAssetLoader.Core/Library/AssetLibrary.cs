@@ -4,7 +4,6 @@ namespace AvatarAssetLoader.Core.Library;
 public sealed class AssetLibrary : IDisposable
 {
     private readonly string _settingsPath;
-    private readonly Task _cleanup;
 
     public AssetLibrary(string dataFolder)
     {
@@ -14,11 +13,18 @@ public sealed class AssetLibrary : IDisposable
         Store = new LibraryStore(Path.Combine(dataFolder, "library.db"));
         Files = new AssetFileStore(assetsFolder);
         Files.RestoreDeleting(Store.GetAssets());
-        Files.DeleteAbandoned();
-        _cleanup = settings.MovingTo is null ? Task.CompletedTask : Task.Run(() => CleanUpMove(settings));
+        var files = Files;
+        Cleanup = Task.Run(() =>
+        {
+            files.DeleteAbandoned();
+            if (settings.MovingTo is not null) CleanUpMove(settings);
+        });
     }
 
-    // 保存場所を移している途中で終了した場合に、移動先に残ったコピーを消す。大きいことがあるため、起動を待たせない
+    /// <summary>前回の残りを消す処理。大きいことがあるため、起動を待たせない。</summary>
+    public Task Cleanup { get; }
+
+    // 保存場所を移している途中で終了した場合に、移動先に残ったコピーを消す
     private void CleanUpMove(StorageSettings settings)
     {
         try
@@ -108,7 +114,7 @@ public sealed class AssetLibrary : IDisposable
         if (!allowMissing && CountMissing() is > 0 and var missing)
             throw new LibraryException($"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどがつながっているか確認してください。");
 
-        await _cleanup;
+        await Cleanup;
         var current = StorageSettings.Load(_settingsPath).AssetsFolder;
         IReadOnlyList<MovedFile> moved;
         try
@@ -173,14 +179,15 @@ public sealed class AssetLibrary : IDisposable
         }
         catch
         {
-            Files.Delete(asset); // いま取り込んだ複製だけを消す
+            await Files.Delete(asset); // いま取り込んだ複製だけを消す
             throw;
         }
         return (asset, warnings);
     }
 
     /// <summary>実体と登録を消す。使用中で消せなければ、どちらも残る。</summary>
-    public void Delete(Asset asset) => Files.Delete(asset, () => Store.Delete(asset.Id));
+    /// <returns>中のファイルを消し終わるまでの処理。登録はすぐに消える。</returns>
+    public Task Delete(Asset asset) => Files.Delete(asset, () => Store.Delete(asset.Id));
 
     public void Dispose() => Store.Dispose();
 }

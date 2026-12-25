@@ -288,6 +288,24 @@
     <v:Fade Background="#99000000" IsOpen="{Binding Import.IsOpen}"><v:ImportDialog x:Name="ImportView" DataContext="{Binding Import}" /></v:Fade>
     <v:Fade Background="#99000000" IsOpen="{Binding Update.IsOpen}"><v:UpdateDialog x:Name="UpdateView" DataContext="{Binding Update}" /></v:Fade>
 
+    <v:Fade Background="#99000000" Item="{Binding ExitQuestion}">
+      <Border x:Name="ExitView" x:DataType="x:String" Classes="dialog" Width="500">
+        <Panel>
+        <StackPanel Spacing="14">
+          <TextBlock Text="アプリを終了しますか？" FontSize="16" FontWeight="SemiBold" Margin="0,0,24,0" />
+          <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Classes="initial" Content="キャンセル" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).CancelExitCommand}" />
+            <Button Classes="danger" Content="終了する" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ExitCommand}" />
+          </StackPanel>
+        </StackPanel>
+        <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).CancelExitCommand}">
+          <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+        </Button>
+        </Panel>
+      </Border>
+    </v:Fade>
+
     <!-- 操作の結果。しばらくすると消える（MainWindow.axaml.cs） -->
     <v:Fade Item="{Binding Status}">
       <Border x:DataType="x:String" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"

@@ -134,12 +134,13 @@ public sealed class AssetFileStore(string assetsFolder)
 
     /// <summary>管理フォルダ内の実体を消す。参照方式では何もしない。</summary>
     /// <param name="unregister">登録を消す処理。失敗したら実体を元に戻す。</param>
-    public void Delete(Asset asset, Action? unregister = null)
+    /// <returns>中のファイルを消し終わるまでの処理。待たなくてもよい。</returns>
+    public Task Delete(Asset asset, Action? unregister = null)
     {
         if (asset.Storage != StorageMode.Copy)
         {
             unregister?.Invoke();
-            return;
+            return Task.CompletedTask;
         }
         // 外付けドライブを外したまま登録だけを消すと、ファイルが取り残される
         if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(assetsFolder)))) throw new LibraryException($"保存場所のドライブが見つかりません。接続してからやり直してください。\n{assetsFolder}");
@@ -164,7 +165,7 @@ public sealed class AssetFileStore(string assetsFolder)
             if (exists) Directory.Move(deleting, folder);
             throw;
         }
-        TryDelete(deleting);
+        return Task.Run(() => TryDelete(deleting)); // ファイルが多いと時間がかかる
     }
 
     // 消せなくても、次の起動でDeleteAbandonedが消す

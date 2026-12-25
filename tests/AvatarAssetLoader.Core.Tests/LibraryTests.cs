@@ -68,7 +68,7 @@ public class LibraryTests : TempFolder
         Library.Store.Update(avatar.Id, avatar.Info with { AvatarName = "ミナト改" });
         Assert.Equal(["ミナト改"], Library.Store.GetAssets().Single(a => a.Id == clothes.Id).Info.Avatars);
 
-        Library.Delete(avatar);
+        await Library.Delete(avatar);
         Assert.Equal(["ミナト改"], Assert.Single(Library.Store.GetAssets()).Info.Avatars);
         Assert.Null(Assert.Single(Library.Store.GetAvatars()).AssetId);
     }
@@ -368,7 +368,7 @@ public class LibraryTests : TempFolder
         asset = Assert.Single(Library.Store.GetAssets());
         Assert.True(Library.Files.Exists(asset));
 
-        Library.Delete(asset);
+        await Library.Delete(asset);
         Assert.Empty(Library.Store.GetAssets());
         Assert.True(File.Exists(Path.Combine(Root, "moved", "a.unitypackage")));
         await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Zip("z.zip", Encoding.UTF8, ("a", "a")), StorageMode.Reference, Info("z")));
@@ -381,7 +381,7 @@ public class LibraryTests : TempFolder
         File.SetAttributes(source, FileAttributes.ReadOnly);
         var (a, _) = await Library.RegisterAsync(source, StorageMode.Copy, Info("a"));
         var (b, _) = await Library.RegisterAsync(source, StorageMode.Copy, Info("b"));
-        Library.Delete(a);
+        await Library.Delete(a);
         Assert.True(File.Exists(source));
         Assert.Equal(b.Id, Assert.Single(Library.Store.GetAssets()).Id);
         Assert.True(Library.Files.Exists(b));

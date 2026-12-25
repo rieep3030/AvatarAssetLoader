@@ -48,6 +48,8 @@ public sealed partial class EditorViewModel : ObservableObject
     private readonly IReadOnlyList<Asset> _existing;
     private readonly AvatarNames _names;
     private readonly Action<Guid?, string> _closed;
+    private readonly Action<string>? _addPending;
+    private readonly Action? _clearPending;
     private CancellationTokenSource? _running;
 
     // BOOTHからの取得。商品情報の後に画像を取得する
@@ -61,11 +63,13 @@ public sealed partial class EditorViewModel : ObservableObject
     // 検索。候補の後に、候補の画像を1枚ずつ取得する
     private CancellationTokenSource? _searchCancel;
     private bool _isSearched;
+    private bool _isSearching;
     private string _automaticSearch = "";
 
     // 取り直した内容。保存するときに書き込む
     private BoothItem? _newItem;
     private byte[]? _newImage;
+    private (BoothItem? Item, byte[]? Image) _beforeCompare;
 
     /// <summary>自動で入力した内容と、元の内容。カテゴリとタグは、入力しなかった場合はnull。</summary>
     private sealed record Filled(string Title, string Shop, string? Category, string? Tags, IReadOnlyList<AvatarChoice> Avatars, string OldTitle, string OldShop);
@@ -110,6 +114,11 @@ public sealed partial class EditorViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanChooseStorage))]
     private bool _canReference = true;
 
+    /// <summary>この後に登録するものの数。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PendingNote), nameof(HasPending))]
+    private int _pendingCount;
+
     [ObservableProperty] private string _notice = "";
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _progress = "";
@@ -119,10 +128,12 @@ public sealed partial class EditorViewModel : ObservableObject
     private bool _isBusy;
 
     /// <param name="closed">閉じるときに呼ぶ。保存した場合はアセットのIDと、利用者に伝える文を渡す。</param>
-    public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, AppLog log, Asset? editing, Action<Guid?, string> closed)
+    /// <param name="addPending">この後に登録するものとして加える。</param>
+    /// <param name="clearPending">この後に登録するものを、すべてやめる。</param>
+    public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, AppLog log, Asset? editing, Action<Guid?, string> closed, Action<string>? addPending = null, Action? clearPending = null)
     {
         (_library, _shell, _log, _editing, _closed) = (library, shell, log, editing, closed);
-        _booth = booth;
+        (_booth, _addPending, _clearPending) = (booth, addPending, clearPending);
         UseBooth = BoothSettings.Load(boothSettingsPath).Enabled;
         _existing = library.Store.GetAssets();
         _names = new AvatarNames(library.Store.GetAvatars().Select(a => (a.Name, _existing.FirstOrDefault(e => e.Id == a.AssetId)?.Info.Title)));
@@ -158,6 +169,8 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool CanRefresh => UseBooth && !IsFetching && Picked is not null && Picked.Id == _editing?.Info.BoothId;
     public bool CanSearchInBrowser => IsAutoFailed || !UseBooth || ((!IsNew || IdCandidates.Count > 0) && BoothId.Trim().Length == 0);
 
+    public bool HasPending => PendingCount > 0;
+    public string PendingNote => $"登録待ち: あと{PendingCount}件";
     public bool IsNew => _editing is null;
     public string Heading => IsNew ? "アセットを登録" : "アセットを編集";
     public string SaveLabel => IsNew ? "登録する" : "保存する";
@@ -303,10 +316,12 @@ public sealed partial class EditorViewModel : ObservableObject
         _log.Info($"BOOTH search started. words=\"{words}\"");
         BoothMessage = "BOOTHで商品を探しています…";
         IsAutoFailed = false;
+        _isSearching = true;
         try
         {
             var found = await _booth.SearchAsync(words, ct);
             ct.ThrowIfCancellationRequested();
+            _isSearching = false;
             _log.Info($"BOOTH search finished. count={found.Count}");
             foreach (var c in found) Candidates.Add(new BoothCard(c.Id, c.Name, c.Shop, c.Category, c.ImageUrl));
             OnPropertyChanged(nameof(HasCandidates));
@@ -320,10 +335,20 @@ public sealed partial class EditorViewModel : ObservableObject
         catch (Exception ex) when (ex is BoothException or IOException or UnauthorizedAccessException)
         {
             if (ct.IsCancellationRequested) return;
+            _isSearching = false;
             _log.Warning("BOOTH search failed.", ex);
             IsAutoFailed = true;
             BoothMessage = $"{ex.Message} 手入力でも登録できます。";
         }
+    }
+
+    /// <summary>検索を止めたまま登録できなかったときに、探している表示を消す。通信を増やさないよう、自動では探し直さない。</summary>
+    private void ShowStoppedSearch()
+    {
+        if (!_isSearching) return;
+        _isSearching = false;
+        BoothMessage = "";
+        IsAutoFailed = true;
     }
 
     private async Task LoadCandidateImagesAsync(CancellationToken ct)
@@ -449,6 +474,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private void Compare(BoothItem item, BoothItem? old, byte[]? image, Bitmap? bitmap, bool failed)
     {
         Changes.Clear();
+        _beforeCompare = (_newItem, _newImage);
         // 画像を反映しなければ、次に取り直したときも違いとして出す
         _newItem = item with { ImageUrl = !failed && image is null ? item.ImageUrl : old?.ImageUrl };
         var same = new List<string>();
@@ -502,11 +528,23 @@ public sealed partial class EditorViewModel : ObservableObject
             change.Apply();
             count++;
         }
+        if (count == 0)
+        {
+            DiscardChanges();
+            return;
+        }
         CloseChanges();
-        if (count > 0) BoothMessage = $"{count}項目を反映しました！ 「保存する」を押すと確定します。";
+        BoothMessage = $"{count}項目を反映しました！ 「保存する」を押すと確定します。";
     }
 
+    /// <summary>反映せずに閉じる。保存しても、取り直した内容は書き込まない。</summary>
     [RelayCommand]
+    private void DiscardChanges()
+    {
+        (_newItem, _newImage) = _beforeCompare;
+        CloseChanges();
+    }
+
     private void CloseChanges()
     {
         IsComparing = false;
@@ -604,14 +642,23 @@ public sealed partial class EditorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private async Task PickFolder()
     {
-        if (await _shell.PickFolderAsync("登録するフォルダを選ぶ") is { } path) SetSource(path);
+        if (await _shell.PickFolderAsync("登録するフォルダを選ぶ") is { } path) SetPicked(path);
     }
 
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private async Task PickFile()
     {
-        if (await _shell.PickAssetFileAsync() is { } path) SetSource(path);
+        if (await _shell.PickAssetFileAsync() is { } path) SetPicked(path);
     }
+
+    // 選んでいる間に、右クリックメニューなどから別のものを受け取っていることがある
+    private void SetPicked(string path)
+    {
+        if (HasSource) _addPending?.Invoke(path);
+        else SetSource(path);
+    }
+
+    [RelayCommand] private void ClearPending() => _clearPending?.Invoke();
 
     /// <summary>登録するものを決め、名前から読み取れる項目を埋める。</summary>
     public void SetSource(string path)
@@ -706,10 +753,10 @@ public sealed partial class EditorViewModel : ObservableObject
             if (_editing is not null)
             {
                 _library.Store.Update(_editing.Id, info);
-                await SaveRefreshedAsync(cts.Token);
+                var refreshed = await SaveRefreshedAsync(cts.Token);
                 await WaitImageAsync(cts.Token);
                 _log.Info($"Asset updated. title=\"{info.Title}\"");
-                _closed(_editing.Id, "保存しました！");
+                _closed(_editing.Id, refreshed ? "保存しました！" : "保存しましたが、BOOTHの商品情報と画像は更新できませんでした。");
                 return;
             }
 
@@ -723,11 +770,13 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
+            ShowStoppedSearch();
             _log.Info("Registration canceled.");
             Error = "キャンセルしました。";
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
+            ShowStoppedSearch();
             _log.Error($"Failed to save the asset. title=\"{info.Title}\"", ex);
             Error = ex.Message;
         }
@@ -740,17 +789,20 @@ public sealed partial class EditorViewModel : ObservableObject
     }
 
     /// <summary>取り直した内容を保存する。登録は済んでいるので、失敗しても続ける。</summary>
-    private async Task SaveRefreshedAsync(CancellationToken ct)
+    /// <returns>書き込めたか、書き込むものがなければtrue。</returns>
+    private async Task<bool> SaveRefreshedAsync(CancellationToken ct)
     {
-        if (_newItem is not { } item) return;
+        if (_newItem is not { } item) return true;
         try
         {
             if (_newImage is { } image) await _booth.SaveImageAsync(item.Id, image, ct);
             await _booth.SaveItemAsync(item, ct);
+            return true;
         }
-        catch (Exception ex) when (ex is BoothException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is BoothException or IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             _log.Warning($"Failed to save the refreshed BOOTH item. item={item.Id}", ex);
+            return false;
         }
     }
 
@@ -791,7 +843,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private void Cancel()
     {
         if (IsBusy) _running?.Cancel();
-        else if (IsComparing) CloseChanges();
+        else if (IsComparing) DiscardChanges();
         else
         {
             StopSearch();

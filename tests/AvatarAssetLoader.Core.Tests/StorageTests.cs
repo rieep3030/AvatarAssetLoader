@@ -218,7 +218,7 @@ public class StorageTests : TempFolder
     {
         var (asset, outside) = (await Register("A"), Outside());
         Directory.CreateSymbolicLink(Path.Combine(_library.Files.GetRoot(asset), "先"), outside);
-        _library.Delete(asset);
+        await _library.Delete(asset);
         Assert.Empty(Directory.GetFileSystemEntries(Old));
         Assert.True((File.GetAttributes(Path.Combine(outside, "keep.txt")) & FileAttributes.ReadOnly) != 0);
     }
@@ -260,7 +260,7 @@ public class StorageTests : TempFolder
     public async Task 登録を消せなければ_ファイルを元に戻す()
     {
         var asset = await Register("A");
-        Assert.Throws<InvalidOperationException>(() => _library.Files.Delete(asset, () => throw new InvalidOperationException()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _library.Files.Delete(asset, () => throw new InvalidOperationException()));
         Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
         Assert.Single(Directory.GetDirectories(Old));
     }
@@ -276,8 +276,8 @@ public class StorageTests : TempFolder
         new StorageSettings { MovingTo = New }.Save(Path.Combine(Data, "storage.json"));
 
         Reopen();
+        await _library.Cleanup;
         Assert.False(Directory.Exists(deleting));
-        for (var i = 0; i < 100 && StorageSettings.Load(Path.Combine(Data, "storage.json")).MovingTo is not null; i++) await Task.Delay(50);
         Assert.False(Directory.Exists(working));
         Assert.Null(StorageSettings.Load(Path.Combine(Data, "storage.json")).MovingTo);
         Assert.Equal(Old, _library.Files.Folder);
@@ -290,6 +290,7 @@ public class StorageTests : TempFolder
         foreach (var asset in new[] { a, b }) Directory.Move(_library.Files.GetRoot(asset), Path.Combine(Old, $".deleting-{asset.Id}"));
         Directory.CreateDirectory(_library.Files.GetRoot(b)); // 元の場所にも別のものがある
         Reopen();
+        await _library.Cleanup;
         Assert.Equal(2, (await _library.Files.ListAsync(a)).Count);
         Assert.Equal(2, Directory.GetFiles(Path.Combine(Old, $"削除の途中-{b.Id}"), "*", SearchOption.AllDirectories).Length);
         Assert.Empty(Directory.GetDirectories(Old, ".deleting-*"));

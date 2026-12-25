@@ -20,6 +20,7 @@ public partial class MainWindow : Window, IShell
     private bool _draggingOut;
     private object? _menuTarget;
     private bool _enterDown;
+    private bool _exiting;
     private WindowSettings? _placement;
     private readonly CategoryDrag _categoryDrag;
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(6) };
@@ -32,6 +33,12 @@ public partial class MainWindow : Window, IShell
         AddHandler(KeyDownEvent, IgnoreRepeatedEnter, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel);
         Deactivated += (_, _) => _enterDown = false; // 別のアプリの上で離すと、離したことが届かない
+        Closing += (_, e) =>
+        {
+            // Windowsの終了とアップデートでは、確認で止めない
+            if (_exiting || e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown || DataContext is not MainViewModel vm) return;
+            e.Cancel = !vm.CanExit();
+        };
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragOverHandler(this, (_, e) =>
             e.DragEffects = !_draggingOut && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
@@ -53,8 +60,9 @@ public partial class MainWindow : Window, IShell
         // 最大化や最小化では、位置と大きさの通知が状態の変化より先に届く。状態が決まってから読む
         PositionChanged += (_, _) => Dispatcher.UIThread.Post(RememberPlacement);
         Resized += (_, _) => Dispatcher.UIThread.Post(RememberPlacement);
-        Closing += (_, _) =>
+        Closing += (_, e) =>
         {
+            if (e.Cancel) return;
             RememberPlacement();
             if (_placement is null) return;
             try
@@ -114,9 +122,11 @@ public partial class MainWindow : Window, IShell
             else if (args.PropertyName == nameof(vm.Status))
             {
                 _statusTimer.Stop();
+                _statusTimer.Interval = TimeSpan.FromSeconds(vm.Status.Contains('\n') ? 20 : 6); // 複数行は、展開できなかったファイルなどの説明
                 if (vm.Status.Length > 0) _statusTimer.Start();
             }
             else if (args.PropertyName == nameof(vm.DeleteTarget) && vm.DeleteTarget is not null) FocusDialog(DeleteView);
+            else if (args.PropertyName == nameof(vm.ExitQuestion) && vm.ExitQuestion.Length > 0) FocusDialog(ExitView);
         };
         vm.Import.PropertyChanged += (_, args) =>
         {
@@ -260,7 +270,11 @@ public partial class MainWindow : Window, IShell
     public Task<bool> LaunchFileAsync(string path) => Launcher.LaunchFileInfoAsync(new FileInfo(path));
     public Task<bool> OpenFolderAsync(string path) => Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
     public Task<bool> OpenUrlAsync(Uri url) => Launcher.LaunchUriAsync(url);
-    public void Exit() => Close();
+    public void Exit()
+    {
+        _exiting = true;
+        Close();
+    }
 
     private static List<string> LocalPaths(IEnumerable<IStorageItem> items) => items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
 }
