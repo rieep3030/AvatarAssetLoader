@@ -35,9 +35,15 @@ public static class AssetFolderMover
         return size;
     }
 
-    // 取り込み途中で残ったフォルダは移さない
+    // 取り込み途中で残ったフォルダは移さない。削除している途中のフォルダもあり、読んでいる間に消えるため、中にも入らない
     private static IEnumerable<FileInfo> Files(string folder) =>
-        FolderTree.Files(folder).Where(f => !Path.GetRelativePath(folder, f.FullName).StartsWith('.'));
+        new DirectoryInfo(folder).EnumerateFiles().Where(f => !f.Name.StartsWith('.'))
+            .Concat(AssetFolders(folder).Where(d => !FolderTree.IsLink(d)).SelectMany(d => FolderTree.Files(d.FullName)));
+
+    private static IEnumerable<DirectoryInfo> AssetFolders(string folder) => new DirectoryInfo(folder).EnumerateDirectories().Where(d => !d.Name.StartsWith('.'));
+
+    private static IEnumerable<DirectoryInfo> Folders(string folder) =>
+        AssetFolders(folder).Where(d => !FolderTree.IsLink(d)).SelectMany(d => FolderTree.Folders(d.FullName).Prepend(d));
 
     /// <summary>移し終えるまでのコピー先。強制終了すると残る。</summary>
     internal static string WorkingFolder(string to) => Path.Combine(Path.GetDirectoryName(to)!, WorkingName);
@@ -64,7 +70,7 @@ public static class AssetFolderMover
         {
             FolderTree.Delete(working);
             // リンクは同じものを作り直せるとは限らず、先のファイルまでコピーすると重複や無限の繰り返しになる
-            if (Directory.Exists(from) && FolderTree.Folders(from).Prepend(new DirectoryInfo(from)).SelectMany(f => f.EnumerateDirectories()).FirstOrDefault(FolderTree.IsLink) is { } link)
+            if (Directory.Exists(from) && AssetFolders(from).Concat(Folders(from).SelectMany(f => f.EnumerateDirectories())).FirstOrDefault(FolderTree.IsLink) is { } link)
                 throw new LibraryException($"管理フォルダの中に、別の場所へのリンクがあるため移動できません。リンクを消してから、やり直してください。\n{link.FullName}");
             Directory.CreateDirectory(working);
             var files = Directory.Exists(from) ? Files(from).ToList() : [];
@@ -132,22 +138,23 @@ public static class AssetFolderMover
     }
 
     /// <summary>移し終えた元のファイルを消す。コピー後に増えたり変わったりしたファイルは残す。</summary>
+    /// <param name="checkTime">日時も照らすか。移動先のコピーを消すときは、ドライブの形式によって日時が丸められるため照らさない。</param>
     /// <returns>消さずに残したファイルの数。</returns>
-    public static Task<int> DeleteOldAsync(string from, IReadOnlyList<MovedFile> moved) => Task.Run(() =>
+    public static Task<int> DeleteOldAsync(string from, IReadOnlyList<MovedFile> moved, bool checkTime = true) => Task.Run(() =>
     {
         try
         {
             // コピーした後にフォルダがリンクへ置き換わっていても、先のファイルには触れない
-            var existing = Directory.Exists(from) ? FolderTree.Files(from).Select(f => Path.GetRelativePath(from, f.FullName)).ToHashSet() : [];
+            var existing = Directory.Exists(from) ? Files(from).Select(f => Path.GetRelativePath(from, f.FullName)).ToHashSet() : [];
             foreach (var file in moved.Where(m => existing.Contains(m.RelativePath)))
             {
                 var info = new FileInfo(Path.Combine(from, file.RelativePath));
-                if (!info.Exists || info.Length != file.Length || info.LastWriteTimeUtc != file.LastWriteUtc) continue;
+                if (!info.Exists || info.Length != file.Length || (checkTime && info.LastWriteTimeUtc != file.LastWriteUtc)) continue;
                 if (!FolderTree.IsLink(info)) info.Attributes = FileAttributes.Normal; // 読み取り専用のままだとWindowsで削除に失敗する
                 info.Delete();
             }
             if (!Directory.Exists(from)) return 0;
-            foreach (var folder in FolderTree.Folders(from).Select(f => f.FullName).OrderByDescending(f => f.Length).Append(from))
+            foreach (var folder in Folders(from).Select(f => f.FullName).OrderByDescending(f => f.Length).Append(from))
                 if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
             return Directory.Exists(from) ? Files(from).Count() : 0;
         }

@@ -149,7 +149,7 @@ public sealed class AssetLibrary : IDisposable
         {
             try
             {
-                await AssetFolderMover.DeleteOldAsync(newFolder, moved); // いま作ったコピーだけを消す
+                await AssetFolderMover.DeleteOldAsync(newFolder, moved, checkTime: false); // いま作ったコピーだけを消す
             }
             catch (LibraryException)
             {
