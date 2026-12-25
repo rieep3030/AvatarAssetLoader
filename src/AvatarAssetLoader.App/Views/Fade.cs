@@ -14,7 +14,7 @@ public sealed class Fade : Border
     public static readonly StyledProperty<bool> IsOpenProperty = AvaloniaProperty.Register<Fade, bool>(nameof(IsOpen));
     public static readonly DirectProperty<Fade, bool> IsCoveringProperty = AvaloniaProperty.RegisterDirect<Fade, bool>(nameof(IsCovering), f => f.IsCovering);
 
-    private static readonly TimeSpan Time = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan Time = TimeSpan.FromMilliseconds(250);
 
     private readonly DispatcherTimer _end = new() { Interval = Time };
     private bool _shown;
