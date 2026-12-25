@@ -179,6 +179,42 @@ public class StorageTests : TempFolder
         Assert.Throws<LibraryException>(() => new AssetLibrary(Data));
     }
 
+    [Fact]
+    public void 設定の控えだけが残っていても既定の場所で動かさない()
+    {
+        _library.Dispose();
+        var path = Path.Combine(Data, "storage.json");
+        new StorageSettings { AssetsFolder = New }.Save(path);
+        File.Delete(path);
+        Assert.Contains("storage.json.bak", Assert.Throws<LibraryException>(() => new AssetLibrary(Data)).Message);
+        File.Move(path + ".bak", path);
+        Reopen();
+        Assert.Equal(New, _library.Files.Folder);
+    }
+
+    [Fact]
+    public async Task 削除している途中のフォルダは移動で読まない()
+    {
+        await Register("A");
+        var link = Directory.CreateDirectory(Path.Combine(Old, ".deleting-x")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(link, "リンク"), Path.Combine(Root, "src")); // 中を読めば、リンクがあるため中止になる
+        var moved = await _library.MoveFilesAsync(New);
+        Assert.Equal(2, moved.Count);
+        Assert.Equal(0, await AssetFolderMover.DeleteOldAsync(Old, moved));
+        Assert.True(Directory.Exists(link));
+    }
+
+    [Fact]
+    public async Task 日時が丸められる移動先でも作ったコピーは消せる()
+    {
+        await Register("A");
+        var moved = await _library.MoveFilesAsync(New);
+        foreach (var file in Directory.GetFiles(New, "*", SearchOption.AllDirectories)) File.SetLastWriteTimeUtc(file, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(2, await AssetFolderMover.DeleteOldAsync(New, moved));
+        Assert.Equal(0, await AssetFolderMover.DeleteOldAsync(New, moved, checkTime: false));
+        Assert.False(Directory.Exists(New));
+    }
+
     // ---- リンク
 
     /// <summary>管理フォルダの外に、読み取り専用のファイルを1つ持つフォルダを作る。</summary>

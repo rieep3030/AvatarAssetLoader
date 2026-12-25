@@ -19,12 +19,14 @@ public sealed class StorageSettings
     {
         try
         {
+            // 控えだけがあるのは、壊れた本体を消した後に、控えの名前を変えていないとき
+            if (!File.Exists(filePath) && File.Exists(filePath + ".bak")) throw new JsonException("The settings file is missing.");
             return File.Exists(filePath) ? JsonSerializer.Deserialize<StorageSettings>(File.ReadAllText(filePath)) ?? new() : new();
         }
         catch (JsonException ex)
         {
             var steps = File.Exists(filePath + ".bak")
-                ? "storage.jsonを削除し、同じフォルダのstorage.json.bakの名前をstorage.jsonに変えてから、もう一度起動してください。"
+                ? (File.Exists(filePath) ? "storage.jsonを削除し、" : "") + "同じフォルダのstorage.json.bakの名前をstorage.jsonに変えてから、もう一度起動してください。"
                 : "保存場所を変えたことがなければ、このファイルを削除してから、もう一度起動してください。変えたことがある場合は、削除すると登録済みのファイルが見つからなくなります。";
             throw new LibraryException($"保存場所の設定を読み取れません。\n{filePath}\n\n{steps}", ex);
         }
