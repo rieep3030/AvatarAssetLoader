@@ -230,6 +230,12 @@ public class UnityBridgeTests : TempFolder
         UnityEngine.Application.dataPath = a.FolderPath + "/Assets";
         RuntimeHelpers.RunClassConstructor(typeof(EditorApplication).Assembly.GetType("AvatarAssetLoader.Bridge.AvatarAssetLoaderBridge")!.TypeHandle);
         void Tick() { EditorApplication.timeSinceStartup += 1; EditorApplication.update!(); }
+        // 前の版の記録が使用中でも、空いたときに書き直して接続する
+        Directory.CreateDirectory(Path.GetDirectoryName(Exchange(a, "x"))!);
+        File.WriteAllText(Exchange(a, "alive.json"), "{\"pid\":1,\"version\":2}");
+        using (new FileStream(Exchange(a, "alive.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) Tick();
+        Assert.False(_bridge.IsConnected(a));
+        Tick();
         Assert.True(_bridge.IsConnected(a));
 
         var package = MakePackage("日本語 名.unitypackage", (1, "Assets/a.png", "a"));

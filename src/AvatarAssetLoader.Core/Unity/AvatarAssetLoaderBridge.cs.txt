@@ -34,23 +34,24 @@ namespace AvatarAssetLoader.Bridge
         private static readonly string ResultPath = Path.Combine(Folder, "result.json");
 
         private static double nextCheck;
+        private static bool aliveWritten; // 前の版の記録が残っていることがあるため、ファイルがあっても一度は書く
 
         static AvatarAssetLoaderBridge()
         {
             // 裏で動くインポート専用プロセスが依頼を横取りしないようにする
             if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
 
-            Directory.CreateDirectory(Folder);
-            WriteAlive();
-
+            // 記録はTickで書く。ここで失敗すると、次に読み直されるまで連携が動かない
             EditorApplication.update += Tick;
             EditorApplication.quitting += () => File.Delete(AlivePath);
         }
 
         private static void WriteAlive()
         {
+            Directory.CreateDirectory(Folder);
             var alive = new Alive { pid = System.Diagnostics.Process.GetCurrentProcess().Id, version = Version, project = Project };
             File.WriteAllText(AlivePath, JsonUtility.ToJson(alive));
+            aliveWritten = true;
         }
 
         private static void Tick()
@@ -62,7 +63,7 @@ namespace AvatarAssetLoader.Bridge
             bool found;
             try
             {
-                if (!File.Exists(AlivePath)) WriteAlive();
+                if (!aliveWritten || !File.Exists(AlivePath)) WriteAlive();
                 if (!File.Exists(RequestPath)) return;
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
 
