@@ -41,4 +41,8 @@ public sealed record AssetFile(string FullPath, string RelativePath, long Length
 }
 
 /// <summary>登録や変更ができない場合の例外。メッセージはそのまま画面に出す。</summary>
-public sealed class LibraryException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class LibraryException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>フォルダの中の1つの圧縮ファイルで起きても、登録全体を中止するもの。</summary>
+    public bool AbortsImport { get; init; }
+}

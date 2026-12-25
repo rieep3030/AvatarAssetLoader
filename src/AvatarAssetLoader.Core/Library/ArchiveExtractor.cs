@@ -67,7 +67,7 @@ public static class ArchiveExtractor
 
                 var target = Unique(AvoidFiles(root, relative));
                 if (!Path.GetFullPath(target).StartsWith(root, StringComparison.Ordinal))
-                    throw new LibraryException($"「{name}」に、展開先の外を指すファイルが含まれているため中止しました。");
+                    throw new LibraryException($"「{name}」に、展開先の外を指すファイルが含まれているため中止しました。") { AbortsImport = true };
 
                 onFile(relative);
                 // zipは、開くと項目の先頭にある値に差し替わる。空き容量の確認に使った、一覧のほうの値と照らす
@@ -115,7 +115,7 @@ public static class ArchiveExtractor
             written += read;
             if (size is null && written >= nextCheck)
             {
-                if (GetFreeSpace(folder) < FreeSpaceMargin) throw new LibraryException($"「{name}」の展開中に、保存場所の空き容量が足りなくなったため中止しました。");
+                if (GetFreeSpace(folder) < FreeSpaceMargin) throw new LibraryException($"「{name}」の展開中に、保存場所の空き容量が足りなくなったため中止しました。") { AbortsImport = true };
                 nextCheck += SpaceCheckInterval;
             }
             crc = Crc32.Append(crc, buffer.AsSpan(0, read));
@@ -159,7 +159,7 @@ public static class ArchiveExtractor
     private static string? ToSafePath(string key, string archiveName)
     {
         var parts = key.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
-        if (parts.Contains("..")) throw new LibraryException($"「{archiveName}」に、展開先の外を指すファイルが含まれているため中止しました。");
+        if (parts.Contains("..")) throw new LibraryException($"「{archiveName}」に、展開先の外を指すファイルが含まれているため中止しました。") { AbortsImport = true };
         if (parts.Length == 0 || parts[0] == "__MACOSX" || parts[^1] == ".DS_Store") return null;
         return Path.Combine(parts.Select(SafeName).ToArray());
     }
@@ -206,7 +206,7 @@ public static class ArchiveExtractor
     internal static void CheckFreeSpace(string folder, long needed, string name)
     {
         if (GetFreeSpace(folder) is { } free && needed > free)
-            throw new LibraryException($"「{name}」の保存には約{needed / 1024 / 1024:N0} MB必要ですが、空きが約{free / 1024 / 1024:N0} MBしかありません。");
+            throw new LibraryException($"「{name}」の保存には約{needed / 1024 / 1024:N0} MB必要ですが、空きが約{free / 1024 / 1024:N0} MBしかありません。") { AbortsImport = true };
     }
 
     /// <summary>空き容量。ネットワーク上の場所（\\で始まる）などで調べられないときはnull。足りなければ、書き込みの失敗として扱う。</summary>

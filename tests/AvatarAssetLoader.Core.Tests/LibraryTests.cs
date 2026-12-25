@@ -178,6 +178,30 @@ public class LibraryTests : TempFolder
     }
 
     [Fact]
+    public async Task フォルダ内のzipが展開先の外を指していても登録全体を中止する()
+    {
+        Write("f/ok.txt");
+        Zip("f/e.zip", Encoding.UTF8, ("../evil.txt", "x"));
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Path.Combine(Root, "f"), StorageMode.Copy, Info("f")));
+        Assert.Empty(Managed);
+        Assert.Empty(Library.Store.GetAssets());
+    }
+
+    [Fact]
+    public async Task 上限の段を超えた圧縮ファイルは残して知らせる()
+    {
+        Zip("f/n5.zip", Encoding.UTF8, ("a.txt", "a"));
+        foreach (var i in Enumerable.Range(1, 4).Reverse())
+        {
+            using (var zip = new ZipArchive(File.Create(Path.Combine(Root, "f", $"n{i}.zip")), ZipArchiveMode.Create)) zip.CreateEntryFromFile(Path.Combine(Root, "f", $"n{i + 1}.zip"), $"n{i + 1}.zip");
+            File.Delete(Path.Combine(Root, "f", $"n{i + 1}.zip"));
+        }
+        var (asset, warnings) = await Library.RegisterAsync(Path.Combine(Root, "f"), StorageMode.Copy, Info("f"));
+        Assert.Contains("n4.zip", Assert.Single(warnings));
+        Assert.Equal(["n1/n2/n3/n4.zip"], await Files(asset));
+    }
+
+    [Fact]
     public async Task Windowsで使えない名前は置き換え同名は番号を付ける()
     {
         var (asset, _) = await Library.RegisterAsync(Zip("n.zip", Encoding.UTF8, ("a?.txt", "1"), ("a*.txt", "2"), ("CON.txt", "3"), ("/abs. /c.txt", "4")), StorageMode.Copy, Info("n"));
