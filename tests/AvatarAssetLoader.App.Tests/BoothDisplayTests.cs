@@ -27,14 +27,13 @@ public class BoothDisplayTests : AppTest
     }
 
     [Fact]
-    public Task 縦長の画像も高さの範囲に収める() => OnUi(() =>
+    public Task 縦長の画像も表示幅の2倍で読み込む() => OnUi(() =>
     {
         using var bitmap = new SKBitmap(800, 1200);
         using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         using var preview = AssetItem.LoadImage(data.ToArray());
         Assert.NotNull(preview);
-        Assert.Equal(292, preview.PixelSize.Height);
-        Assert.InRange(preview.PixelSize.Width, 1, 292);
+        Assert.Equal(new Avalonia.PixelSize(292, 438), preview.PixelSize); // 正方形の枠を埋めて出すため、幅が足りないとぼやける
         Assert.Throws<BoothException>(() => AssetItem.ShrinkImage([1, 2, 3], false));
         return Task.CompletedTask;
     });
