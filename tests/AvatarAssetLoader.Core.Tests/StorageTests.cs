@@ -278,6 +278,45 @@ public class StorageTests : TempFolder
     }
 
     [Fact]
+    public async Task 登録を消す前に終わった削除は_次の起動で取り消す()
+    {
+        var (a, b) = (await Register("A"), await Register("B"));
+        foreach (var asset in new[] { a, b }) Directory.Move(_library.Files.GetRoot(asset), Path.Combine(Old, $".deleting-{asset.Id}"));
+        Directory.CreateDirectory(_library.Files.GetRoot(b)); // 元の場所にも別のものがある
+        Reopen();
+        await _library.Cleanup;
+        Assert.Equal(2, (await _library.Files.ListAsync(a)).Count);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(Old, $"削除の途中-{b.Id}"), "*", SearchOption.AllDirectories).Length);
+        Assert.Empty(Directory.GetDirectories(Old, ".deleting-*"));
+    }
+
+    [Fact]
+    public async Task 控えだけを書けなくても_保存場所は切り替わる()
+    {
+        var asset = await Register("A");
+        Directory.CreateDirectory(Path.Combine(Data, "storage.json.bak"));
+        await _library.MoveFilesAsync(New);
+        Reopen();
+        Assert.Equal(New, _library.Files.Folder);
+        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 移し終えたデータは_設定を読めなくても元の名前に戻さない(bool locked)
+    {
+        var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));
+        new AssetLibrary(renamed).Dispose();
+        var settings = Path.Combine(renamed, "storage.json");
+        File.WriteAllText(settings, "{");
+        using (locked ? File.Open(settings, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
+            Assert.False(AssetLibrary.MoveOldData(old, renamed));
+        Assert.True(File.Exists(Path.Combine(renamed, "library.db")));
+        Assert.False(Directory.Exists(old));
+    }
+
+    [Fact]
     public async Task 移している間だけ移動先を記録する()
     {
         await Register("A");

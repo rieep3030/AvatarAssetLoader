@@ -7,6 +7,7 @@ public sealed class AssetFileStore(string assetsFolder)
 {
     private const string StagingPrefix = ".staging-";
     private const string DeletingPrefix = ".deleting-";
+    private readonly HashSet<string> _keep = [];
     private const int MaxNesting = 3; // 圧縮ファイルの中の圧縮ファイルを、何段まで展開するか
 
     public string Folder => assetsFolder;
@@ -187,11 +188,30 @@ public sealed class AssetFileStore(string assetsFolder)
         return Directory.EnumerateDirectories(assetsFolder).Where(f => Guid.TryParseExact(Path.GetFileName(f), "D", out var id) && !known.Contains(id)).ToList();
     }
 
+    /// <summary>登録を消す前に終了した削除を取り消す。DeleteAbandonedより先に呼ぶ。</summary>
+    public void RestoreDeleting(IEnumerable<Asset> assets)
+    {
+        foreach (var id in assets.Where(a => a.Storage == StorageMode.Copy).Select(a => a.Id))
+        {
+            var deleting = Path.Combine(assetsFolder, DeletingPrefix + id);
+            if (!Directory.Exists(deleting)) continue;
+            try
+            {
+                // 元の場所にもファイルがあれば、どちらが正しいか決められないため、両方残す
+                Directory.Move(deleting, Directory.Exists(CopyFolder(id)) ? Path.Combine(assetsFolder, $"削除の途中-{id}") : CopyFolder(id));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _keep.Add(deleting); // 次の起動でやり直す
+            }
+        }
+    }
+
     /// <summary>削除しきれなかったフォルダと、強制終了などで残った、1日以上前の取り込み途中のフォルダを消す。</summary>
     public void DeleteAbandoned()
     {
         if (!Directory.Exists(assetsFolder)) return;
-        foreach (var folder in Directory.EnumerateDirectories(assetsFolder, DeletingPrefix + "*")) TryDelete(folder);
+        foreach (var folder in Directory.EnumerateDirectories(assetsFolder, DeletingPrefix + "*").Where(f => !_keep.Contains(f))) TryDelete(folder);
         foreach (var folder in Directory.EnumerateDirectories(assetsFolder, StagingPrefix + "*"))
         {
             try
