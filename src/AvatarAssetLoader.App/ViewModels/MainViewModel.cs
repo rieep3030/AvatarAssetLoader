@@ -3,7 +3,6 @@ using System.Windows.Input;
 using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Booth;
 using AvatarAssetLoader.Core.Library;
-using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Data.Sqlite;
@@ -20,7 +19,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly AssetLibrary _library;
     private readonly BoothClient _booth;
     private readonly string _boothSettingsPath;
-    private readonly Dictionary<int, Bitmap> _images = [];
     private readonly Queue<string> _pending = new();
     private List<AssetItem> _assets = [];
     private readonly bool _hadData;
@@ -49,7 +47,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _hadData = File.Exists(Path.Combine(dataFolder, "library.db"));
         _library = new AssetLibrary(dataFolder);
         _boothSettingsPath = Path.Combine(dataFolder, "booth.json");
-        _booth = new BoothClient(Path.Combine(dataFolder, "booth"), shrink: image => BoothSettings.Load(_boothSettingsPath).CompressImages ? AssetItem.ShrinkImage(image) : image);
+        _booth = new BoothClient(Path.Combine(dataFolder, "booth"), shrink: image => AssetItem.ShrinkImage(image, BoothSettings.Load(_boothSettingsPath).CompressImages));
         Import = new ImportViewModel(shell, dataFolder, log);
         Theme = new ThemeViewModel(Path.Combine(dataFolder, "appearance.json"));
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
@@ -116,7 +114,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var categories = _library.Store.GetCategoryDetails();
         var colors = categories.ToDictionary(c => c.Name, c => c.Color);
-        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, colors.GetValueOrDefault(a.Info.Category))).ToList();
+        _assets = _library.Store.GetAssets().Select(a => new AssetItem(a, colors.GetValueOrDefault(a.Info.Category))
+        {
+            ImagePath = a.Info.BoothId is { } id ? _booth.FindImage(id) : null
+        }).ToList();
 
         Categories.Clear();
         Categories.Add(new CategoryItem(All, _assets.Count));
@@ -136,24 +137,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _reloading = false;
         Filter(select ?? SelectedAsset?.Asset.Id);
         if (node is not null && SelectedAsset?.Asset.Id == node && SelectedAsset.Info.Category == SelectedCategory.Name) SelectedNode = SelectedAsset;
-        _ = LoadImagesAsync(_assets);
-    }
-
-    private async Task LoadImagesAsync(List<AssetItem> assets)
-    {
-        foreach (var asset in assets)
-        {
-            if (asset.Info.BoothId is not { } id) continue;
-            if (!_images.TryGetValue(id, out var image))
-            {
-                if (_booth.FindImage(id) is not { } path) continue;
-                image = await Task.Run(() => AssetItem.LoadImage(path));
-                if (image is null) continue;
-                if (!_images.TryAdd(id, image)) image = _images[id];
-            }
-            if (_assets != assets) return; // 読んでいる間に一覧が作り直された
-            asset.Image = image;
-        }
     }
 
     partial void OnSearchTextChanged(string value) => Filter(SelectedAsset?.Asset.Id);
@@ -514,8 +497,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Editor = null;
         if (saved is not null)
         {
-            // 取り直した画像を読み直す
-            if (_assets.FirstOrDefault(a => a.Asset.Id == saved)?.Info.BoothId is { } id) _images.Remove(id);
             Run(() => Reload(saved));
             Status = message;
         }

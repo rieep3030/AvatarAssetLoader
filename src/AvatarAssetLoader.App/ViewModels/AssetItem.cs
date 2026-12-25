@@ -1,4 +1,5 @@
 using AvatarAssetLoader.Core.Library;
+using AvatarAssetLoader.Core.Booth;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -33,8 +34,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
     public AssetInfo Info => Asset.Info;
     public IBrush Thumbnail { get; } = Tints[Math.Max(0, color) % Tints.Length];
 
-    /// <summary>BOOTHの代表画像。なければカテゴリの色を出す。</summary>
-    [ObservableProperty] private Bitmap? _image;
+    public string? ImagePath { get; init; }
 
     public bool HasBooth => Info.BoothId is not null;
     public string BoothLabel => Info.BoothId is { } id ? $"BOOTH {id}" : "BOOTH情報なし";
@@ -55,28 +55,64 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
         try
         {
             using var stream = open();
-            return Bitmap.DecodeToWidth(stream, 292); // 表示幅146の2倍
+            if (stream.Length > 10 * 1024 * 1024) return null;
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            using var bitmap = Decode(buffer.ToArray());
+            using var preview = Resize(bitmap, 292);
+            using var encoded = preview.Encode(SKEncodedImageFormat.Png, 100);
+            using var input = encoded.AsStream();
+            return new Bitmap(input);
         }
         catch (Exception)
         {
-            return null; // 画像の破損は種類ごとに例外が異なる。画像がなくても使えるため表示だけ諦める
+            return null; // 読めない場合はカテゴリの色を表示
         }
     }
 
-    /// <summary>画像を幅600以下のWebPにする。</summary>
-    /// <returns>読めない画像や、小さくならない画像は、受け取ったものをそのまま返す。</returns>
-    public static byte[] ShrinkImage(byte[] image)
+    private static SKBitmap Decode(byte[] bytes)
     {
-        const int maxWidth = 600;
-        using var data = SKData.CreateCopy(image);
+        const string error = "画像の形式またはサイズに対応していません。";
+        using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data);
-        if (codec is null || (codec.EncodedFormat == SKEncodedImageFormat.Webp && codec.Info.Width <= maxWidth)) return image;
+        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
+            throw new BoothException(error);
 
-        using var bitmap = SKBitmap.Decode(codec);
-        if (bitmap is null) return image;
-        var width = Math.Min(maxWidth, bitmap.Width);
-        using var small = bitmap.Resize(new SKSizeI(width, Math.Max(1, (int)((long)bitmap.Height * width / bitmap.Width))), new SKSamplingOptions(SKCubicResampler.Mitchell));
-        using var result = small?.Encode(SKEncodedImageFormat.Webp, 80);
+        var (w, h) = (codec.Info.Width, codec.Info.Height);
+        if (w <= 0 || h <= 0 || Math.Max(w, h) > 8192 || (long)w * h > 16_777_216 || Math.Max(w, h) > Math.Min(w, h) * 32)
+            throw new BoothException(error);
+
+        var bitmap = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+        if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) == SKCodecResult.Success) return bitmap;
+        bitmap.Dispose();
+        throw new BoothException(error);
+    }
+
+    private static SKBitmap Resize(SKBitmap bitmap, int limit)
+    {
+        var ratio = Math.Min(1, (double)limit / Math.Max(bitmap.Width, bitmap.Height));
+        var size = new SKSizeI(Math.Max(1, (int)(bitmap.Width * ratio)), Math.Max(1, (int)(bitmap.Height * ratio)));
+        return bitmap.Resize(size, new SKSamplingOptions(SKCubicResampler.Mitchell))
+            ?? throw new BoothException("画像を縮小できませんでした。");
+    }
+
+    public static byte[] ShrinkImage(byte[] image, bool compress = true)
+    {
+        try { return PrepareImage(image, compress); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
+        {
+            throw new BoothException("画像を処理できませんでした。", ex);
+        }
+    }
+
+    private static byte[] PrepareImage(byte[] image, bool compress)
+    {
+        using var bitmap = Decode(image);
+        if (!compress) return image;
+        // 起動時に同じWebPを再圧縮しない
+        if (image.Length >= 12 && image.AsSpan(8, 4).SequenceEqual("WEBP"u8) && Math.Max(bitmap.Width, bitmap.Height) <= 600) return image;
+        using var small = Resize(bitmap, 600);
+        using var result = small.Encode(SKEncodedImageFormat.Webp, 80);
         return result is not null && result.Size < image.Length ? result.ToArray() : image;
     }
 

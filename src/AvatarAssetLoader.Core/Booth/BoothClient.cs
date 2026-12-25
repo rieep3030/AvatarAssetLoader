@@ -113,7 +113,7 @@ public sealed partial class BoothClient : IDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            await WriteAsync(ImagePath(id), _shrink(image), ct);
+            await WriteAsync(ImagePath(id), await Task.Run(() => _shrink(image), ct), ct);
         }
         finally
         {
@@ -132,13 +132,14 @@ public sealed partial class BoothClient : IDisposable
             await _gate.WaitAsync(ct);
             try
             {
+                if (new FileInfo(path).Length > MaxImageBytes) continue;
                 var image = await File.ReadAllBytesAsync(path, ct);
-                var small = _shrink(image);
+                var small = await Task.Run(() => _shrink(image), ct);
                 if (small.Length >= image.Length) continue;
                 await WriteAsync(path, small, ct);
                 count++;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BoothException or ArgumentException or InvalidOperationException or OverflowException)
             {
                 // 次に起動したときに、もう一度試す
             }
@@ -208,7 +209,8 @@ public sealed partial class BoothClient : IDisposable
             if (FindImage(item.Id) is { } saved) return saved;
             if (ImageUri(item.ImageUrl) is not { } url) return null;
 
-            await WriteAsync(ImagePath(item.Id), _shrink(await DownloadAsync(_image, url, ct)), ct);
+            var bytes = await DownloadAsync(_image, url, ct);
+            await WriteAsync(ImagePath(item.Id), await Task.Run(() => _shrink(bytes), ct), ct);
             return ImagePath(item.Id);
         }
         finally
