@@ -1,11 +1,133 @@
 using AvatarAssetLoader.Core.Unity;
 using AvatarAssetLoader.ViewModels;
+using AvatarAssetLoader.Views;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.VisualTree;
 
 namespace AvatarAssetLoader.AppTests;
 
 public class ImportTests : AppTest
 {
-    private ImportViewModel MakeImport() => new(Shell, DataFolder, Log, new UnityBridge(_ => true), new UnityDetector(() => []), TimeSpan.FromMilliseconds(300));
+    private ImportViewModel MakeImport(Func<IEnumerable<(int, string)>>? running = null) =>
+        new(Shell, DataFolder, Log, new UnityBridge(_ => true), new UnityDetector(running ?? (() => [])), TimeSpan.FromMilliseconds(300));
+
+    private string MakeProject(string name)
+    {
+        var folder = Path.Combine(Root, name);
+        Directory.CreateDirectory(Path.Combine(folder, "Assets"));
+        Directory.CreateDirectory(Path.Combine(folder, "ProjectSettings"));
+        File.WriteAllText(Path.Combine(folder, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 2022.3.22f1\n");
+        return folder;
+    }
+
+    // 書き込みに使う仮の名前をフォルダでふさぎ、保存に失敗させる
+    private void Block(string file) => Directory.CreateDirectory(Path.Combine(DataFolder, file + ".tmp"));
+
+    [Fact]
+    public Task 一覧を保存できなくても落ちずに知らせる() => OnUi(async () =>
+    {
+        var import = MakeImport();
+        Block("projects.json");
+        Shell.Folder = MakeProject("P");
+        await import.AddProjectCommand.ExecuteAsync(null);
+        Assert.Equal(Shell.Folder, import.SelectedDestination?.Location);
+        Assert.Contains("保存できませんでした", import.Message);
+        import.RemoveProjectCommand.Execute(null);
+        Assert.Single(import.Destinations);
+        Assert.Contains("保存できませんでした", import.Message);
+    });
+
+    [Fact]
+    public Task 確認しない設定を保存できなければ元に戻して知らせる() => OnUi(async () =>
+    {
+        var import = MakeImport();
+        Block("bridge.json");
+        import.AutoInstall = true;
+        await WaitUntil(() => !import.AutoInstall);
+        Assert.Contains("保存できませんでした", import.AutoInstallError);
+        Directory.Delete(Path.Combine(DataFolder, "bridge.json.tmp"));
+        import.AutoInstall = true;
+        Assert.Equal("", import.AutoInstallError);
+        Assert.True(BridgeSettings.Load(Path.Combine(DataFolder, "bridge.json")).AutoInstall);
+    });
+
+    [Fact]
+    public Task 処理の途中で渡されたファイルは終わってから追加する() => OnUi(async () =>
+    {
+        var import = MakeImport();
+        var first = import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
+        Assert.True(import.IsBusy);
+        await import.AddPathsAsync([MakePackage("b.unitypackage", (2, "Assets/b.png", "b")), Path.Combine(Root, "x.txt")]);
+        Assert.Contains("2件", import.WaitingNote);
+        await first;
+        Assert.Equal(["a.unitypackage", "b.unitypackage"], import.Queue.Select(q => q.Name));
+        Assert.Contains("x.txt", import.Message);
+        Assert.Equal("", import.WaitingNote);
+    });
+
+    [Fact]
+    public Task 読み込みの途中で渡されても読み込みの結果を残す() => OnUi(async () =>
+    {
+        var import = MakeImport();
+        await import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
+        var running = import.ImportCommand.ExecuteAsync(null);
+        Assert.True(import.IsBusy);
+        await import.AddPathsAsync([MakePackage("b.unitypackage", (2, "Assets/b.png", "b"))]);
+        await running;
+        Assert.Equal(2, import.Queue.Count);
+        Assert.Equal("Unityで開きました！", import.Message);
+    });
+
+    [Fact]
+    public Task 途中で画面を閉じたら待っているファイルは追加しない() => OnUi(async () =>
+    {
+        var import = MakeImport();
+        var first = import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
+        await import.AddPathsAsync([MakePackage("b.unitypackage", (2, "Assets/b.png", "b"))]);
+        import.CloseCommand.Execute(null);
+        await first;
+        Assert.DoesNotContain(import.Queue, q => q.Name == "b.unitypackage");
+        Assert.Equal("", import.WaitingNote);
+    });
+
+    [Fact]
+    public Task 追加できないファイルが多くてもボタンが枠の中に収まる() => OnUi(async () =>
+    {
+        using var main = new MainViewModel(Shell, DataFolder, Log);
+        var window = new MainWindow { DataContext = main, Width = 980, Height = 600 };
+        window.Show();
+        await main.Import.OpenCommand.ExecuteAsync(null);
+        await main.Import.AddPathsAsync(Enumerable.Range(1, 40).Select(i => Path.Combine(Root, $"{i}番目のとても長い名前のファイルなので折り返して表示されることがあります.txt")).ToArray());
+        Assert.Contains("ほか35件", main.Import.Message);
+        await WaitUntil(() => { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); return window.GetVisualDescendants().OfType<ImportDialog>().Any(d => d.IsEffectivelyVisible && d.Bounds.Height > 0); });
+        window.UpdateLayout();
+        var dialog = window.GetVisualDescendants().OfType<ImportDialog>().Single();
+        var button = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "読み込む");
+        var frame = dialog.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("dialog"));
+        Assert.True(button.TranslatePoint(new Point(0, button.Bounds.Height), frame)!.Value.Y <= frame.Bounds.Height);
+
+        main.Import.CloseCommand.Execute(null);
+        await main.Import.OpenCommand.ExecuteAsync(null);
+        Assert.Equal("", main.Import.Message);
+        window.Close();
+    });
+
+    [Fact]
+    public Task 検知の途中で読み込んでも起動中と分かる() => OnUi(async () =>
+    {
+        var project = MakeProject("P");
+        new ProjectList(Path.Combine(DataFolder, "projects.json")).Save([UnityProject.TryOpen(project)!]);
+        var import = MakeImport(() => { Thread.Sleep(200); return [(1, $"Unity.exe -projectPath \"{project}\"")]; });
+        await import.AddPathsAsync([MakePackage("a.unitypackage", (1, "Assets/a.png", "a"))]);
+        var detecting = import.DetectAsync();
+        var running = import.ImportCommand.ExecuteAsync(null);
+        await WaitUntil(() => import.InstallQuestion.Length > 0 || running.IsCompleted);
+        Assert.Contains("追加しますか", import.InstallQuestion);
+        import.AnswerInstallCommand.Execute(false);
+        await Task.WhenAll(running, detecting);
+    });
 
     [Fact]
     public Task 関連付けで開くと追加したファイルを渡す() => OnUi(async () =>

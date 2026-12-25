@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Packages;
 using AvatarAssetLoader.Core.Unity;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -19,6 +20,8 @@ public sealed partial class Destination(UnityProject? project) : ObservableObjec
 {
     public UnityProject? Project { get; } = project;
     public string Label => Project is null ? "関連付けで開く（Unityが1つのとき）" : $"{Project.Name}　（Unity {Project.Version}）";
+
+    public string? Location => Project?.FolderPath;
 
     /// <summary>起動中のUnityのプロセス番号。起動していなければnull。</summary>
     [ObservableProperty]
@@ -43,9 +46,12 @@ public sealed partial class ImportViewModel : ObservableObject
     private readonly BridgeSettings _settings;
     private readonly HashSet<string> _hidden = new(StringComparer.OrdinalIgnoreCase); // 今回の起動中に一覧から外したもの
     private TaskCompletionSource<bool>? _answer;
-    private bool _detecting;
+    private Task? _detecting; // 実行中の検知
+    private bool _isReverting;
+    private readonly List<string> _waiting = []; // 処理の途中で渡されたファイル。終わったら追加する
     private CancellationTokenSource? _running;
     private MergePlan? _plan;
+    private string _keepMessage = "";
 
     [ObservableProperty] private bool _isOpen;
     [ObservableProperty]
@@ -56,10 +62,16 @@ public sealed partial class ImportViewModel : ObservableObject
     [ObservableProperty] private string _installQuestion = "";
     [ObservableProperty] private bool _rememberAnswer;
     [ObservableProperty] private bool _autoInstall;
+
+    /// <summary>「確認せずに追加・更新する」を保存できなかった理由。</summary>
+    [ObservableProperty] private string _autoInstallError = "";
     [ObservableProperty] private string _connection = "";
     [ObservableProperty] private bool _canInstall;
     [ObservableProperty] private bool _canUninstall;
     [ObservableProperty] private string _message = "";
+
+    /// <summary>処理の途中で渡されたファイルがあることの案内。</summary>
+    [ObservableProperty] private string _waitingNote = "";
 
     /// <summary>ドラッグで渡せる状態になったファイル。リストが変わると作り直しになる。</summary>
     [ObservableProperty] private string? _readyFile;
@@ -116,8 +128,19 @@ public sealed partial class ImportViewModel : ObservableObject
         await AddPathsAsync(paths);
     }
 
-    public Task AddPathsAsync(IReadOnlyList<string> paths) => RunAsync("ファイルを確認しています…", "Adding packages", async ct =>
+    public Task AddPathsAsync(IReadOnlyList<string> paths)
     {
+        if (!IsBusy) return AddNowAsync(paths);
+        _waiting.AddRange(paths);
+        WaitingNote = $"今の処理が終わったら、{_waiting.Count}件のファイルを追加します。";
+        _log.Info($"Packages are waiting for the current operation. count={_waiting.Count}");
+        return Task.CompletedTask;
+    }
+
+    private Task AddNowAsync(IReadOnlyList<string> paths) => RunAsync("ファイルを確認しています…", "Adding packages", async ct =>
+    {
+        var before = _keepMessage;
+        _keepMessage = "";
         var errors = new List<string>();
         try
         {
@@ -127,7 +150,10 @@ public sealed partial class ImportViewModel : ObservableObject
         {
             QueueChanged(); // 途中で止まっても、リストに入った分と計画をそろえる
         }
-        return string.Join("\n", errors);
+        // 多いと、下のボタンを押し出してしまう
+        const int maxShown = 5;
+        if (errors.Count > maxShown) errors = [.. errors.Take(maxShown), $"ほか{errors.Count - maxShown}件も追加できませんでした。"];
+        return string.Join("\n", errors.Prepend(before).Where(m => m.Length > 0));
 
         async Task AddAsync(string path)
         {
@@ -231,15 +257,40 @@ public sealed partial class ImportViewModel : ObservableObject
 
     partial void OnAutoInstallChanged(bool value)
     {
+        if (_isReverting) return;
         _settings.AutoInstall = value;
-        _settings.Save(_settingsPath);
+        try
+        {
+            _settings.Save(_settingsPath);
+            AutoInstallError = "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error("Failed to save the bridge settings.", ex);
+            _settings.AutoInstall = !value;
+            AutoInstallError = $"設定を保存できませんでした。{ex.Message}";
+            // 切り替えの途中で戻しても、画面には反映されない
+            Dispatcher.UIThread.Post(() =>
+            {
+                _isReverting = true;
+                AutoInstall = _settings.AutoInstall;
+                _isReverting = false;
+            });
+        }
     }
 
     /// <summary>起動中のUnityを調べ、開いているプロジェクトを一覧へ加える。</summary>
+    /// <remarks>検知の途中で呼ばれたら、その結果を待つ。</remarks>
     public async Task DetectAsync()
     {
-        if (_detecting) return;
-        _detecting = true;
+        var detecting = _detecting ??= DetectNowAsync();
+        await detecting;
+        if (_detecting == detecting) _detecting = null;
+        if (!IsBusy) RefreshConnection();
+    }
+
+    private async Task DetectNowAsync()
+    {
         try
         {
             var running = await Task.Run(_detector.Find);
@@ -251,17 +302,12 @@ public sealed partial class ImportViewModel : ObservableObject
             }
             foreach (var d in Destinations.Where(d => d.Project is not null))
                 d.ProcessId = running.FirstOrDefault(r => r.Project.IsSameFolder(d.Project!))?.ProcessId;
-            if (added) SaveProjects();
+            if (added) TrySaveProjects();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // 検知できなくても、「プロジェクトを追加」からの手動の操作は続けられる
         }
-        finally
-        {
-            _detecting = false;
-        }
-        if (!IsBusy) RefreshConnection();
     }
 
     private Destination? FindDestination(UnityProject project) => Destinations.FirstOrDefault(d => d.Project?.IsSameFolder(project) == true);
@@ -321,15 +367,17 @@ public sealed partial class ImportViewModel : ObservableObject
         }
 
         _hidden.Remove(project.FolderPath);
+        var saved = true;
         var existing = FindDestination(project);
         if (existing is null)
         {
             existing = new Destination(project);
             Destinations.Insert(Destinations.Count - 1, existing);
-            SaveProjects();
+            saved = TrySaveProjects();
         }
         SelectedDestination = existing;
         await DetectAsync();
+        if (!saved) Message = NotSaved;
     }
 
     /// <summary>一覧から外すだけで、プロジェクトのファイルには触れない。</summary>
@@ -340,10 +388,24 @@ public sealed partial class ImportViewModel : ObservableObject
         _hidden.Add(target.Project.FolderPath);
         SelectedDestination = Destinations.First(d => d != target);
         Destinations.Remove(target);
-        SaveProjects();
+        if (!TrySaveProjects()) Message = NotSaved;
     }
 
-    private void SaveProjects() => _projects.Save(Destinations.Select(d => d.Project).OfType<UnityProject>());
+    private const string NotSaved = "一覧を保存できませんでした。変更は、アプリを閉じるまで有効です。";
+
+    private bool TrySaveProjects()
+    {
+        try
+        {
+            _projects.Save(Destinations.Select(d => d.Project).OfType<UnityProject>());
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error("Failed to save the project list.", ex);
+            return false;
+        }
+    }
 
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private void Install()
@@ -380,12 +442,25 @@ public sealed partial class ImportViewModel : ObservableObject
     private async Task Open()
     {
         IsOpen = true;
+        if (!IsBusy) Message = ""; // 前に開いたときの結果は残さない
         RefreshConnection();
         await DetectAsync();
         ChooseRunning();
     }
 
-    [RelayCommand] private void Close() { _running?.Cancel(); IsOpen = false; }
+    [RelayCommand]
+    private void Close()
+    {
+        ForgetWaiting();
+        _running?.Cancel();
+        IsOpen = false;
+    }
+
+    private void ForgetWaiting()
+    {
+        _waiting.Clear();
+        WaitingNote = "";
+    }
 
     [RelayCommand(CanExecute = nameof(CanImport))]
     private Task Import() => RunAsync("読み込みの準備をしています…", "Import", async ct =>
@@ -527,5 +602,11 @@ public sealed partial class ImportViewModel : ObservableObject
             _running = null;
             IsBusy = false;
         }
+
+        if (_waiting.Count == 0) return;
+        var paths = _waiting.ToList();
+        ForgetWaiting();
+        _keepMessage = Message; // 追加の結果で、今の結果を消さない
+        await AddNowAsync(paths);
     }
 }
