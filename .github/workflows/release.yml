@@ -216,6 +216,7 @@ jobs:
           $rollback = "installer\check\AvatarAssetLoader-v$env:VERSION-setup-offline.exe"
           Set-Content "$app\AvatarAssetLoader.dll" "before"
           Check "途中で中断する" ((Run $rollback) -ne 0)
+          Check "上書き後に中断した" (Select-String -Path setup-*.log -SimpleMatch "Rollback test: file replaced" -Quiet)
           Check "前の版を復元する" ((Get-Content "$app\AvatarAssetLoader.dll") -eq "before")
           Check "再インストールできる" ((Run $offline) -eq 0 -and (IsSame))
 

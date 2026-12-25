@@ -72,9 +72,6 @@ Source: "{#Files}\{#Name}*"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Url}"; DestDir: "{app}"; DestName: "{#Name}.7z"; ExternalSize: {#Size}; Hash: "{#GetSHA256OfFile(Archive)}"; Flags: external download extractarchive ignoreversion
 #endif
 
-#ifdef CheckRollback
-Source: "{#Files}\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: SimulateFailure
-#endif
 
 ; 右クリックメニュー。一度に100件まで選べるように、Playerを指定する
 #sub ContextMenu
@@ -114,12 +111,6 @@ begin
     MsgBox('AvatarAssetLoaderを閉じてから、もう一度アンインストールしてください。', mbInformation, MB_OK);
 end;
 
-#ifdef CheckRollback
-procedure SimulateFailure;
-begin
-  RaiseException('Rollback test');
-end;
-#endif
 
 // 配布物に含まれるファイルだけを、上書きが始まる前に退避する
 procedure BackupInstalledFiles;
@@ -201,6 +192,13 @@ begin
   if CurStep = ssInstall then
   begin
     BackupInstalledFiles;
+#ifdef CheckRollback
+    // AfterInstallの例外は無視されるため、失敗を伝播するssInstallで上書きと中断を模擬
+    if not SaveStringToFile(ExpandConstant('{app}\AvatarAssetLoader.dll'), 'changed', False) then
+      RaiseException('Test write failed');
+    Log('Rollback test: file replaced');
+    RaiseException('Rollback test');
+#endif
     LoadStringsFromFile(ExpandConstant('{app}\base.txt'), OldFiles);
   end;
   if CurStep <> ssPostInstall then Exit;
