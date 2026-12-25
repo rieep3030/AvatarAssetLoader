@@ -49,6 +49,7 @@ public sealed partial class BoothClient : IDisposable
     private readonly HttpClient _json;
     private readonly HttpClient _image;
     private readonly Dictionary<int, BoothItem> _recent = []; // 保存しない商品説明を、使っている間だけ持つ
+    private readonly Dictionary<string, string> _rejected = []; // 受け付けなかった画像と、その理由。何度も取り直さないため
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly System.Diagnostics.Stopwatch _sinceRequest = new();
     private readonly HttpMessageHandler _handler;
@@ -213,8 +214,16 @@ public sealed partial class BoothClient : IDisposable
             if (FindImage(item.Id) is { } saved) return saved;
             if (ImageUri(item.ImageUrl) is not { } url) return null;
 
+            if (_rejected.TryGetValue(url.AbsoluteUri, out var reason)) throw new BoothException(reason);
             var bytes = await DownloadAsync(_image, url, ct);
-            await WriteAsync(ImagePath(item.Id), await Task.Run(() => _shrink(bytes), ct), ct);
+            byte[] image;
+            try { image = await Task.Run(() => _shrink(bytes), ct); }
+            catch (BoothException ex)
+            {
+                _rejected[url.AbsoluteUri] = ex.Message;
+                throw;
+            }
+            await WriteAsync(ImagePath(item.Id), image, ct);
             return ImagePath(item.Id);
         }
         finally
@@ -350,14 +359,24 @@ public sealed partial class BoothClient : IDisposable
 
     private static string? Text(JsonElement parent, string name) =>
         Child(parent, name) is { ValueKind: JsonValueKind.String } value
-            ? Limit(value.GetString(), name switch { "description" => 65536, "original" => 2048, _ => 512 }) : null;
+            ? Limit(value, name) : null;
 
-    private static string? Limit(string? value, int max) =>
-        value?.Length > max ? throw new BoothException(FormatChanged) : value;
+    // 1つの項目がおかしいだけで、商品全体を読めなくしない。長い文字は切り詰め、読めない文字やURLは、ないものとして扱う
+    private static string? Limit(JsonElement element, string name)
+    {
+        string value;
+        try { value = element.GetString()!; }
+        catch (InvalidOperationException) { return null; }
+
+        if (name == "original") return value.Length > 2048 ? null : value;
+        var max = name == "description" ? 65536 : 512;
+        if (value.Length <= max) return value;
+        return value[..(char.IsHighSurrogate(value[max - 1]) ? max - 1 : max)];
+    }
 
     private static IEnumerable<JsonElement> Items(JsonElement parent, string name) =>
         Child(parent, name) is { ValueKind: JsonValueKind.Array } value
-            ? value.GetArrayLength() <= 512 ? value.EnumerateArray() : throw new BoothException(FormatChanged)
+            ? value.EnumerateArray().Take(512)
             : [];
 
     // ---- 保存

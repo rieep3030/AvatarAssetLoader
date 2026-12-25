@@ -23,11 +23,13 @@ public sealed class BoothTests : TempFolder
     }
 
     [Fact]
-    public async Task 商品名と応答サイズに上限がある()
+    public async Task 長すぎる項目は切り詰め応答サイズには上限がある()
     {
         using var client = Client();
-        _handler.Respond = _ => Json("{\"name\":\"" + new string('a', 513) + "\"}");
-        await Assert.ThrowsAsync<BoothException>(() => client.GetItemAsync(1));
+        _handler.Respond = _ => Json("{\"name\":\"" + new string('a', 511) + "\\uD83D\\uDE00\",\"description\":\"\\uD83D\",\"tags\":["
+            + string.Join(",", Enumerable.Repeat("{\"name\":\"t\"}", 600)) + "],\"images\":[{\"original\":\"https://booth.pximg.net/" + new string('a', 2048) + "\"}]}");
+        var item = await client.GetItemAsync(1);
+        Assert.Equal((new string('a', 511), "", 512, null), (item.Name, item.Description, item.Tags.Count, item.ImageUrl)); // 文字の途中では切らない
         _handler.Respond = _ => Json(new string('x', 2 * 1024 * 1024 + 1));
         Assert.Contains("2MB", (await Assert.ThrowsAsync<BoothException>(() => client.SearchAsync("abc"))).Message);
     }
@@ -142,6 +144,16 @@ public sealed class BoothTests : TempFolder
         Assert.Equal(path, await client.GetImageAsync(item));
         Assert.Equal(path, client.FindImage(1234567));
         Assert.Equal([1, 2, 3], File.ReadAllBytes(path!));
+        Assert.Equal(2, _handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task 受け付けない画像は何度も取り直さない()
+    {
+        _handler.Respond = r => r.Host == "booth.pm" ? Json(ItemJson) : new HttpResponseMessage { Content = new ByteArrayContent([1]) };
+        using var client = new BoothClient(Path.Combine(Root, "booth"), _handler, TimeSpan.Zero, _ => throw new BoothException("対応していません。"));
+        var item = await client.GetItemAsync(1234567);
+        for (var i = 0; i < 3; i++) Assert.Equal("対応していません。", (await Assert.ThrowsAsync<BoothException>(() => client.GetImageAsync(item))).Message);
         Assert.Equal(2, _handler.Requests.Count);
     }
 
