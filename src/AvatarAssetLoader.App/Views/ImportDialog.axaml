@@ -81,6 +81,13 @@
               </ItemsControl>
             </StackPanel>
           </Border>
+          <StackPanel Spacing="2" IsVisible="{Binding HasNotices}">
+            <TextBlock Classes="section" Text="スクリプトや設定を含むパッケージ" Margin="0,0,0,2" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="スクリプトは、読み込むとUnityの中で動きます。入手元を確認してから読み込んでください。" />
+            <ItemsControl ItemsSource="{Binding Notices}">
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,3" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </DockPanel>

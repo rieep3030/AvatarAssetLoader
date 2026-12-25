@@ -533,10 +533,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DeleteTarget = null;
         Run(() =>
         {
+            var folder = _library.Files.GetRoot(item.Asset);
             _library.Delete(item.Asset);
+            // コピー方式ではファイルも消えるため、リストに残すと読み込めない
+            var removed = item.Asset.Storage == StorageMode.Copy ? Import.RemoveUnder(folder) : 0;
             _log.Info($"Asset deleted. title=\"{item.Info.Title}\" storage={item.Asset.Storage}");
             Reload(null);
-            Status = $"「{item.Info.Title}」を削除しました。";
+            Status = $"「{item.Info.Title}」を削除しました。" + (removed > 0 ? $"インポートリストからも{removed}件を外しました。" : "");
         });
     }
 

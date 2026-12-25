@@ -10,6 +10,9 @@ public enum ConflictKind
 
 public sealed record PackageConflict(ConflictKind Kind, string Path, IReadOnlyList<string> Packages, string Winner);
 
+/// <summary>Unityの中で動くスクリプトや、プロジェクトの設定を含むパッケージ。</summary>
+public sealed record PackageNotice(string Package, int Scripts, int Settings);
+
 /// <summary>結合時に、どのパッケージのどのアセットを使うかの計画。後ろのパッケージを優先する。</summary>
 public sealed class MergePlan
 {
@@ -25,6 +28,16 @@ public sealed class MergePlan
     public IReadOnlyList<UnityPackage> Packages { get; }
     public IReadOnlyList<PackageConflict> Conflicts { get; }
     public int AssetCount => _source.Count;
+
+    /// <summary>結合するとどのパッケージのものか分からなくなるため、先に知らせるもの。</summary>
+    public IReadOnlyList<PackageNotice> Notices => Packages
+        .Select(p => new PackageNotice(p.Name, p.Assets.Count(IsScript), p.Assets.Count(IsSetting)))
+        .Where(n => n.Scripts + n.Settings > 0).ToList();
+
+    private static bool IsScript(PackageAsset a) =>
+        !a.IsFolder && (a.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || a.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsSetting(PackageAsset a) => !a.IsFolder && a.Path.StartsWith("ProjectSettings/", StringComparison.OrdinalIgnoreCase);
 
     internal bool Uses(int packageIndex, string guid) => _source.TryGetValue(guid, out var i) && i == packageIndex;
 
