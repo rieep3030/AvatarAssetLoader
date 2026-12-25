@@ -1,9 +1,12 @@
+using System.IO.Enumeration;
+
 namespace AvatarAssetLoader.Core.Library;
 
 /// <summary>アセットの実体（ファイル）の出し入れ。元のファイルは変更しない。</summary>
 public sealed class AssetFileStore(string assetsFolder)
 {
     private const string StagingPrefix = ".staging-";
+    private const string DeletingPrefix = ".deleting-";
     private const int MaxNesting = 3; // 圧縮ファイルの中の圧縮ファイルを、何段まで展開するか
 
     public string Folder => assetsFolder;
@@ -16,7 +19,7 @@ public sealed class AssetFileStore(string assetsFolder)
     /// 管理フォルダへ取り込む。圧縮ファイルは、フォルダの中にあるものも含めて展開する。
     /// すべて終わるまで正式な場所には置かず、失敗したら跡を残さない。
     /// </summary>
-    /// <returns>展開できず、圧縮ファイルのまま取り込んだものの説明。</returns>
+    /// <returns>展開できなかった圧縮ファイルと、取り込まなかったリンクの説明。</returns>
     public Task<IReadOnlyList<string>> ImportAsync(Guid id, string sourcePath, IProgress<string>? progress = null, CancellationToken ct = default) =>
         Task.Run(() => Import(id, sourcePath, progress, ct), ct);
 
@@ -29,7 +32,7 @@ public sealed class AssetFileStore(string assetsFolder)
             Directory.CreateDirectory(staging);
             void Report(string file) => progress?.Report(Path.GetFileName(file));
 
-            if (Directory.Exists(source)) CopyFolderContents(source, staging, Report, ct);
+            if (Directory.Exists(source)) CopyFolderContents(source, staging, warnings, Report, ct);
             else if (ArchiveExtractor.IsArchive(source)) ArchiveExtractor.Extract(source, staging, Report, ct);
             else if (File.Exists(source)) CopyFile(source, Path.Combine(staging, Path.GetFileName(source)), ct);
             else throw new LibraryException($"「{source}」が見つかりません。");
@@ -38,14 +41,14 @@ public sealed class AssetFileStore(string assetsFolder)
             if (!Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any())
                 throw new LibraryException("中にファイルがないため、登録できません。");
 
-            Directory.Move(staging, CopyFolder(id));
+            FolderTree.Move(staging, CopyFolder(id));
             return warnings;
         }
         catch (Exception ex)
         {
             try
             {
-                DeleteFolder(staging);
+                FolderTree.Delete(staging);
             }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
             {
@@ -57,14 +60,15 @@ public sealed class AssetFileStore(string assetsFolder)
         }
     }
 
-    private void CopyFolderContents(string source, string target, Action<string> onFile, CancellationToken ct)
+    private void CopyFolderContents(string source, string target, List<string> warnings, Action<string> onFile, CancellationToken ct)
     {
         var from = Path.GetFullPath(source);
-        var managed = Path.GetFullPath(assetsFolder);
-        if (IsSameOrInside(managed, from) || IsSameOrInside(from, managed))
-            throw new LibraryException("AvatarAssetLoaderの管理フォルダは登録できません。別のフォルダを選んでください。");
+        ThrowIfManaged(from);
 
-        var files = new DirectoryInfo(from).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint }).ToList();
+        // リンクをたどると、無関係な場所まで取り込んだり、終わらなくなったりする
+        var files = FolderTree.Files(from).Where(f => !FolderTree.IsLink(f)).ToList();
+        if (FolderTree.Links(from) is { Count: > 0 } links)
+            warnings.Add($"別の場所へのリンクが{links.Count}件あり、その中身は取り込んでいません: {string.Join("、", links.Take(5).Select(l => $"「{Path.GetRelativePath(from, l)}」"))}{(links.Count > 5 ? "など" : "")}");
         ArchiveExtractor.CheckFreeSpace(target, files.Sum(f => f.Length), Path.GetFileName(from));
         foreach (var file in files)
         {
@@ -73,10 +77,11 @@ public sealed class AssetFileStore(string assetsFolder)
         }
     }
 
-    private static bool IsSameOrInside(string path, string parent)
+    /// <summary>管理フォルダと重なる場所なら例外にする。参照で登録すると、元のアセットの削除や保存場所の変更で見つからなくなる。</summary>
+    public void ThrowIfManaged(string path)
     {
-        var relative = Path.GetRelativePath(parent, path);
-        return relative == "." || (relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !Path.IsPathRooted(relative));
+        if (AssetFolderMover.IsSameOrInside(assetsFolder, path) || AssetFolderMover.IsSameOrInside(path, assetsFolder))
+            throw new LibraryException("AvatarAssetLoaderの管理フォルダは登録できません。別のフォルダを選んでください。");
     }
 
     private static void CopyFile(string source, string target, CancellationToken ct)
@@ -107,8 +112,8 @@ public sealed class AssetFileStore(string assetsFolder)
             }
             catch (LibraryException ex) when (!ex.AbortsImport)
             {
-                DeleteFolder(target);
-                warnings.Add(ex.Message);
+                FolderTree.Delete(target);
+                warnings.Add($"{ex.Message}圧縮したまま保存しました。");
             }
         }
     }
@@ -118,7 +123,7 @@ public sealed class AssetFileStore(string assetsFolder)
     private static IReadOnlyList<AssetFile> List(string root)
     {
         if (File.Exists(root)) return [new AssetFile(root, Path.GetFileName(root), new FileInfo(root).Length)];
-        return new DirectoryInfo(root).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+        return FolderTree.Files(root, ignoreInaccessible: true)
             .Select(f => new AssetFile(f.FullName, Path.GetRelativePath(root, f.FullName), f.Length))
             .OrderByDescending(f => f.IsPackage).ThenBy(f => f.RelativePath, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -127,30 +132,70 @@ public sealed class AssetFileStore(string assetsFolder)
     public bool Exists(Asset asset) => Path.Exists(GetRoot(asset));
 
     /// <summary>管理フォルダ内の実体を消す。参照方式では何もしない。</summary>
-    public void Delete(Asset asset)
+    /// <param name="unregister">登録を消す処理。失敗したら実体を元に戻す。</param>
+    public void Delete(Asset asset, Action? unregister = null)
     {
-        if (asset.Storage != StorageMode.Copy) return;
+        if (asset.Storage != StorageMode.Copy)
+        {
+            unregister?.Invoke();
+            return;
+        }
         // 外付けドライブを外したまま登録だけを消すと、ファイルが取り残される
         if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(assetsFolder)))) throw new LibraryException($"保存場所のドライブが見つかりません。接続してからやり直してください。\n{assetsFolder}");
+        var folder = CopyFolder(asset.Id);
+        var deleting = Path.Combine(assetsFolder, DeletingPrefix + asset.Id);
+        var exists = Directory.Exists(folder);
         try
         {
-            DeleteFolder(CopyFolder(asset.Id));
+            // 先に名前を変える。中のファイルが使用中ならここで失敗するため、一部だけが消えた状態にならない
+            if (exists) Directory.Move(folder, deleting);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new LibraryException($"ファイルを削除できませんでした。Unityなどで使用中でないか確認してください。（{ex.Message}）", ex);
         }
+        try
+        {
+            unregister?.Invoke();
+        }
+        catch
+        {
+            if (exists) Directory.Move(deleting, folder);
+            throw;
+        }
+        TryDelete(deleting);
     }
 
-    /// <summary>強制終了などで残った、1日以上前の取り込み途中のフォルダを消す。</summary>
+    // 消せなくても、次の起動でDeleteAbandonedが消す
+    private static void TryDelete(string folder)
+    {
+        try
+        {
+            FolderTree.Delete(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>どの登録とも結び付かないフォルダ。登録の途中で強制終了すると残ることがある。</summary>
+    public IReadOnlyList<string> FindUnregistered(IEnumerable<Asset> assets)
+    {
+        if (!Directory.Exists(assetsFolder)) return [];
+        var known = assets.Select(a => a.Id).ToHashSet();
+        return Directory.EnumerateDirectories(assetsFolder).Where(f => Guid.TryParseExact(Path.GetFileName(f), "D", out var id) && !known.Contains(id)).ToList();
+    }
+
+    /// <summary>削除しきれなかったフォルダと、強制終了などで残った、1日以上前の取り込み途中のフォルダを消す。</summary>
     public void DeleteAbandoned()
     {
         if (!Directory.Exists(assetsFolder)) return;
+        foreach (var folder in Directory.EnumerateDirectories(assetsFolder, DeletingPrefix + "*")) TryDelete(folder);
         foreach (var folder in Directory.EnumerateDirectories(assetsFolder, StagingPrefix + "*"))
         {
             try
             {
-                if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddDays(-1)) DeleteFolder(folder);
+                if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddDays(-1)) FolderTree.Delete(folder);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -159,11 +204,52 @@ public sealed class AssetFileStore(string assetsFolder)
         }
     }
 
-    private static void DeleteFolder(string folder)
+}
+
+/// <summary>フォルダの中身の列挙・移動・削除。リンク（シンボリックリンクとジャンクション）の先には入らない。</summary>
+internal static class FolderTree
+{
+    // クラウドのファイルなどもReparsePointを持つため、属性だけではリンクと決めない
+    public static bool IsLink(FileSystemInfo info) => (info.Attributes & FileAttributes.ReparsePoint) != 0 && info.LinkTarget is not null;
+
+    /// <summary>ファイルへのリンクは、そのまま1件として含める。</summary>
+    public static IEnumerable<FileInfo> Files(string folder, bool ignoreInaccessible = false) =>
+        Enumerate(folder, ignoreInaccessible, info => info is FileInfo).Cast<FileInfo>();
+
+    public static IEnumerable<DirectoryInfo> Folders(string folder) => Enumerate(folder, false, info => info is DirectoryInfo && !IsLink(info)).Cast<DirectoryInfo>();
+
+    public static List<string> Links(string folder) => Enumerate(folder, false, IsLink).Select(i => i.FullName).ToList();
+
+    private static IEnumerable<FileSystemInfo> Enumerate(string folder, bool ignoreInaccessible, Func<FileSystemInfo, bool> include) =>
+        new FileSystemEnumerable<FileSystemInfo>(folder, (ref FileSystemEntry e) => e.ToFileSystemInfo(),
+            new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = ignoreInaccessible, AttributesToSkip = FileAttributes.None })
+        {
+            ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0 || !IsLink(e.ToFileSystemInfo()),
+        }.Where(include);
+
+    public static void Delete(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        // 読み取り専用のままだとWindowsで削除に失敗する
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(folder, true);
+        // 読み取り専用のままだとWindowsで削除に失敗する。リンクの属性は変えない（先にあるファイルが変わるため）
+        if (!IsLink(new DirectoryInfo(folder)))
+            foreach (var file in Files(folder).Where(f => !IsLink(f))) file.Attributes = FileAttributes.Normal;
+        Directory.Delete(folder, true); // リンクはリンクだけが消える
+    }
+
+    /// <summary>フォルダの名前を変える。書き込んだ直後は、ウイルス対策ソフトなどが開いていて失敗することがあるため、少しの間やり直す。</summary>
+    public static void Move(string from, string to)
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && i < 10 && Directory.Exists(from) && !Path.Exists(to))
+            {
+                Thread.Sleep(300);
+            }
+        }
     }
 }

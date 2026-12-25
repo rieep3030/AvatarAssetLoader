@@ -14,6 +14,7 @@ public sealed partial class StorageViewModel : ObservableObject
     private readonly Action<string> _closed;
     private CancellationTokenSource? _running;
     private string _oldFolder = "";
+    private bool _allowMissing;
     private IReadOnlyList<MovedFile> _moved = [];
 
     [ObservableProperty] private string _current;
@@ -52,7 +53,12 @@ public sealed partial class StorageViewModel : ObservableObject
         try
         {
             var folder = Current;
-            Size = FileSize.Format(await Task.Run(() => AssetFolderMover.GetSize(folder)));
+            var unregistered = _library.Files.FindUnregistered(_library.Store.GetAssets());
+            var (size, extra) = await Task.Run(() => (AssetFolderMover.GetSize(folder), unregistered.Sum(f => AssetFolderMover.GetAssetSize(f))));
+            Size = FileSize.Format(size);
+            if (unregistered.Count == 0) return;
+            Size += $"（うち、登録されていないフォルダ {unregistered.Count}件: {FileSize.Format(extra)}）";
+            _log.Warning($"Unregistered folders found. count={unregistered.Count} paths=\"{string.Join("|", unregistered)}\"");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -67,6 +73,7 @@ public sealed partial class StorageViewModel : ObservableObject
     {
         if (await _shell.PickFolderAsync("新しい保存場所を選ぶ") is not { } folder) return;
         var target = AssetFolderMover.TargetIn(folder);
+        _allowMissing = false;
         try
         {
             Error = AssetFolderMover.Check(Current, target) ?? "";
@@ -85,6 +92,13 @@ public sealed partial class StorageViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanMove))]
     private async Task Move()
     {
+        if (!_allowMissing && _library.CountMissing() is > 0 and var missing && Directory.Exists(Current))
+        {
+            _allowMissing = true;
+            _log.Warning($"Some assets are missing. count={missing}");
+            Error = $"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどに保存している場合は、つながっているか確認してください。見つからないまま続ける場合は、もう一度「移動する」を押してください。";
+            return;
+        }
         using var cts = _running = new CancellationTokenSource();
         IsBusy = true;
         Error = "";
@@ -93,7 +107,7 @@ public sealed partial class StorageViewModel : ObservableObject
         try
         {
             _oldFolder = Current;
-            _moved = await _library.MoveFilesAsync(Target, new Progress<MoveProgress>(p => (Percent, Progress) = (p.Percent, $"ファイルをコピーしています… {p.FileName}")), cts.Token);
+            _moved = await _library.MoveFilesAsync(Target, new Progress<MoveProgress>(p => (Percent, Progress) = (p.Percent, $"ファイルをコピーしています… {p.FileName}")), cts.Token, _allowMissing);
             Current = _library.Files.Folder;
             _log.Info($"Storage folder changed. path=\"{Current}\" files={_moved.Count}");
             Target = "";
