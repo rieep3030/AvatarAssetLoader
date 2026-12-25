@@ -14,7 +14,6 @@ public sealed record MoveProgress(double Percent, string FileName);
 public static class AssetFolderMover
 {
     private const string WorkingName = ".moving-assets";
-    private static readonly EnumerationOptions AllFiles = new() { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.None };
 
     /// <summary>選んだフォルダの中に作る、実体の置き場所。選んだフォルダにある他のファイルと混ざらないようにする。</summary>
     public static string TargetIn(string selectedFolder) => Path.Combine(Path.GetFullPath(selectedFolder), "AvatarAssetLoader", "assets");
@@ -23,7 +22,7 @@ public static class AssetFolderMover
     public static long GetSize(string folder, CancellationToken ct = default) => Directory.Exists(folder) ? Sum(Files(folder), ct) : 0;
 
     /// <summary>アセット1件の容量。「.」で始まるものも、アセットの中身として数える。</summary>
-    public static long GetAssetSize(string folder, CancellationToken ct = default) => Sum(new DirectoryInfo(folder).EnumerateFiles("*", AllFiles), ct);
+    public static long GetAssetSize(string folder, CancellationToken ct = default) => Sum(FolderTree.Files(folder), ct);
 
     private static long Sum(IEnumerable<FileInfo> files, CancellationToken ct)
     {
@@ -38,7 +37,10 @@ public static class AssetFolderMover
 
     // 取り込み途中で残ったフォルダは移さない
     private static IEnumerable<FileInfo> Files(string folder) =>
-        new DirectoryInfo(folder).EnumerateFiles("*", AllFiles).Where(f => !Path.GetRelativePath(folder, f.FullName).StartsWith('.'));
+        FolderTree.Files(folder).Where(f => !Path.GetRelativePath(folder, f.FullName).StartsWith('.'));
+
+    /// <summary>移し終えるまでのコピー先。強制終了すると残る。</summary>
+    internal static string WorkingFolder(string to) => Path.Combine(Path.GetDirectoryName(to)!, WorkingName);
 
     /// <summary>移せない場合は理由を返す。</summary>
     public static string? Check(string from, string to)
@@ -57,10 +59,13 @@ public static class AssetFolderMover
         if (Check(from, to) is { } problem) throw new LibraryException(problem);
 
         // 途中で強制終了しても移動先を使い始めないよう、終わるまで別の名前にしておく
-        var working = Path.Combine(Path.GetDirectoryName(to)!, WorkingName);
+        var working = WorkingFolder(to);
         try
         {
-            DeleteFolder(working);
+            FolderTree.Delete(working);
+            // リンクは同じものを作り直せるとは限らず、先のファイルまでコピーすると重複や無限の繰り返しになる
+            if (Directory.Exists(from) && FolderTree.Folders(from).Prepend(new DirectoryInfo(from)).SelectMany(f => f.EnumerateDirectories()).FirstOrDefault(FolderTree.IsLink) is { } link)
+                throw new LibraryException($"管理フォルダの中に、別の場所へのリンクがあるため移動できません。リンクを消してから、やり直してください。\n{link.FullName}");
             Directory.CreateDirectory(working);
             var files = Directory.Exists(from) ? Files(from).ToList() : [];
             var total = files.Sum(f => f.Length);
@@ -82,14 +87,14 @@ public static class AssetFolderMover
 
             ct.ThrowIfCancellationRequested();
             if (Directory.Exists(to)) Directory.Delete(to); // Checkで空と確認済み
-            Directory.Move(working, to);
+            FolderTree.Move(working, to);
             return moved;
         }
         catch (Exception ex)
         {
             try
             {
-                DeleteFolder(working);
+                FolderTree.Delete(working);
             }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
             {
@@ -132,15 +137,17 @@ public static class AssetFolderMover
     {
         try
         {
-            foreach (var file in moved)
+            // コピーした後にフォルダがリンクへ置き換わっていても、先のファイルには触れない
+            var existing = Directory.Exists(from) ? FolderTree.Files(from).Select(f => Path.GetRelativePath(from, f.FullName)).ToHashSet() : [];
+            foreach (var file in moved.Where(m => existing.Contains(m.RelativePath)))
             {
                 var info = new FileInfo(Path.Combine(from, file.RelativePath));
                 if (!info.Exists || info.Length != file.Length || info.LastWriteTimeUtc != file.LastWriteUtc) continue;
-                info.Attributes = FileAttributes.Normal; // 読み取り専用のままだとWindowsで削除に失敗する
+                if (!FolderTree.IsLink(info)) info.Attributes = FileAttributes.Normal; // 読み取り専用のままだとWindowsで削除に失敗する
                 info.Delete();
             }
             if (!Directory.Exists(from)) return 0;
-            foreach (var folder in Directory.EnumerateDirectories(from, "*", AllFiles).OrderByDescending(f => f.Length).Append(from))
+            foreach (var folder in FolderTree.Folders(from).Select(f => f.FullName).OrderByDescending(f => f.Length).Append(from))
                 if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
             return Directory.Exists(from) ? Files(from).Count() : 0;
         }
@@ -154,12 +161,5 @@ public static class AssetFolderMover
     {
         var relative = Path.GetRelativePath(Path.GetFullPath(parent), Path.GetFullPath(path));
         return relative == "." || (relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !Path.IsPathRooted(relative));
-    }
-
-    private static void DeleteFolder(string folder)
-    {
-        if (!Directory.Exists(folder)) return;
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(folder, true);
     }
 }
