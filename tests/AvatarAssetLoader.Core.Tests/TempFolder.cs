@@ -24,6 +24,11 @@ public abstract class TempFolder : IDisposable
             catch (IOException ex) when (OperatingSystem.IsWindows() && attempt < 10
                 && (ex.HResult & 0xffff) is 32 or 33 or 145)
             {
+                if (attempt == 0)
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                }
                 Thread.Sleep(100);
             }
         }
