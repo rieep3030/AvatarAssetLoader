@@ -52,6 +52,7 @@ public class App : Application
             {
                 var main = new MainViewModel(window, dataFolder, log);
                 window.DataContext = main;
+                window.KeepPlacement(Path.Combine(dataFolder, "window.json"), log);
                 desktop.MainWindow = window;
                 desktop.Exit += (_, _) => main.Dispose();
                 window.Opened += (_, _) =>
