@@ -81,7 +81,7 @@
               <Button Grid.Column="1" Content="取得" Command="{Binding FetchCommand}" />
             </Grid>
             <StackPanel IsVisible="{Binding IdCandidates.Count}" Spacing="6">
-              <TextBlock Text="商品IDの候補がいくつか見つかりました！ 1つ選んでください。" TextWrapping="Wrap" />
+              <TextBlock Text="該当する商品IDがあれば選んでください。" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding IdCandidates}">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>

@@ -61,6 +61,7 @@ public sealed partial class EditorViewModel : ObservableObject
     // 検索。候補の後に、候補の画像を1枚ずつ取得する
     private CancellationTokenSource? _searchCancel;
     private bool _isSearched;
+    private string _automaticSearch = "";
 
     // 取り直した内容。保存するときに書き込む
     private BoothItem? _newItem;
@@ -155,7 +156,7 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool HasCandidates => UseBooth && Candidates.Count > 0 && Picked is null && !IsFetching;
     public bool CanUndo => Picked is not null && _filled is not null && !IsFetching;
     public bool CanRefresh => UseBooth && !IsFetching && Picked is not null && Picked.Id == _editing?.Info.BoothId;
-    public bool CanSearchInBrowser => IsAutoFailed || !UseBooth || (!IsNew && BoothId.Trim().Length == 0);
+    public bool CanSearchInBrowser => IsAutoFailed || !UseBooth || ((!IsNew || IdCandidates.Count > 0) && BoothId.Trim().Length == 0);
 
     public bool IsNew => _editing is null;
     public string Heading => IsNew ? "アセットを登録" : "アセットを編集";
@@ -281,8 +282,14 @@ public sealed partial class EditorViewModel : ObservableObject
         _isSearched = true;
         Candidates.Clear();
         OnPropertyChanged(nameof(HasCandidates));
+        if (string.IsNullOrWhiteSpace(_automaticSearch))
+        {
+            IsAutoFailed = true;
+            BoothMessage = "検索する名前を入力してください。";
+            return;
+        }
         _searchCancel = new CancellationTokenSource();
-        _ = SearchAsync(SearchWords, _searchCancel.Token);
+        _ = SearchAsync(_automaticSearch, _searchCancel.Token);
     }
 
     private void StopSearch()
@@ -622,21 +629,25 @@ public sealed partial class EditorViewModel : ObservableObject
         (_isSearched, IsAutoFailed) = (false, false);
         StopFetch();
         ClearFilled();
-        var name = Path.GetFileName(SourcePath);
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(SourcePath));
         var hint = FolderNameParser.Parse(name);
         Title = hint.SearchText.Length > 0 ? hint.SearchText : name;
         foreach (var avatar in _namedAvatars) avatar.IsChecked = false;
-        var avatars = _names.Split(Title).Avatars;
+        var search = _names.Split(Title);
+        _automaticSearch = search.Words;
+        var avatars = search.Avatars;
         _namedAvatars = Avatars.Where(a => !a.IsChecked && avatars.Contains(a.Name)).ToList();
         _namedAvatars.ForEach(a => a.IsChecked = true);
         UpdateAvatarNote();
         BoothId = hint.IdCandidates.Count == 1 ? hint.IdCandidates[0].ToString() : "";
         IdCandidates.Clear();
-        if (hint.IdCandidates.Count > 1) foreach (var id in hint.IdCandidates) IdCandidates.Add(id);
+        if (hint.IdCandidates.Count != 1)
+            foreach (var id in hint.IdCandidates.Concat(hint.OptionalIds)) IdCandidates.Add(id);
+        OnPropertyChanged(nameof(CanSearchInBrowser));
 
         if (!UseBooth) return;
         if (hint.IdCandidates.Count == 1) StartFetch(hint.IdCandidates[0]);
-        else if (hint.IdCandidates.Count == 0) StartSearch();
+        else if (hint.IdCandidates.Count == 0 && hint.OptionalIds.Count == 0) StartSearch();
     }
 
     [RelayCommand]

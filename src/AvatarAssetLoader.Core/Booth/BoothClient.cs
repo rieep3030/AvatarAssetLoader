@@ -13,12 +13,16 @@ public sealed record BoothItem(int Id, string Name, string Shop, string Category
     /// <summary>対応アバターを探すための商品説明。取得した直後だけ持ち、保存しない。</summary>
     [JsonIgnore] public string Description { get; init; } = "";
 
+    private static readonly HashSet<string> Ambiguous = new(StringComparer.OrdinalIgnoreCase)
+        { "Lime", "Plum", "Platinum", "Chocolat", "此方", "彼方" };
+
     /// <summary>商品ページに名前があるアバター。</summary>
     /// <param name="aliases">日本語名と英語名の対応。どちらかがあればよい。</param>
     public IReadOnlyList<string> FindAvatars(IEnumerable<string> names, AvatarNames aliases)
     {
-        string[] texts = [Name, Description, .. Tags, .. Variations ?? []];
-        return names.Where(n => aliases.Aliases(n).Any(a => texts.Any(t => BoothLink.ContainsName(t, a)))).ToList();
+        string[] texts = [Name, .. Tags, .. Variations ?? []];
+        return names.Where(n => aliases.Aliases(n).Any(a => texts.Any(t => BoothLink.ContainsName(t, a))
+            || (!Ambiguous.Contains(a) && BoothLink.ContainsName(Description, a)))).ToList();
     }
 }
 
