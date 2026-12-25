@@ -28,9 +28,13 @@ public sealed class ProjectList(string filePath)
 
     public void Save(IEnumerable<UnityProject> projects)
     {
+        // 開けるようになったものは、一覧から外したときに消せるよう、残す対象から外す
+        var paths = projects.Select(p => p.FolderPath).ToList();
+        _missing.RemoveAll(m => paths.Contains(Path.TrimEndingDirectorySeparator(m), StringComparer.OrdinalIgnoreCase));
+
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
         var working = filePath + ".tmp";
-        File.WriteAllText(working, JsonSerializer.Serialize(projects.Select(p => p.FolderPath).Concat(_missing).Distinct(StringComparer.OrdinalIgnoreCase)));
+        File.WriteAllText(working, JsonSerializer.Serialize(paths.Concat(_missing)));
         File.Move(working, filePath, overwrite: true);
     }
 }

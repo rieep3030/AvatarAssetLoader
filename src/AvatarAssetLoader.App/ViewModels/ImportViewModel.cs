@@ -442,7 +442,6 @@ public sealed partial class ImportViewModel : ObservableObject
     private async Task Open()
     {
         IsOpen = true;
-        if (!IsBusy) Message = ""; // 前に開いたときの結果は残さない
         RefreshConnection();
         await DetectAsync();
         ChooseRunning();
@@ -454,6 +453,7 @@ public sealed partial class ImportViewModel : ObservableObject
         ForgetWaiting();
         _running?.Cancel();
         IsOpen = false;
+        if (!IsBusy) Message = ""; // 次に開いたときに、今回の結果を残さない
     }
 
     private void ForgetWaiting()
@@ -590,7 +590,7 @@ public sealed partial class ImportViewModel : ObservableObject
         catch (OperationCanceledException)
         {
             _log.Info($"{name} canceled.");
-            Message = "キャンセルしました。";
+            Message = IsOpen ? "キャンセルしました。" : "";
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
         {

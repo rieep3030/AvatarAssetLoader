@@ -57,6 +57,16 @@ public class UnityBridgeTests : TempFolder
         Directory.Move(b.FolderPath + "-外した", b.FolderPath);
         Assert.Equal([a, c, b], new ProjectList(file).Load());
 
+        // 途中で開けるようになったものも、外せば消える
+        Directory.Move(b.FolderPath, b.FolderPath + "-外した");
+        list = new ProjectList(file);
+        Assert.Equal([a, c], list.Load());
+        Directory.Move(b.FolderPath + "-外した", b.FolderPath);
+        list.Save([a, c, b]);
+        list.Save([a, c]);
+        Assert.Equal([a, c], new ProjectList(file).Load());
+        list.Save([a, c, b]);
+
         // 見えているときに外したものは消える
         list = new ProjectList(file);
         list.Load();
