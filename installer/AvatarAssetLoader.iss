@@ -131,6 +131,29 @@ begin
   RollbackNeeded := True;
 end;
 
+// 上書きされる前に中断したファイルは、使用中で書き込めなくても戻す必要がない
+function IsSameFile(const A, B: String): Boolean;
+begin
+  Result := False;
+  try
+    if FileExists(A) and FileExists(B) then Result := GetSHA256OfFile(A) = GetSHA256OfFile(B);
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
+function RestoreFile(const Src, Dest: String): Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to 5 do
+  begin
+    Result := IsSameFile(Src, Dest) or CopyFile(Src, Dest, False);
+    if Result then Exit;
+    Sleep(1000); // ウイルス対策ソフトなどが、一時的に使っていることがある
+  end;
+end;
+
 function RestoreInstalledFiles: Boolean;
 var
   I: Integer;
@@ -143,7 +166,7 @@ begin
     Dest := ExpandConstant('{app}\') + Targets[I];
     if FileExists(Src) then
     begin
-      if not CopyFile(Src, Dest, False) then Result := False;
+      if not RestoreFile(Src, Dest) then Result := False;
     end
     else if FileExists(Dest) and not DeleteFile(Dest) then Result := False;
   end;
@@ -158,7 +181,11 @@ begin
   begin
     DeleteFile(ExpandConstant('{app}\base.txt'));
     Log('Restore failed. Do not restart.');
-    SuppressibleMsgBox('復元に失敗しました。本体入りインストーラーで再インストールしてください。', mbError, MB_OK, IDOK);
+    // アプリからの更新では、案内を出さないと、アプリが黙って消えたように見える
+    if ExpandConstant('{param:UPDATE|0}') = '1' then
+      MsgBox('復元に失敗しました。本体入りインストーラーで再インストールしてください。', mbError, MB_OK)
+    else
+      SuppressibleMsgBox('復元に失敗しました。本体入りインストーラーで再インストールしてください。', mbError, MB_OK, IDOK);
     Exit;
   end;
   if ExpandConstant('{param:UPDATE|0}') <> '1' then Exit;

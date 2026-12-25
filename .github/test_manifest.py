@@ -22,6 +22,9 @@ class ManifestTests(unittest.TestCase):
         manifest(pages, "v1.0.0")
         with self.assertRaises(ValueError):
             manifest(pages, "v1.0.0-pre.3")
+        manifest(pages, "v0.10.1")
+        with self.assertRaises(ValueError):
+            manifest(pages, "v0.10.0")
 
     def test_withdrawn(self):
         self.assertEqual(manifest([[dict(release("v1.0.0"), draft=True)]]),

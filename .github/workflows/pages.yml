@@ -1,9 +1,7 @@
 name: アップデート情報の再作成
 on:
   workflow_call:
-  workflow_dispatch:
-  release:
-    types: [deleted, unpublished]
+  workflow_dispatch: # リリースを取り下げたら、mainから手動で実行する。リリースのイベントはタグから動き、github-pagesの既定の保護で拒まれる
 
 concurrency: update-manifest
 permissions:
@@ -13,7 +11,7 @@ permissions:
 
 jobs:
   pages:
-    if: ${{ !github.event.repository.private && (github.event_name == 'release' || github.ref == 'refs/heads/main') }}
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
