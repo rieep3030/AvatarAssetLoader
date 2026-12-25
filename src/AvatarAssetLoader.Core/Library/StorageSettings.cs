@@ -34,7 +34,14 @@ public sealed class StorageSettings
     {
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
         Write(filePath);
-        Write(filePath + ".bak"); // 壊れたときに戻せるよう、同じ内容の控えを残す
+        try
+        {
+            Write(filePath + ".bak"); // 壊れたときに戻せるよう、同じ内容の控えを残す
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 設定はもう変わっている。失敗として伝えると、呼び出し側が新しい場所のファイルを消してしまう
+        }
     }
 
     private void Write(string filePath)

@@ -13,6 +13,7 @@ public sealed class AssetLibrary : IDisposable
         var assetsFolder = settings.AssetsFolder ?? Path.Combine(dataFolder, "assets");
         Store = new LibraryStore(Path.Combine(dataFolder, "library.db"));
         Files = new AssetFileStore(assetsFolder);
+        Files.RestoreDeleting(Store.GetAssets());
         Files.DeleteAbandoned();
         _cleanup = settings.MovingTo is null ? Task.CompletedTask : Task.Run(() => CleanUpMove(settings));
     }
@@ -37,13 +38,20 @@ public sealed class AssetLibrary : IDisposable
     /// <returns>移したらtrue。移すものがないか、新しい場所が既にあれば何もせずfalse。</returns>
     public static bool MoveOldData(string oldFolder, string newFolder)
     {
-        try
+        if (Directory.Exists(newFolder))
         {
-            if (Directory.Exists(newFolder))
+            try
             {
                 FixAssetsFolder(oldFolder, newFolder); // 前回、移した後の設定の保存だけに失敗していることがある
-                return false;
             }
+            catch (Exception ex) when (ex is LibraryException or IOException or UnauthorizedAccessException)
+            {
+                // 移し終えたデータには触れない。設定を読めないことは、この後でデータを開くときに知らせる
+            }
+            return false;
+        }
+        try
+        {
             if (!File.Exists(Path.Combine(oldFolder, "library.db"))) return false;
             StorageSettings.Load(Path.Combine(oldFolder, "storage.json")); // 読めなければ、移す前に知らせる
             Directory.Move(oldFolder, newFolder);

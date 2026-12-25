@@ -11,7 +11,13 @@ public class StorageTests : TempFolder
 
     public StorageTests() => _library = new AssetLibrary(Path.Combine(Root, "data"));
 
-    protected override void BeforeDelete() => _library.Dispose();
+    protected override void BeforeDelete()
+    {
+        _library.Dispose();
+        // Windowsでは、読み取り専用のファイルが残っていると、後片付けで消せない
+        var kept = Path.Combine(Root, "outside", "keep.txt");
+        if (File.Exists(kept)) File.SetAttributes(kept, FileAttributes.Normal);
+    }
 
     private async Task<Asset> Register(string name, StorageMode mode = StorageMode.Copy)
     {
@@ -275,6 +281,44 @@ public class StorageTests : TempFolder
         Assert.False(Directory.Exists(working));
         Assert.Null(StorageSettings.Load(Path.Combine(Data, "storage.json")).MovingTo);
         Assert.Equal(Old, _library.Files.Folder);
+    }
+
+    [Fact]
+    public async Task 登録を消す前に終わった削除は_次の起動で取り消す()
+    {
+        var (a, b) = (await Register("A"), await Register("B"));
+        foreach (var asset in new[] { a, b }) Directory.Move(_library.Files.GetRoot(asset), Path.Combine(Old, $".deleting-{asset.Id}"));
+        Directory.CreateDirectory(_library.Files.GetRoot(b)); // 元の場所にも別のものがある
+        Reopen();
+        Assert.Equal(2, (await _library.Files.ListAsync(a)).Count);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(Old, $"削除の途中-{b.Id}"), "*", SearchOption.AllDirectories).Length);
+        Assert.Empty(Directory.GetDirectories(Old, ".deleting-*"));
+    }
+
+    [Fact]
+    public async Task 控えだけを書けなくても_保存場所は切り替わる()
+    {
+        var asset = await Register("A");
+        Directory.CreateDirectory(Path.Combine(Data, "storage.json.bak"));
+        await _library.MoveFilesAsync(New);
+        Reopen();
+        Assert.Equal(New, _library.Files.Folder);
+        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 移し終えたデータは_設定を読めなくても元の名前に戻さない(bool locked)
+    {
+        var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));
+        new AssetLibrary(renamed).Dispose();
+        var settings = Path.Combine(renamed, "storage.json");
+        File.WriteAllText(settings, "{");
+        using (locked ? File.Open(settings, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
+            Assert.False(AssetLibrary.MoveOldData(old, renamed));
+        Assert.True(File.Exists(Path.Combine(renamed, "library.db")));
+        Assert.False(Directory.Exists(old));
     }
 
     [Fact]
