@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using AvatarAssetLoader.Core.Unity;
 using UnityEditor;
 using UnityEngine;
@@ -23,7 +24,7 @@ public class UnityBridgeTests : TempFolder
     private static void FakeAlive(UnityProject p)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Exchange(p, "x"))!);
-        File.WriteAllText(Exchange(p, "alive.json"), $"{{\"pid\":1,\"version\":{UnityBridge.Version}}}");
+        File.WriteAllText(Exchange(p, "alive.json"), JsonSerializer.Serialize(new { pid = 1, version = UnityBridge.Version, project = p.FolderPath }));
     }
 
     [Fact]
@@ -40,6 +41,27 @@ public class UnityBridgeTests : TempFolder
         var p = MakeProject("P");
         new ProjectList(file).Save([p]);
         Assert.Equal([p], new ProjectList(file).Load());
+    }
+
+    [Fact]
+    public void 一時的に開けないプロジェクトも保存から消えない()
+    {
+        var file = Path.Combine(Root, "data", "projects.json");
+        var (a, b, c) = (MakeProject("A"), MakeProject("B"), MakeProject("C"));
+        new ProjectList(file).Save([a, b]);
+        Directory.Move(b.FolderPath, b.FolderPath + "-外した");
+
+        var list = new ProjectList(file);
+        Assert.Equal([a], list.Load());
+        list.Save([a, c]);
+        Directory.Move(b.FolderPath + "-外した", b.FolderPath);
+        Assert.Equal([a, c, b], new ProjectList(file).Load());
+
+        // 見えているときに外したものは消える
+        list = new ProjectList(file);
+        list.Load();
+        list.Save([a]);
+        Assert.Equal([a], new ProjectList(file).Load());
     }
 
     [Fact]
@@ -132,13 +154,59 @@ public class UnityBridgeTests : TempFolder
     }
 
     [Fact]
+    public void 改行の形が変わっただけなら更新は要らない()
+    {
+        var p = MakeProject("P");
+        _bridge.Install(p);
+        var script = Path.Combine(p.FolderPath, UnityBridge.ScriptRelativePath);
+        var text = File.ReadAllText(script).Replace("\r\n", "\n");
+        File.WriteAllText(script, text.Replace("\n", "\r\n"));
+        Assert.Equal(BridgeState.Installed, _bridge.GetState(p));
+        File.WriteAllText(script, text + "// 変更");
+        Assert.Equal(BridgeState.Outdated, _bridge.GetState(p));
+    }
+
+    [Theory]
+    [InlineData("AvatarAssetLoaderBridge", true)]
+    [InlineData("AvatarAssetLoaderBridge/Editor", true)]
+    [InlineData("AvatarAssetLoaderBridge/Editor/AvatarAssetLoaderBridge.cs", false)]
+    [InlineData("AssetLoaderBridge/Editor", true)]
+    public void 場所がリンクなら外のファイルを変えない(string link, bool isFolder)
+    {
+        if (OperatingSystem.IsWindows()) return; // シンボリックリンクの作成に権限がいる
+        var p = MakeProject("P");
+        var outside = Directory.CreateDirectory(Path.Combine(Root, "outside")).FullName;
+        foreach (var name in new[] { "AvatarAssetLoaderBridge.cs", "AssetLoaderBridge.cs" }) File.WriteAllText(Path.Combine(outside, name), "大切な内容");
+        var path = Path.Combine(p.FolderPath, "Assets", link);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (isFolder) Directory.CreateSymbolicLink(path, outside);
+        else File.CreateSymbolicLink(path, Path.Combine(outside, "AvatarAssetLoaderBridge.cs"));
+
+        Assert.Throws<IOException>(() => _bridge.Install(p));
+        Assert.Throws<IOException>(() => _bridge.Uninstall(p));
+        Assert.All(Directory.GetFiles(outside), f => Assert.Equal("大切な内容", File.ReadAllText(f)));
+        Assert.Equal(2, Directory.GetFiles(outside).Length);
+    }
+
+    [Fact]
+    public void リンクを通した場所で開いていても接続とみなす()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var p = MakeProject("P");
+        FakeAlive(p);
+        var link = Path.Combine(Root, "Link");
+        Directory.CreateSymbolicLink(link, p.FolderPath);
+        Assert.True(_bridge.IsConnected(UnityProject.TryOpen(link)!));
+    }
+
+    [Fact]
     public async Task 受け取られなければ取り消す()
     {
         var p = MakeProject("P");
-        Assert.False(await _bridge.SendAsync(p, "x.unitypackage", TimeSpan.Zero)); // 未接続
+        Assert.Equal(SendResult.NoResponse, await _bridge.SendAsync(p, "x.unitypackage", TimeSpan.Zero)); // 未接続
         FakeAlive(p);
-        Assert.False(await _bridge.SendAsync(p, "x.unitypackage", TimeSpan.FromMilliseconds(300)));
-        Assert.Equal(["alive.json"], Directory.GetFiles(Path.GetDirectoryName(Exchange(p, "x"))!).Select(Path.GetFileName));
+        Assert.Equal(SendResult.NoResponse, await _bridge.SendAsync(p, "x.unitypackage", TimeSpan.FromMilliseconds(300)));
+        Assert.False(File.Exists(Exchange(p, "request.json")));
     }
 
     [Fact]
@@ -158,7 +226,7 @@ public class UnityBridgeTests : TempFolder
 
         var toB = _bridge.SendAsync(b, package, TimeSpan.FromMilliseconds(300));
         Tick();
-        Assert.False(await toB);
+        Assert.Equal(SendResult.NoResponse, await toB);
         Assert.Empty(AssetDatabase.Imported);
 
         var toA = _bridge.SendAsync(a, package, TimeSpan.FromSeconds(10));
@@ -168,8 +236,37 @@ public class UnityBridgeTests : TempFolder
         Assert.Empty(AssetDatabase.Imported);
         EditorApplication.isCompiling = false;
         Tick();
-        Assert.True(await toA);
+        Assert.Equal(SendResult.Opened, await toA);
         Assert.Equal((package, true), Assert.Single(AssetDatabase.Imported));
+
+        // ファイルがなければ、成功にしない
+        var gone = _bridge.SendAsync(a, Path.Combine(Root, "gone.unitypackage"), TimeSpan.FromSeconds(10));
+        while (!File.Exists(Exchange(a, "request.json"))) await Task.Delay(10);
+        Tick();
+        Assert.Equal(SendResult.FileNotFound, await gone);
+
+        // アプリが途中で終わって残った古い依頼や、壊れた依頼は、実行せずに片付ける
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        foreach (var request in new[] { JsonSerializer.Serialize(new { id = "x", packagePath = package, createdAt = now - 61 }), "{}", "", "壊れた内容" })
+        {
+            File.WriteAllText(Exchange(a, "request.json"), request);
+            Tick();
+            Assert.False(File.Exists(Exchange(a, "request.json")));
+        }
+        Assert.Single(AssetDatabase.Imported);
+
+        // ほかのソフトが使用中で読めない間は、依頼を残す
+        File.WriteAllText(Exchange(a, "request.json"), JsonSerializer.Serialize(new { id = "x", packagePath = package, createdAt = now }));
+        using (new FileStream(Exchange(a, "request.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) Tick();
+        Assert.True(File.Exists(Exchange(a, "request.json")));
+        Tick();
+        Assert.Equal(2, AssetDatabase.Imported.Count);
+
+        // 起動中に複製したプロジェクトには、接続しない
+        var copy = MakeProject("Copy");
+        Directory.CreateDirectory(Path.GetDirectoryName(Exchange(copy, "x"))!);
+        File.WriteAllText(Exchange(copy, "alive.json"), File.ReadAllText(Exchange(a, "alive.json")));
+        Assert.False(_bridge.IsConnected(copy));
 
         // 記録が消えても、スクリプトが動いていれば接続が戻る
         File.Delete(Exchange(a, "alive.json"));

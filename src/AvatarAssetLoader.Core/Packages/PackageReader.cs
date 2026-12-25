@@ -10,6 +10,8 @@ namespace AvatarAssetLoader.Core.Packages;
 /// </summary>
 public static partial class PackageReader
 {
+    private const int MaxPathnameBytes = 64 * 1024; // 保存先を書くだけなので、正しいものは数百バイトに収まる
+
     public static Task<UnityPackage> ReadAsync(string filePath, CancellationToken ct = default) =>
         Task.Run(() => Read(filePath, ct), ct);
 
@@ -45,21 +47,39 @@ public static partial class PackageReader
         }
     }
 
-    /// <summary>GUIDフォルダ配下のファイルだけを順に返す。entryの中身は次へ進むまでに読む必要がある。</summary>
+    /// <summary>
+    /// GUIDフォルダ配下のファイルだけを順に返す。entryの中身は次へ進むまでに読む必要がある。
+    /// 最後まで読むと、gzipのCRCも確かめる。
+    /// </summary>
     internal static IEnumerable<(string Guid, string Part, TarEntry Entry)> Entries(string filePath, CancellationToken ct)
     {
         using var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
         using var gzip = new GZipStream(file, CompressionMode.Decompress);
-        using var tar = new TarReader(gzip);
+        using var tar = new TarReader(gzip, leaveOpen: true);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         while (tar.GetNextEntry() is { } entry)
         {
             ct.ThrowIfCancellationRequested();
-            if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) continue;
+            if (entry.EntryType == TarEntryType.Directory) continue;
 
+            // 読み飛ばしたり、片方だけを調べたりした項目も、Unityは読むかもしれない。そのため、紛らわしいものは受け付けない
             var match = EntryRegex().Match(entry.Name);
-            if (match.Success) yield return (match.Groups[1].Value.ToLowerInvariant(), match.Groups[2].Value, entry);
+            if (!match.Success)
+            {
+                if (GuidFolderRegex().IsMatch(entry.Name)) throw new InvalidDataException($"Unexpected entry name: {entry.Name}");
+                continue;
+            }
+            if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) throw new InvalidDataException($"Unexpected entry type: {entry.EntryType}");
+
+            var (guid, part) = (match.Groups[1].Value.ToLowerInvariant(), match.Groups[2].Value);
+            if (!seen.Add($"{guid}/{part}")) throw new InvalidDataException($"Duplicate entry: {guid}/{part}");
+            yield return (guid, part, entry);
         }
+
+        // tarの終わりで読むのをやめると、gzipの末尾にあるCRCが確かめられず、中身が壊れていても気付けない
+        var rest = new byte[81920];
+        while (gzip.Read(rest) > 0) ct.ThrowIfCancellationRequested();
     }
 
     private static string Hash(TarEntry entry) =>
@@ -69,6 +89,7 @@ public static partial class PackageReader
     private static string ReadFirstLine(TarEntry entry)
     {
         if (entry.DataStream is null) return "";
+        if (entry.Length > MaxPathnameBytes) throw new InvalidDataException($"The pathname is too long: {entry.Length}");
         using var reader = new StreamReader(entry.DataStream);
         return reader.ReadLine()?.Trim() ?? "";
     }
@@ -88,4 +109,7 @@ public static partial class PackageReader
 
     [GeneratedRegex(@"^(?:\./)?([0-9a-fA-F]{32})/([^/]+)$")]
     private static partial Regex EntryRegex();
+
+    [GeneratedRegex(@"(?:^|[/\\])[0-9a-fA-F]{32}[/\\]")]
+    private static partial Regex GuidFolderRegex();
 }
