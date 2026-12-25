@@ -43,7 +43,14 @@ public sealed class AssetFileStore(string assetsFolder)
         }
         catch (Exception ex)
         {
-            DeleteFolder(staging);
+            try
+            {
+                DeleteFolder(staging);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                // 消せなくてもDeleteAbandonedが後で消す。元の失敗の理由を優先して伝える
+            }
             if (ex is IOException or UnauthorizedAccessException)
                 throw new LibraryException($"ファイルを取り込めませんでした。（{ex.Message}）", ex);
             throw;
@@ -84,9 +91,13 @@ public sealed class AssetFileStore(string assetsFolder)
     // 取り込んだ中にある圧縮ファイルを、同じ場所に同じ名前のフォルダとして展開する
     private static void ExtractNested(string folder, int depth, List<string> warnings, Action<string> onFile, CancellationToken ct)
     {
-        if (depth > MaxNesting) return;
         foreach (var archive in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(ArchiveExtractor.IsArchive).ToList())
         {
+            if (depth > MaxNesting)
+            {
+                warnings.Add($"「{Path.GetFileName(archive)}」は、圧縮ファイルが{MaxNesting}段を超えて重なっているため展開していません。");
+                continue;
+            }
             var target = ArchiveExtractor.Unique(Path.Combine(Path.GetDirectoryName(archive)!, Path.GetFileNameWithoutExtension(archive)));
             try
             {
@@ -94,7 +105,7 @@ public sealed class AssetFileStore(string assetsFolder)
                 File.Delete(archive); // 取り込み先に作った複製のほう。元のファイルではない
                 ExtractNested(target, depth + 1, warnings, onFile, ct);
             }
-            catch (LibraryException ex)
+            catch (LibraryException ex) when (!ex.AbortsImport)
             {
                 DeleteFolder(target);
                 warnings.Add(ex.Message);

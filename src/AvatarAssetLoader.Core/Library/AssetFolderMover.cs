@@ -64,8 +64,7 @@ public static class AssetFolderMover
             Directory.CreateDirectory(working);
             var files = Directory.Exists(from) ? Files(from).ToList() : [];
             var total = files.Sum(f => f.Length);
-            // ネットワーク上の場所（\\で始まる）は空き容量を調べられないため、足りなければコピーの失敗として扱う
-            if (!working.StartsWith(@"\\", StringComparison.Ordinal)) ArchiveExtractor.CheckFreeSpace(working, total, "管理フォルダ");
+            ArchiveExtractor.CheckFreeSpace(working, total, "管理フォルダ");
 
             var moved = new List<MovedFile>();
             long done = 0;

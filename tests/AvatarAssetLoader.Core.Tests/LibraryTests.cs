@@ -178,6 +178,30 @@ public class LibraryTests : TempFolder
     }
 
     [Fact]
+    public async Task フォルダ内のzipが展開先の外を指していても登録全体を中止する()
+    {
+        Write("f/ok.txt");
+        Zip("f/e.zip", Encoding.UTF8, ("../evil.txt", "x"));
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Path.Combine(Root, "f"), StorageMode.Copy, Info("f")));
+        Assert.Empty(Managed);
+        Assert.Empty(Library.Store.GetAssets());
+    }
+
+    [Fact]
+    public async Task 上限の段を超えた圧縮ファイルは残して知らせる()
+    {
+        Zip("f/n5.zip", Encoding.UTF8, ("a.txt", "a"));
+        foreach (var i in Enumerable.Range(1, 4).Reverse())
+        {
+            using (var zip = new ZipArchive(File.Create(Path.Combine(Root, "f", $"n{i}.zip")), ZipArchiveMode.Create)) zip.CreateEntryFromFile(Path.Combine(Root, "f", $"n{i + 1}.zip"), $"n{i + 1}.zip");
+            File.Delete(Path.Combine(Root, "f", $"n{i + 1}.zip"));
+        }
+        var (asset, warnings) = await Library.RegisterAsync(Path.Combine(Root, "f"), StorageMode.Copy, Info("f"));
+        Assert.Contains("n4.zip", Assert.Single(warnings));
+        Assert.Equal(["n1/n2/n3/n4.zip"], await Files(asset));
+    }
+
+    [Fact]
     public async Task Windowsで使えない名前は置き換え同名は番号を付ける()
     {
         var (asset, _) = await Library.RegisterAsync(Zip("n.zip", Encoding.UTF8, ("a?.txt", "1"), ("a*.txt", "2"), ("CON.txt", "3"), ("/abs. /c.txt", "4")), StorageMode.Copy, Info("n"));
@@ -206,6 +230,127 @@ public class LibraryTests : TempFolder
         Assert.Empty(Managed);
         Assert.Empty(Library.Store.GetAssets());
     }
+
+    // ---- 壊れた圧縮ファイル
+
+    private static string Sample(string file) => Path.Combine(AppContext.BaseDirectory, "Data", file);
+
+    private string Damaged(string name, byte[] bytes)
+    {
+        var path = Path.Combine(Root, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    [Theory]
+    [InlineData("sample.rar")]
+    [InlineData("sample-solid.rar")]
+    [InlineData("sample.7z")]
+    public async Task 見出しが壊れていても想定外の例外にならない(string file)
+    {
+        var original = File.ReadAllBytes(Sample(file));
+        for (var seed = 0; seed < 200; seed++)
+        {
+            var random = new Random(seed);
+            var bytes = original.ToArray();
+            for (var i = 0; i < 4; i++) bytes[random.Next(8, bytes.Length)] = (byte)random.Next(256);
+            var path = Damaged($"broken/{seed}{Path.GetExtension(file)}", bytes);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var ex = await Record.ExceptionAsync(() => Task.Run(() => ArchiveExtractor.Extract(path, Path.Combine(Root, "out", seed.ToString()), _ => { }, cts.Token)));
+            Assert.True(ex is null or LibraryException or IOException, $"seed {seed}: {ex}");
+        }
+    }
+
+    // 一覧に書かれた、展開後の大きさ（各見出しの24バイト目から4バイト）を書き換える
+    private static byte[] WithSize(string zip, uint size)
+    {
+        var bytes = File.ReadAllBytes(zip);
+        for (var i = 0; i < bytes.Length - 28; i++)
+            if (bytes.AsSpan(i, 4).SequenceEqual("PK\u0001\u0002"u8)) BitConverter.TryWriteBytes(bytes.AsSpan(i + 24, 4), size);
+        return bytes;
+    }
+
+    [Theory]
+    [InlineData(10u)]
+    [InlineData(5_000_000u)]
+    public async Task 書かれた大きさと中身が違うzipは展開しない(uint size)
+    {
+        var zip = Zip("z.zip", Encoding.UTF8, ("a.txt", string.Concat(Enumerable.Range(0, 400_000)))); // 2,288,890バイト
+        ArchiveExtractor.Extract(zip, Path.Combine(Root, "ok"), _ => { }, default);
+        Assert.Equal(string.Concat(Enumerable.Range(0, 400_000)), File.ReadAllText(Path.Combine(Root, "ok", "a.txt")));
+
+        var bytes = WithSize(zip, size);
+        await Assert.ThrowsAsync<LibraryException>(() => Library.RegisterAsync(Damaged("z.zip", bytes), StorageMode.Copy, Info("z")));
+        Assert.Empty(Managed);
+
+        Damaged("f/z.zip", bytes);
+        var (asset, warnings) = await Library.RegisterAsync(Path.Combine(Root, "f"), StorageMode.Copy, Info("f"));
+        Assert.Contains("z.zip", Assert.Single(warnings));
+        Assert.Equal(["z.zip"], await Files(asset));
+    }
+
+    [Theory]
+    [InlineData("sample.zip")]
+    [InlineData("sample.rar")]
+    [InlineData("sample-solid.rar")]
+    [InlineData("sample.7z")]
+    public async Task 一部が化けたときに中身の違うファイルを登録しない(string file)
+    {
+        string Contents(string folder) => string.Join("|", Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(f => Convert.ToHexString(File.ReadAllBytes(f))));
+        ArchiveExtractor.Extract(Sample(file), Path.Combine(Root, "ok"), _ => { }, default);
+        var expected = Contents(Path.Combine(Root, "ok"));
+
+        var original = File.ReadAllBytes(Sample(file));
+        var rejected = 0;
+        for (var i = 0; i < original.Length; i++)
+        {
+            var bytes = original.ToArray();
+            bytes[i] ^= 1;
+            var folder = Path.Combine(Root, "out", i.ToString());
+            var path = Damaged($"flip/{i}{Path.GetExtension(file)}", bytes);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var ex = await Record.ExceptionAsync(() => Task.Run(() => ArchiveExtractor.Extract(path, folder, _ => { }, cts.Token)));
+            if (ex is not null) rejected++;
+            // 名前の一覧が化けて項目が減ることはあるが、出てきたファイルの中身は必ず元と同じ
+            else Assert.All(Contents(folder).Split('|', StringSplitOptions.RemoveEmptyEntries), c => Assert.Contains(c, expected));
+        }
+        Assert.True(rejected > 0);
+    }
+
+    [Fact]
+    public async Task 展開の処理が終わらなくても取り消せる()
+    {
+        using var cts = new CancellationTokenSource();
+        using var never = new ManualResetEventSlim();
+        cts.CancelAfter(200);
+        try
+        {
+            var task = Task.Run(() => ArchiveExtractor.Extract(Sample("sample.zip"), Path.Combine(Root, "out"), _ => never.Wait(), cts.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            never.Set();
+        }
+    }
+
+    [Fact]
+    public async Task 作れない名前を含むzipがあってもほかのファイルと一緒に登録できる()
+    {
+        Write("f/ok.txt");
+        Zip("f/long.zip", Encoding.UTF8, (new string('x', 300) + ".txt", "1"), (new string('x', 300) + "2.txt", "2"));
+        Zip("f/same.zip", Encoding.UTF8, ("a", "1"), ("a./b.txt", "2"), ("a./c.txt", "3"));
+        var (asset, warnings) = await Library.RegisterAsync(Path.Combine(Root, "f"), StorageMode.Copy, Info("f"));
+        Assert.Empty(warnings);
+        var name = new string('x', 236);
+        Assert.Equal([$"long/{name} (2).txt", $"long/{name}.txt", "ok.txt", "same/a", "same/a (2)/b.txt", "same/a (2)/c.txt"], await Files(asset));
+    }
+
+    [Theory]
+    [InlineData(@"\\server\share\AvatarAssetLoader\assets")]
+    [InlineData("//server/share/assets")]
+    public void 空き容量を調べられない場所では不明として扱う(string folder) => Assert.Null(ArchiveExtractor.GetFreeSpace(folder));
 
     // ---- 参照と削除
 
