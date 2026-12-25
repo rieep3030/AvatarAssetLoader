@@ -32,6 +32,8 @@ public class FolderNameParserTests
     [InlineData("[1234567] 衣装名 v1.2", "1234567", "衣装名")]
     [InlineData("1234567_7654321_セット", "1234567,7654321", "セット")]
     [InlineData("○○ドレス_v1.2", "", "○○ドレス")]
+    [InlineData("○○ドレス v1.0b", "", "○○ドレス")]
+    [InlineData("○○ドレス_v1.0FullPack", "", "○○ドレス FullPack")]
     [InlineData("○○ドレス_20240131", "", "○○ドレス")]
     [InlineData("20240131", "", "")]
     [InlineData("衣装名_ver2.0.zip", "", "衣装名")]

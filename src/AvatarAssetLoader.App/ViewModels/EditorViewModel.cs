@@ -309,6 +309,7 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         _searchCancel?.Cancel();
         _searchCancel = null;
+        _isSearching = false;
     }
 
     private async Task SearchAsync(string words, CancellationToken ct)
@@ -343,10 +344,13 @@ public sealed partial class EditorViewModel : ObservableObject
     }
 
     /// <summary>検索を止めたまま登録できなかったときに、探している表示を消す。通信を増やさないよう、自動では探し直さない。</summary>
-    private void ShowStoppedSearch()
+    private void ShowStoppedSearch(bool wasSearching)
     {
-        if (!_isSearching) return;
-        _isSearching = false;
+        if (!wasSearching)
+        {
+            ResumeImages();
+            return;
+        }
         BoothMessage = "";
         IsAutoFailed = true;
     }
@@ -387,11 +391,15 @@ public sealed partial class EditorViewModel : ObservableObject
         OnPropertyChanged(nameof(HasCandidates));
         if (!IsNew || !UseBooth) return;
         if (!_isSearched && IdCandidates.Count == 0) StartSearch();
-        else if (Candidates.Any(c => c.Image is null))
-        {
-            _searchCancel = new CancellationTokenSource();
-            _ = ResumeImagesAsync(_searchCancel.Token);
-        }
+        else ResumeImages();
+    }
+
+    /// <summary>候補が出ていれば、止めた画像の取得を続ける。</summary>
+    private void ResumeImages()
+    {
+        if (!HasCandidates || Candidates.All(c => c.Image is not null)) return;
+        _searchCancel = new CancellationTokenSource();
+        _ = ResumeImagesAsync(_searchCancel.Token);
     }
 
     private async Task ResumeImagesAsync(CancellationToken ct)
@@ -743,6 +751,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
         // 商品情報の取得中なら待たず、いま画面にある内容で登録する
         if (_isItemPending) StopFetch();
+        var wasSearching = _isSearching;
         StopSearch();
 
         using var cts = _running = new CancellationTokenSource();
@@ -770,13 +779,13 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            ShowStoppedSearch();
+            ShowStoppedSearch(wasSearching);
             _log.Info("Registration canceled.");
             Error = "キャンセルしました。";
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
-            ShowStoppedSearch();
+            ShowStoppedSearch(wasSearching);
             _log.Error($"Failed to save the asset. title=\"{info.Title}\"", ex);
             Error = ex.Message;
         }
@@ -817,6 +826,10 @@ public sealed partial class EditorViewModel : ObservableObject
         catch (OperationCanceledException)
         {
             _fetchCancel?.Cancel();
+        }
+        catch (Exception ex)
+        {
+            _log.Warning("Image fetch failed after registration.", ex);
         }
     }
 
