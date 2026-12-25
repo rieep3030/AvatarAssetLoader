@@ -716,9 +716,9 @@ public sealed partial class EditorViewModel : ObservableObject
             var mode = IsCopy ? StorageMode.Copy : StorageMode.Reference;
             var (asset, warnings) = await _library.RegisterAsync(SourcePath, mode, info, new Progress<string>(f => Progress = $"取り込んでいます… {f}"), cts.Token);
             _log.Info($"Asset registered. title=\"{info.Title}\" storage={mode}");
-            if (warnings.Count > 0) _log.Warning($"Some archives were not extracted. title=\"{info.Title}\" count={warnings.Count}");
+            if (warnings.Count > 0) _log.Warning($"Some files were not imported as is. title=\"{info.Title}\" count={warnings.Count}");
             await WaitImageAsync(cts.Token);
-            _closed(asset.Id, warnings.Count == 0 ? "登録しました！" : $"登録しましたが、次のファイルは展開できなかったため、圧縮したまま保存しました。\n{string.Join(" ", warnings)}");
+            _closed(asset.Id, warnings.Count == 0 ? "登録しました！" : $"登録しましたが、次のものは確認が必要です。\n{string.Join("\n", warnings)}");
         }
         catch (OperationCanceledException)
         {

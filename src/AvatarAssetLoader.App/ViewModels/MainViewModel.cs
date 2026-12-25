@@ -85,6 +85,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsNoMatch => _assets.Count > 0 && VisibleAssets.Count == 0;
     public string DeleteExplanation => DeleteTarget?.Asset.Storage == StorageMode.Reference
         ? "アセットの登録だけを削除します。参照先のファイルは残ります。"
+        : DeleteTarget is { } target && !_library.Files.Exists(target.Asset)
+        ? "このアセットのファイルが見つかりません。外付けドライブなどに保存している場合は、つながっているか確認してください。このまま削除すると、登録だけが消えます。この操作は元に戻せません。"
         : "アセットの登録と管理フォルダ内のコピーを削除します。元のファイルは残ります。この操作は元に戻せません。";
 
     // 閉じるときは知らせない。フェードの途中で文が変わるため
@@ -313,7 +315,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         Run(() =>
         {
-            _library.Store.SetReferencePath(item.Asset.Id, Path.TrimEndingDirectorySeparator(path));
+            _library.SetReferencePath(item.Asset.Id, path);
             Reload(item.Asset.Id);
             _log.Info($"Reference path changed. title=\"{item.Info.Title}\" path=\"{path}\"");
             Status = "参照先を変更しました！";

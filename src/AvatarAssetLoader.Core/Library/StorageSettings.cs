@@ -8,6 +8,9 @@ public sealed class StorageSettings
     /// <summary>既定の場所から変えた場合の、アセットの実体の置き場所。</summary>
     public string? AssetsFolder { get; set; }
 
+    /// <summary>移している途中の移動先。移し終えるか、やめるとnullに戻る。</summary>
+    public string? MovingTo { get; set; }
+
     /// <summary>
     /// 読めない場合は例外にする。既定の場所として動くと、登録済みのファイルが消えたように見え、
     /// 保存先も2か所に分かれてしまうため。
@@ -20,15 +23,28 @@ public sealed class StorageSettings
         }
         catch (JsonException ex)
         {
-            throw new LibraryException($"保存場所の設定（{filePath}）を読み取れません。", ex);
+            var steps = File.Exists(filePath + ".bak")
+                ? "storage.jsonを削除し、同じフォルダのstorage.json.bakの名前をstorage.jsonに変えてから、もう一度起動してください。"
+                : "保存場所を変えたことがなければ、このファイルを削除してから、もう一度起動してください。変えたことがある場合は、削除すると登録済みのファイルが見つからなくなります。";
+            throw new LibraryException($"保存場所の設定を読み取れません。\n{filePath}\n\n{steps}", ex);
         }
     }
 
     public void Save(string filePath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+        Write(filePath);
+        Write(filePath + ".bak"); // 壊れたときに戻せるよう、同じ内容の控えを残す
+    }
+
+    private void Write(string filePath)
+    {
         var working = filePath + ".tmp";
-        File.WriteAllText(working, JsonSerializer.Serialize(this));
+        using (var stream = new FileStream(working, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(stream, this);
+            stream.Flush(flushToDisk: true); // 名前の変更だけが先に残ると、電源が落ちたときに中身が空になる
+        }
         File.Move(working, filePath, overwrite: true);
     }
 }
