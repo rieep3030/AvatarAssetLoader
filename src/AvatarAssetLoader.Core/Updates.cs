@@ -169,6 +169,8 @@ public sealed class Updater : IDisposable
             Directory.CreateDirectory(_folder);
             stall.CancelAfter(StallTimeout);
             using var response = await _http.GetAsync(update.Url, HttpCompletionOption.ResponseHeadersRead, stall.Token);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new UpdateException("このバージョンは配布を終了しました。後でもう一度確認してください。");
             response.EnsureSuccessStatusCode();
             var total = response.Content.Headers.ContentLength;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
