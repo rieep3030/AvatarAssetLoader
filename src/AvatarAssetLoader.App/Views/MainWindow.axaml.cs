@@ -1,9 +1,11 @@
+using AvatarAssetLoader.Core;
 using AvatarAssetLoader.ViewModels;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -15,6 +17,7 @@ public partial class MainWindow : Window, IShell
     private bool _draggingOut;
     private object? _menuTarget;
     private bool _enterDown;
+    private WindowSettings? _placement;
     private readonly CategoryDrag _categoryDrag;
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(6) };
 
@@ -30,6 +33,44 @@ public partial class MainWindow : Window, IShell
         DragDrop.AddDragOverHandler(this, (_, e) =>
             e.DragEffects = !_draggingOut && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
         DragDrop.AddDropHandler(this, OnDrop);
+    }
+
+    /// <summary>前に閉じたときの位置と大きさで開き、閉じるときに保存する。表示する前に呼ぶ。</summary>
+    public void KeepPlacement(string filePath, AppLog log)
+    {
+        if (WindowSettings.Load(filePath) is { } saved && Screens.All is { Count: > 0 } screens)
+        {
+            _placement = saved.Fit([.. screens.Select(Area)], Area(Screens.Primary ?? screens[0]));
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint(_placement.X, _placement.Y);
+            (Width, Height) = (_placement.Width, _placement.Height);
+            if (_placement.Maximized) WindowState = WindowState.Maximized;
+        }
+
+        // 最大化や最小化では、位置と大きさの通知が状態の変化より先に届く。状態が決まってから読む
+        PositionChanged += (_, _) => Dispatcher.UIThread.Post(RememberPlacement);
+        Resized += (_, _) => Dispatcher.UIThread.Post(RememberPlacement);
+        Closing += (_, _) =>
+        {
+            RememberPlacement();
+            if (_placement is null) return;
+            try
+            {
+                (_placement with { Maximized = LastState == WindowState.Maximized }).Save(filePath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log.Error("Failed to save the window position.", ex);
+            }
+        };
+
+        static ScreenArea Area(Screen s) => new(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height, s.Scaling);
+    }
+
+    private void RememberPlacement()
+    {
+        if (IsVisible && WindowState == WindowState.Normal)
+            _placement = new WindowSettings { X = Position.X, Y = Position.Y, Width = ClientSize.Width, Height = ClientSize.Height };
     }
 
     /// <summary>最小化する前の状態。</summary>
