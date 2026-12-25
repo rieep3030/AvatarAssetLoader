@@ -92,6 +92,14 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private async Task OpenStorageFolder()
+    {
+        Error = "";
+        if (!Directory.Exists(StorageFolder)) Error = "フォルダが見つかりません。アセットをコピーで登録すると作られます。外付けドライブの場合は、接続を確認してください。";
+        else if (!await _shell.OpenFolderAsync(StorageFolder)) Error = "フォルダを開けませんでした。";
+    }
+
+    [RelayCommand]
     private async Task OpenLink(Uri url) => LinkError = await _shell.OpenUrlAsync(url) ? "" : "ブラウザを開けませんでした。";
 
     [RelayCommand] private void Close() => _closed();

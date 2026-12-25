@@ -48,6 +48,22 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Spacing" Value="2" />
     </Style>
+    <!-- 押すとフォルダを開くパス。枠は付けず、下線で押せることを示す -->
+    <Style Selector="Button.path">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Background="Transparent" Content="{TemplateBinding Content}" />
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^ TextBlock">
+        <Setter Property="TextDecorations" Value="Underline" />
+      </Style>
+      <Style Selector="^:pointerover TextBlock, ^:focus-visible TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      </Style>
+    </Style>
     <Style Selector="TextBlock.section">
       <Setter Property="Margin" Value="0,18,0,8" />
     </Style>
@@ -155,7 +171,9 @@
             <Path Data="{StaticResource Icon.folder}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="ファイルの保存場所" />
-              <SelectableTextBlock Text="{Binding StorageFolder}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}" />
+              <Button Classes="path" ToolTip.Tip="フォルダを開く" Command="{Binding OpenStorageFolderCommand}">
+                <TextBlock Classes="muted" Text="{Binding StorageFolder}" TextWrapping="Wrap" />
+              </Button>
             </StackPanel>
             <Button Grid.Column="2" Content="場所を変更" Command="{Binding OpenStorageCommand}" />
           </Grid>
