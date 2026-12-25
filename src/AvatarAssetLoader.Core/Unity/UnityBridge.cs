@@ -16,7 +16,7 @@ public enum SendResult
     FileNotFound,
     /// <summary>時間内に受け取られなかったため、依頼を取り消した。</summary>
     NoResponse,
-    /// <summary>Unityは受け取ったが、結果が返ってこない。</summary>
+    /// <summary>Unityは受け取ったが結果が返ってこない、または依頼を取り消せなかった。</summary>
     Unconfirmed,
 }
 
@@ -141,8 +141,9 @@ public sealed partial class UnityBridge(Func<int, bool>? isUnityProcess = null)
         {
             while (File.Exists(request))
             {
-                // 使用中で取り消せないときは、もう一度試す。それでも残った古い依頼は、スクリプト側が実行せずに捨てる
-                if (watch.Elapsed > timeout && (Withdraw() || watch.Elapsed > timeout + GiveUp)) return SendResult.NoResponse;
+                if (watch.Elapsed > timeout && Withdraw()) return SendResult.NoResponse;
+                // 使用中で取り消せなければ、しばらくはUnityが受け取るかもしれない。中止したとは言い切れない
+                if (watch.Elapsed > timeout + GiveUp) return SendResult.Unconfirmed;
                 await Task.Delay(200, ct);
             }
 

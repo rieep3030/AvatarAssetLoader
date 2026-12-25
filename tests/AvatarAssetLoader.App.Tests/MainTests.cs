@@ -17,6 +17,23 @@ public class MainTests : AppTest
         window.Close();
     });
 
+    [Fact]
+    public Task 追加できなかった理由は読み込み画面を開いても残る() => OnUi(async () =>
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "asset"));
+        File.WriteAllText(Path.Combine(Root, "asset", "壊れた.unitypackage"), "x");
+        using (var library = new AssetLibrary(DataFolder))
+            await library.RegisterAsync(Path.Combine(Root, "asset"), StorageMode.Copy, new AssetInfo { Title = "衣装A", Category = "衣装" });
+        using var main = new MainViewModel(Shell, DataFolder, Log);
+        main.SelectedAsset = main.VisibleAssets.Single();
+        await WaitUntil(() => main.Files.Count == 1);
+        await main.AddToImportCommand.ExecuteAsync(main.Files[0]);
+        await WaitUntil(() => main.Import.IsOpen);
+        Assert.Contains("壊れた.unitypackage", main.Import.Message);
+        main.Import.CloseCommand.Execute(null);
+        Assert.Equal("", main.Import.Message);
+    });
+
     [Theory]
     [InlineData(StorageMode.Copy, 1)]
     [InlineData(StorageMode.Reference, 2)]
