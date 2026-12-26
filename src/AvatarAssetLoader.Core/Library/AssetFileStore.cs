@@ -12,6 +12,14 @@ public sealed class AssetFileStore(string assetsFolder)
 
     public string Folder => assetsFolder;
 
+    /// <summary>保存場所のドライブや共有フォルダがつながっているか。フォルダだけが消えていても、つながっていればtrue。</summary>
+    public bool IsDriveReady => Directory.Exists(Path.GetPathRoot(Path.GetFullPath(assetsFolder)));
+
+    internal void ThrowIfNoDrive()
+    {
+        if (!IsDriveReady) throw new LibraryException($"保存場所のドライブが見つかりません。接続してからやり直してください。\n{assetsFolder}");
+    }
+
     public string GetRoot(Asset asset) => asset.Storage == StorageMode.Copy ? CopyFolder(asset.Id) : asset.ReferencePath!;
 
     private string CopyFolder(Guid id) => Path.Combine(assetsFolder, id.ToString());
@@ -143,7 +151,7 @@ public sealed class AssetFileStore(string assetsFolder)
             return Task.CompletedTask;
         }
         // 外付けドライブを外したまま登録だけを消すと、ファイルが取り残される
-        if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(assetsFolder)))) throw new LibraryException($"保存場所のドライブが見つかりません。接続してからやり直してください。\n{assetsFolder}");
+        ThrowIfNoDrive();
         var folder = CopyFolder(asset.Id);
         var deleting = Path.Combine(assetsFolder, DeletingPrefix + asset.Id);
         var exists = Directory.Exists(folder);

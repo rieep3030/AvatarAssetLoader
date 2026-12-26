@@ -107,10 +107,9 @@ public sealed class AssetLibrary : IDisposable
     public async Task<IReadOnlyList<MovedFile>> MoveFilesAsync(string newFolder, IProgress<MoveProgress>? progress = null, CancellationToken ct = default, bool allowMissing = false)
     {
         // 外付けドライブなどがつながっていないと、空の状態として切り替わり、登録済みのファイルを見失う
-        if (!Directory.Exists(Files.Folder) && Store.GetAssets().Any(a => a.Storage == StorageMode.Copy))
-            throw new LibraryException($"現在の保存場所が見つかりません。ドライブが接続されているか確認してください。\n{Files.Folder}");
+        if (Store.GetAssets().Any(a => a.Storage == StorageMode.Copy)) Files.ThrowIfNoDrive();
 
-        // 別のドライブが同じ文字で割り当てられた場合など、フォルダはあっても中身が足りないことがある
+        // フォルダが消えた場合や、別のドライブが同じ文字で割り当てられた場合など、ドライブはあっても中身が足りないことがある
         if (!allowMissing && CountMissing() is > 0 and var missing)
             throw new LibraryException($"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどがつながっているか確認してください。");
 

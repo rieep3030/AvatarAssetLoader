@@ -56,4 +56,28 @@ public class MainTests : AppTest
         Assert.Equal(left, main.Import.Queue.Count);
         Assert.Equal(mode == StorageMode.Copy, main.Status.Contains("インポートリストからも1件"));
     });
+
+    [Fact]
+    public Task 保存場所のフォルダが消えていても_確認して変更できる() => OnUi(async () =>
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "asset"));
+        File.WriteAllText(Path.Combine(Root, "asset", "a.txt"), "a");
+        using (var library = new AssetLibrary(DataFolder))
+            await library.RegisterAsync(Path.Combine(Root, "asset"), StorageMode.Copy, new AssetInfo { Title = "衣装A", Category = "衣装" });
+        using var main = new MainViewModel(Shell, DataFolder, Log);
+        Directory.Delete(Path.Combine(DataFolder, "assets"), true);
+
+        main.OpenStorageCommand.Execute(null);
+        Shell.Folder = Path.Combine(Root, "new");
+        await main.Storage!.PickCommand.ExecuteAsync(null);
+        await main.Storage.MoveCommand.ExecuteAsync(null);
+        Assert.Contains("フォルダが見つかりません", main.Storage.Error);
+        Assert.Equal(Path.Combine(DataFolder, "assets"), main.Storage.Current);
+
+        await main.Storage.MoveCommand.ExecuteAsync(null);
+        Assert.Null(main.Storage);
+        Assert.Contains("変更しました", main.Status);
+        Assert.Single(main.VisibleAssets);
+        Assert.Equal(AssetFolderMover.TargetIn(Path.Combine(Root, "new")), StorageSettings.Load(Path.Combine(DataFolder, "storage.json")).AssetsFolder);
+    });
 }
