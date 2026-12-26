@@ -12,7 +12,9 @@ internal static class Program
     {
         // アンインストーラーから起動中か確認するための印。セットアップ時の自動終了には干渉しない。
         using var running = MarkRunning();
-        if (SingleInstance.TryStart(SingleInstance.ExistingPaths(args))) BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        if (!SingleInstance.TryStart(SingleInstance.ExistingPaths(args))) return;
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        if (SingleInstance.RestartOnExit) SingleInstance.Restart();
     }
 
     private static Mutex? MarkRunning()
@@ -51,6 +53,24 @@ public static class SingleInstance
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException) { }
         return true; // 渡せないときは、何も起きないより2つ目を開くほうがよい
+    }
+
+    /// <summary>閉じた後に開き直す。</summary>
+    public static bool RestartOnExit { get; set; }
+
+    /// <summary>新しく起動するほうを1つ目にする。画面を閉じ、データを使い終わった後に、TryStartと同じスレッドで呼ぶ。</summary>
+    public static void Restart()
+    {
+        try
+        {
+            _mutex?.ReleaseMutex(); // 持ったままだと、新しいほうがこちらへ渡して終わってしまう
+        }
+        catch (ApplicationException) { } // 15秒待っても決まらず、持たずに開いていた
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(Environment.ProcessPath!);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { } // 利用者が開いたときに続きを行う
     }
 
     private static bool IsFirst(Mutex mutex)

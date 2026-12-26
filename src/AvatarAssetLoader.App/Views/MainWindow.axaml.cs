@@ -353,5 +353,11 @@ public partial class MainWindow : Window, IShell
         Close();
     }
 
+    public void Restart()
+    {
+        SingleInstance.RestartOnExit = true;
+        Exit();
+    }
+
     private static List<string> LocalPaths(IEnumerable<IStorageItem> items) => items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
 }

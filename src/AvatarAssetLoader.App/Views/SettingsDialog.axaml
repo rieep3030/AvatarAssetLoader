@@ -242,6 +242,17 @@
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding Update.CheckOnStartup}" AutomationProperties.Name="起動時にアップデートを確認する" />
           </Grid>
         </Border>
+
+        <TextBlock Classes="section" Text="危険な操作" />
+        <Border Classes="row" BorderBrush="{DynamicResource DangerLine}" Padding="18,14">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <StackPanel>
+              <TextBlock Text="アプリをリセットする" FontWeight="SemiBold" />
+              <TextBlock Classes="muted" Text="登録情報や設定をすべて削除し、初めて起動したときの状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="リセットする" Foreground="{DynamicResource Danger}" FontWeight="SemiBold" VerticalAlignment="Center" Command="{Binding OpenResetCommand}" />
+          </Grid>
+        </Border>
       </StackPanel></Grid>
     </ScrollViewer>
 

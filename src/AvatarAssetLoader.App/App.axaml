@@ -20,6 +20,8 @@
           <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#566565</SolidColorBrush>
           <SolidColorBrush x:Key="Warn">#8A4B00</SolidColorBrush>
           <SolidColorBrush x:Key="WarnBack">#FFF1DB</SolidColorBrush>
+          <SolidColorBrush x:Key="Danger">#B3261E</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerLine">#D98A84</SolidColorBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="Base">#171C1C</SolidColorBrush>
@@ -32,6 +34,8 @@
           <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#A0AFAF</SolidColorBrush>
           <SolidColorBrush x:Key="Warn">#FFC375</SolidColorBrush>
           <SolidColorBrush x:Key="WarnBack">#3B2C17</SolidColorBrush>
+          <SolidColorBrush x:Key="Danger">#FF8A80</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerLine">#8A3A35</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

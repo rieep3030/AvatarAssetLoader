@@ -498,7 +498,11 @@ public class StorageTests : TempFolder
         Assert.False(AssetLibrary.MoveOldData(old, renamed));
         Assert.False(Directory.Exists(renamed));
 
-        using (var library = new AssetLibrary(old)) library.Store.AddCategory("自作");
+        using (var library = new AssetLibrary(old))
+        {
+            library.Store.AddCategory("自作");
+            library.Cleanup.Wait(); // 裏で中を調べている間は、Windowsではフォルダを移せない
+        }
         Directory.CreateDirectory(Path.Combine(old, "assets"));
         File.WriteAllText(Path.Combine(old, "assets", "a.txt"), "x");
         new StorageSettings { AssetsFolder = Path.Combine(old, "assets") }.Save(Path.Combine(old, "storage.json"));
@@ -545,5 +549,135 @@ public class StorageTests : TempFolder
         new StorageSettings { AssetsFolder = New }.Save(Path.Combine(old, "storage.json"));
         Assert.True(AssetLibrary.MoveOldData(old, renamed));
         Assert.Equal(New, StorageSettings.Load(Path.Combine(renamed, "storage.json")).AssetsFolder);
+    }
+
+    // ---- リセット
+
+    private static readonly string[] Settings = ["projects.json", "bridge.json", "booth.json", "appearance.json", "window.json", "update.json", "library.v1.db"];
+
+    private void WriteAppData()
+    {
+        foreach (var file in Settings) File.WriteAllText(Path.Combine(Data, file), "{}");
+        foreach (var folder in new[] { "logs", "booth", "temp", "updates" })
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Data, folder)).FullName, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(Data, "利用者のメモ.txt"), "a");
+    }
+
+    private string[] Remaining => Directory.GetFileSystemEntries(Data).Select(f => Path.GetFileName(f)!).Order().ToArray();
+
+    [Fact]
+    public async Task リセットすると_アセットのファイルとアプリのもの以外だけが残る()
+    {
+        var asset = await Register("A");
+        WriteAppData();
+        await LibraryReset.StartAsync(Data, _library, deleteFiles: false);
+        Assert.Single(_library.Store.GetAssets()); // 開き直すまでは消さない
+        _library.Dispose();
+        Assert.True(LibraryReset.Finish(Data));
+        Assert.Equal(["assets", "利用者のメモ.txt"], Remaining);
+        Assert.False(LibraryReset.Finish(Data));
+
+        _library = new AssetLibrary(Data);
+        Assert.Empty(_library.Store.GetAssets());
+        Assert.True(File.Exists(Path.Combine(Old, asset.Id.ToString(), "中", "a.txt")));
+    }
+
+    [Fact]
+    public async Task リセットで変えた保存場所のファイルも消せる_ほかのファイルと参照元は残る()
+    {
+        await Register("A");
+        await Register("B", StorageMode.Reference);
+        var moved = await _library.MoveFilesAsync(New);
+        await AssetFolderMover.DeleteOldAsync(Old, moved);
+        Directory.CreateDirectory(Path.Combine(New, Guid.NewGuid().ToString())); // 登録と結び付かないもの
+        File.WriteAllText(Path.Combine(Root, "drive", "ほか.txt"), "a");
+        await LibraryReset.StartAsync(Data, _library, deleteFiles: true);
+        Assert.Equal([Path.Combine(Root, "drive", "ほか.txt")], Directory.GetFileSystemEntries(Path.Combine(Root, "drive")));
+        _library.Dispose();
+        Assert.True(LibraryReset.Finish(Data));
+        await WaitForResetEnd();
+
+        _library = new AssetLibrary(Data);
+        Assert.Equal(Old, _library.Files.Folder);
+        Assert.True(File.Exists(Path.Combine(Root, "src", "B", "中", "a.txt")));
+    }
+
+    [Fact]
+    public async Task リセットを始められなければ_ファイルも設定も元のまま()
+    {
+        var asset = await Register("A");
+        Directory.CreateDirectory(Path.Combine(Data, "reset.json.tmp")); // 印を書けない
+        await Assert.ThrowsAsync<LibraryException>(() => LibraryReset.StartAsync(Data, _library, deleteFiles: true));
+        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+        Reopen();
+        Assert.False(LibraryReset.Finish(Data));
+        Assert.Single(_library.Store.GetAssets());
+    }
+
+    [Fact]
+    public async Task 使用中のアセットがあれば_リセットで何も消さない()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Linuxでは、使用中でもフォルダの名前を変えられる
+        var (a, b) = (await Register("A"), await Register("B"));
+        using (File.OpenRead(Path.Combine(_library.Files.GetRoot(b), "空.txt")))
+            Assert.Contains("使用中", (await Assert.ThrowsAsync<LibraryException>(() => LibraryReset.StartAsync(Data, _library, deleteFiles: true))).Message);
+        Assert.Equal(2, (await _library.Files.ListAsync(a)).Count);
+        Assert.Equal(2, (await _library.Files.ListAsync(b)).Count);
+        Assert.False(File.Exists(Path.Combine(Data, "reset.json")));
+    }
+
+    [Fact]
+    public async Task ファイルを消している途中で終了しても_次の起動でリセットを終える()
+    {
+        var asset = await Register("A");
+        await _library.MoveFilesAsync(New);
+        Directory.Move(_library.Files.GetRoot(asset), Path.Combine(New, ".deleting-" + asset.Id));
+        _library.Dispose();
+        WriteResetMark(New);
+        Assert.True(LibraryReset.Finish(Data));
+        await WaitForResetEnd();
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(Root, "drive")));
+        _library = new AssetLibrary(Data);
+        Assert.Empty(_library.Store.GetAssets());
+    }
+
+    [Fact]
+    public async Task リセットの残りのファイルを消す前にまた終了しても_新しい登録を残して続ける()
+    {
+        _library.Dispose();
+        var remains = Directory.CreateDirectory(Path.Combine(New, ".deleting-" + Guid.NewGuid())).FullName;
+        File.WriteAllText(Path.Combine(remains, "a.txt"), "a");
+        WriteResetMark(New, dataDeleted: true);
+        _library = new AssetLibrary(Data);
+        await Register("リセットの後に登録");
+        _library.Dispose();
+
+        Assert.False(LibraryReset.Finish(Data));
+        await WaitForResetEnd();
+        Assert.False(Directory.Exists(remains));
+        _library = new AssetLibrary(Data);
+        Assert.Single(_library.Store.GetAssets());
+    }
+
+    [Fact]
+    public async Task リセットの印が壊れていれば_何も消さない()
+    {
+        await Register("A");
+        _library.Dispose();
+        File.WriteAllText(Path.Combine(Data, "reset.json"), "");
+        Assert.False(LibraryReset.Finish(Data));
+        Assert.False(File.Exists(Path.Combine(Data, "reset.json")));
+        _library = new AssetLibrary(Data);
+        Assert.Single(_library.Store.GetAssets());
+    }
+
+    private void WriteResetMark(string deletingFrom, bool dataDeleted = false) =>
+        File.WriteAllText(Path.Combine(Data, "reset.json"), System.Text.Json.JsonSerializer.Serialize(new { DeletingFrom = deletingFrom, DataDeleted = dataDeleted }));
+
+    // 残りのファイルは裏で消し、終わると印も消える
+    private async Task WaitForResetEnd()
+    {
+        for (var i = 0; i < 200 && File.Exists(Path.Combine(Data, "reset.json")); i++) await Task.Delay(50);
+        Assert.False(File.Exists(Path.Combine(Data, "reset.json")));
     }
 }

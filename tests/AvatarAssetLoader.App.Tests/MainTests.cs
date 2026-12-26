@@ -80,4 +80,41 @@ public class MainTests : AppTest
         Assert.Single(main.VisibleAssets);
         Assert.Equal(AssetFolderMover.TargetIn(Path.Combine(Root, "new")), StorageSettings.Load(Path.Combine(DataFolder, "storage.json")).AssetsFolder);
     });
+
+    [Fact]
+    public Task リセットは_決めた言葉を入力したときだけ始まる() => OnUi(async () =>
+    {
+        using var main = new MainViewModel(Shell, DataFolder, Log);
+        main.OpenSettingsCommand.Execute(null);
+        main.Settings!.OpenResetCommand.Execute(null);
+        var reset = main.Reset!;
+        Assert.False(reset.DeleteFiles);
+        Assert.False(reset.ResetCommand.CanExecute(null));
+        reset.Confirmation = "rese";
+        Assert.False(reset.ResetCommand.CanExecute(null));
+        Assert.False(main.ConfirmTop()); // Enterでは始めない
+        Assert.True(main.CancelTop());
+        Assert.Null(main.Reset);
+        Assert.NotNull(main.Settings);
+
+        main.OpenResetCommand.Execute(null);
+        Assert.Equal("", main.Reset!.Confirmation);
+        main.Reset.Confirmation = " Reset ";
+        await main.Reset.ResetCommand.ExecuteAsync(null);
+        Assert.True(Shell.Restarted);
+        Assert.True(File.Exists(Path.Combine(DataFolder, "reset.json")));
+    });
+
+    [Fact]
+    public Task リセットを始められなければ_理由を出してやり直せる() => OnUi(async () =>
+    {
+        using var main = new MainViewModel(Shell, DataFolder, Log);
+        Directory.CreateDirectory(Path.Combine(DataFolder, "reset.json.tmp"));
+        main.OpenResetCommand.Execute(null);
+        main.Reset!.Confirmation = "reset";
+        await main.Reset.ResetCommand.ExecuteAsync(null);
+        Assert.Contains("始められませんでした", main.Reset.Error);
+        Assert.False(Shell.Restarted);
+        Assert.True(main.Reset.ResetCommand.CanExecute(null));
+    });
 }
