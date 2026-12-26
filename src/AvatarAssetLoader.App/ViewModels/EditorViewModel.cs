@@ -225,12 +225,12 @@ public sealed partial class EditorViewModel : ObservableObject
     private async Task SearchBooth()
     {
         var words = SearchWords;
-        if (words.Length == 0) BoothMessage = "検索する名前を入力してください。";
+        if (words.Length == 0) BoothMessage = "検索する商品名を入力してください。";
         else if (await _shell.OpenUrlAsync(BoothLink.SearchPage(words))) BoothMessage = "検索結果をブラウザで開きました。商品ページのURLを貼り付けてください。";
         else
         {
             _log.Warning("Failed to open the browser.");
-            BoothMessage = "ブラウザを開けませんでした。お手数ですが、BOOTHで商品を探してURLを貼り付けてください。";
+            BoothMessage = "ブラウザを開けませんでした。BOOTHで商品を検索し、商品ページのURLを貼り付けてください。";
         }
     }
 
@@ -298,7 +298,7 @@ public sealed partial class EditorViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(_automaticSearch))
         {
             IsAutoFailed = true;
-            BoothMessage = "検索する名前を入力してください。";
+            BoothMessage = "検索する商品名を入力してください。";
             return;
         }
         _searchCancel = new CancellationTokenSource();
@@ -626,9 +626,9 @@ public sealed partial class EditorViewModel : ObservableObject
         AvatarNote = (named, listed) switch
         {
             (0, 0) => "",
-            (0, _) => $"商品ページから、対応アバターを{listed}件選びました！",
-            (_, 0) => $"ファイル名から、対応アバターを{named}件選びました！",
-            _ => $"ファイル名と商品ページから、対応アバターを{named + listed}件選びました！",
+            (0, _) => $"商品ページから対応アバターを{listed}件選択しました！",
+            (_, 0) => $"ファイル名から対応アバターを{named}件選択しました！",
+            _ => $"ファイル名と商品ページから対応アバターを{named + listed}件選択しました！",
         };
     }
 
@@ -775,7 +775,7 @@ public sealed partial class EditorViewModel : ObservableObject
             _log.Info($"Asset registered. title=\"{info.Title}\" storage={mode}");
             if (warnings.Count > 0) _log.Warning($"Some files were not imported as is. title=\"{info.Title}\" count={warnings.Count}");
             await WaitImageAsync(cts.Token);
-            _closed(asset.Id, warnings.Count == 0 ? "登録しました！" : $"登録しましたが、次のものは確認が必要です。\n{string.Join("\n", warnings)}");
+            _closed(asset.Id, warnings.Count == 0 ? "登録しました！" : $"登録しました。以下の点をご確認ください。\n{string.Join("\n", warnings)}");
         }
         catch (OperationCanceledException)
         {
@@ -840,7 +840,7 @@ public sealed partial class EditorViewModel : ObservableObject
         if (Category is null) return "カテゴリを選んでください。";
         if (Category == LibraryStore.All || (IsAvatar ? AvatarName.Trim() == LibraryStore.All : Avatars.Any(a => a.IsChecked && a.Name == LibraryStore.All)))
             return $"「{LibraryStore.All}」はカテゴリとアバターの名前に使えません。別の名前を入力してください。";
-        if (IsAvatar && AvatarName.Trim().Length == 0) return "アバター名を入力してください。衣装などの対応アバターを選ぶときに使います。";
+        if (IsAvatar && AvatarName.Trim().Length == 0) return "対応アバターの一覧に表示する名前を入力してください。";
         if (BoothId.Trim().Length == 0) return null;
         if (BoothLink.ParseId(BoothId) is not { } id) return "BOOTHの商品ページのURLか、商品ID（数字）を入力してください。";
         boothId = id;
