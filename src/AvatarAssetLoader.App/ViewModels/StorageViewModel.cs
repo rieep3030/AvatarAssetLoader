@@ -161,7 +161,7 @@ public sealed partial class StorageViewModel : ObservableObject
     private void KeepOld()
     {
         _log.Info($"Old files kept. path=\"{_oldFolder}\"");
-        _closed($"保存場所を変更しました！ 元のファイルの場所: {_oldFolder}");
+        _closed($"保存場所を変更しました！ 元のファイルは次の場所に残っています: {_oldFolder}");
     }
 
     /// <summary>移動中なら中止し、そうでなければ閉じる。</summary>

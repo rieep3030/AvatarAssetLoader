@@ -133,8 +133,8 @@
                 <MenuItem Header="アセット名 昇順" Tag="title-asc" Click="OnSortClick" />
                 <MenuItem Header="アセット名 降順" Tag="title-desc" Click="OnSortClick" />
                 <Separator />
-                <MenuItem Header="作者名 昇順" Tag="shop-asc" Click="OnSortClick" />
-                <MenuItem Header="作者名 降順" Tag="shop-desc" Click="OnSortClick" />
+                <MenuItem Header="ショップ名 昇順" Tag="shop-asc" Click="OnSortClick" />
+                <MenuItem Header="ショップ名 降順" Tag="shop-desc" Click="OnSortClick" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -236,8 +236,8 @@
                     <Binding Path="IsMissing" /><Binding Path="SelectedAsset.IsReference" FallbackValue="False" />
                   </MultiBinding>
                 </WrapPanel.IsVisible>
-                <Button Content="移動先のフォルダを選ぶ" Command="{Binding RelocateToFolderCommand}" />
-                <Button Content="移動先のファイルを選ぶ" Command="{Binding RelocateToFileCommand}" />
+                <Button Content="参照先のフォルダを選ぶ" Command="{Binding RelocateToFolderCommand}" />
+                <Button Content="参照先のファイルを選ぶ" Command="{Binding RelocateToFileCommand}" />
               </WrapPanel>
             </StackPanel>
             <StackPanel DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem" Spacing="16">

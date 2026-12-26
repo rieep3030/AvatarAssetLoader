@@ -19,7 +19,7 @@ public sealed record QueueItem(UnityPackage Package)
 public sealed partial class Destination(UnityProject? project) : ObservableObject
 {
     public UnityProject? Project { get; } = project;
-    public string Label => Project is null ? "関連付けで開く（Unityを1つだけ起動中）" : $"{Project.Name}　（Unity {Project.Version}）";
+    public string Label => Project is null ? "関連付けで開く（Unityの単独起動時）" : $"{Project.Name}　（Unity {Project.Version}）";
 
     /// <summary>読み上げに使う名前。</summary>
     public string SpokenLabel => IsRunning ? $"{Label}、起動中" : Label;
@@ -491,7 +491,7 @@ public sealed partial class ImportViewModel : ObservableObject
                 return "Unityで開きました！";
             }
             _log.Warning("Failed to open the package with the associated app.");
-            return "ファイルを開けませんでした。.unitypackageの関連付けを確認してください。";
+            return "ファイルを開けませんでした。拡張子 .unitypackage の関連付けを確認してください。";
         }
 
         Message = "Unityの応答を待っています…";

@@ -27,7 +27,7 @@ public sealed class StorageSettings
         {
             var steps = File.Exists(filePath + ".bak")
                 ? (File.Exists(filePath) ? "storage.jsonを削除し、" : "") + "同じフォルダのstorage.json.bakの名前をstorage.jsonに変えてから、もう一度起動してください。"
-                : "保存場所を変えたことがなければ、このファイルを削除してから、もう一度起動してください。変えたことがある場合は、削除すると登録済みのファイルが見つからなくなります。";
+                : "保存場所を変更したことがある場合は、このファイルを削除しないでください。登録済みのファイルを参照できなくなります。保存場所を変更したことがない場合のみ、このファイルを削除してアプリを再起動してください。";
             throw new LibraryException($"保存場所の設定を読み取れません。\n{filePath}\n\n{steps}", ex);
         }
     }
