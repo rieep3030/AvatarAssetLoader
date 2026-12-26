@@ -216,13 +216,24 @@ public sealed class AssetFileStore(string assetsFolder)
             if (ex is IOException or UnauthorizedAccessException) throw new LibraryException($"アセットのファイルを削除できませんでした。Unityなどで使用中でないか確認してください。（{ex.Message}）", ex);
             throw;
         }
-        if (!Directory.Exists(assetsFolder)) return;
-        foreach (var prefix in new[] { DeletingPrefix, StagingPrefix, ConflictPrefix })
-            foreach (var folder in Directory.GetDirectories(assetsFolder, prefix + "*")) TryDelete(folder);
-        DeleteIfEmpty(assetsFolder);
-        if (Path.GetDirectoryName(assetsFolder) is { } parent && Path.GetFileName(parent) == "AvatarAssetLoader") DeleteIfEmpty(parent); // 保存場所を変えたときに作ったもの
+        DeleteRemains();
 
         static bool IsAsset(string folder) => Guid.TryParseExact(Path.GetFileName(folder), "D", out _);
+    });
+
+    /// <summary>削除中や取り込み途中のフォルダをすべて消す。使っている保存場所には、DeleteAbandonedを使う。</summary>
+    /// <returns>消し終えたらtrue。使用中のものが残ったか、ドライブがつながっていなければfalse。</returns>
+    internal bool DeleteRemains()
+    {
+        if (!IsDriveReady) return false;
+        if (!Directory.Exists(assetsFolder)) return true;
+        foreach (var folder in Remains()) TryDelete(folder);
+        if (Remains().Any()) return false;
+        DeleteIfEmpty(assetsFolder);
+        if (Path.GetDirectoryName(assetsFolder) is { } parent && Path.GetFileName(parent) == "AvatarAssetLoader") DeleteIfEmpty(parent); // 保存場所を変えたときに作ったもの
+        return true;
+
+        IEnumerable<string> Remains() => new[] { DeletingPrefix, StagingPrefix, ConflictPrefix }.SelectMany(prefix => Directory.GetDirectories(assetsFolder, prefix + "*"));
         static void DeleteIfEmpty(string folder)
         {
             try
@@ -234,7 +245,7 @@ public sealed class AssetFileStore(string assetsFolder)
                 // 空のフォルダが残るだけで、支障はない
             }
         }
-    });
+    }
 
     /// <summary>どの登録とも結び付かないフォルダ。登録の途中で強制終了すると残ることがある。</summary>
     public IReadOnlyList<string> FindUnregistered(IEnumerable<Asset> assets)

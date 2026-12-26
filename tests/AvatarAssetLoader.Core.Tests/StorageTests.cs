@@ -498,7 +498,11 @@ public class StorageTests : TempFolder
         Assert.False(AssetLibrary.MoveOldData(old, renamed));
         Assert.False(Directory.Exists(renamed));
 
-        using (var library = new AssetLibrary(old)) library.Store.AddCategory("自作");
+        using (var library = new AssetLibrary(old))
+        {
+            library.Store.AddCategory("自作");
+            library.Cleanup.Wait(); // 裏で中を調べている間は、Windowsではフォルダを移せない
+        }
         Directory.CreateDirectory(Path.Combine(old, "assets"));
         File.WriteAllText(Path.Combine(old, "assets", "a.txt"), "x");
         new StorageSettings { AssetsFolder = Path.Combine(old, "assets") }.Save(Path.Combine(old, "storage.json"));
@@ -591,6 +595,7 @@ public class StorageTests : TempFolder
         Assert.Equal([Path.Combine(Root, "drive", "ほか.txt")], Directory.GetFileSystemEntries(Path.Combine(Root, "drive")));
         _library.Dispose();
         Assert.True(LibraryReset.Finish(Data));
+        await WaitForResetEnd();
 
         _library = new AssetLibrary(Data);
         Assert.Equal(Old, _library.Files.Folder);
@@ -628,11 +633,51 @@ public class StorageTests : TempFolder
         await _library.MoveFilesAsync(New);
         Directory.Move(_library.Files.GetRoot(asset), Path.Combine(New, ".deleting-" + asset.Id));
         _library.Dispose();
-        File.WriteAllText(Path.Combine(Data, "reset.json"), System.Text.Json.JsonSerializer.Serialize(New));
+        WriteResetMark(New);
         Assert.True(LibraryReset.Finish(Data));
-        for (var i = 0; i < 200 && Leftovers.Length > 0; i++) await Task.Delay(50);
-        Assert.Empty(Leftovers);
+        await WaitForResetEnd();
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(Root, "drive")));
         _library = new AssetLibrary(Data);
         Assert.Empty(_library.Store.GetAssets());
+    }
+
+    [Fact]
+    public async Task リセットの残りのファイルを消す前にまた終了しても_新しい登録を残して続ける()
+    {
+        _library.Dispose();
+        var remains = Directory.CreateDirectory(Path.Combine(New, ".deleting-" + Guid.NewGuid())).FullName;
+        File.WriteAllText(Path.Combine(remains, "a.txt"), "a");
+        WriteResetMark(New, dataDeleted: true);
+        _library = new AssetLibrary(Data);
+        await Register("リセットの後に登録");
+        _library.Dispose();
+
+        Assert.False(LibraryReset.Finish(Data));
+        await WaitForResetEnd();
+        Assert.False(Directory.Exists(remains));
+        _library = new AssetLibrary(Data);
+        Assert.Single(_library.Store.GetAssets());
+    }
+
+    [Fact]
+    public async Task リセットの印が壊れていれば_何も消さない()
+    {
+        await Register("A");
+        _library.Dispose();
+        File.WriteAllText(Path.Combine(Data, "reset.json"), "");
+        Assert.False(LibraryReset.Finish(Data));
+        Assert.False(File.Exists(Path.Combine(Data, "reset.json")));
+        _library = new AssetLibrary(Data);
+        Assert.Single(_library.Store.GetAssets());
+    }
+
+    private void WriteResetMark(string deletingFrom, bool dataDeleted = false) =>
+        File.WriteAllText(Path.Combine(Data, "reset.json"), System.Text.Json.JsonSerializer.Serialize(new { DeletingFrom = deletingFrom, DataDeleted = dataDeleted }));
+
+    // 残りのファイルは裏で消し、終わると印も消える
+    private async Task WaitForResetEnd()
+    {
+        for (var i = 0; i < 200 && File.Exists(Path.Combine(Data, "reset.json")); i++) await Task.Delay(50);
+        Assert.False(File.Exists(Path.Combine(Data, "reset.json")));
     }
 }
