@@ -60,6 +60,40 @@ public class StorageTests : TempFolder
         Assert.Equal(2, Directory.GetDirectories(New).Length);
     }
 
+    /// <summary>実機確認表の93。Windowsが自分のPCに用意している共有（<c>\\localhost\C$</c>）を、ネットワーク上の場所の代わりに使う。</summary>
+    [Fact]
+    public async Task ネットワーク上の場所にも_フォルダと圧縮ファイルを登録できる()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var share = $@"\\localhost\{Root[0]}$\{Path.GetRelativePath(Path.GetPathRoot(Root)!, Root)}";
+        if (!Directory.Exists(share) && Environment.GetEnvironmentVariable("CI") is null) return; // 共有を使うには管理者の権限がいる
+
+        var before = await Register("コート");
+        var target = AssetFolderMover.TargetIn(Path.Combine(share, "drive"));
+        Assert.Null(ArchiveExtractor.GetFreeSpace(target));
+        await _library.MoveFilesAsync(target);
+        Reopen();
+        Assert.Equal(target, _library.Files.Folder);
+
+        var folder = await Register("帽子");
+        var zip = Path.Combine(Root, "靴.zip");
+        System.IO.Compression.ZipFile.CreateFromDirectory(Path.Combine(Root, "src", "帽子"), zip);
+        var (archive, warnings) = await _library.RegisterAsync(zip, StorageMode.Copy, new AssetInfo { Title = "靴", Category = "衣装" });
+        Assert.Empty(warnings);
+
+        foreach (var (asset, text) in new[] { (before, "コート"), (folder, "帽子"), (archive, "帽子") })
+        {
+            var files = await _library.Files.ListAsync(asset);
+            Assert.Equal(2, files.Count);
+            Assert.All(files, f => Assert.StartsWith(@"\\localhost\", f.FullPath));
+            Assert.Equal(text, File.ReadAllText(files.Single(f => f.Name == "a.txt").FullPath));
+        }
+
+        await _library.Delete(folder);
+        await _library.Delete(archive);
+        Assert.Equal(2, Leftovers.Length); // 移したコートだけが残る
+    }
+
     [Fact]
     public async Task 元の削除は_コピー後に変わったものと増えたものを残す()
     {
