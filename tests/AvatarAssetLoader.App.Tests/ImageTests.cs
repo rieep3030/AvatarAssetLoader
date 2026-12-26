@@ -58,7 +58,7 @@ public class ImageTests : AppTest
 
         using var image = AssetItem.LoadImage(data.ToArray());
         using var saved = new MemoryStream();
-        image!.Save(saved);
+        image!.Save(saved, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
         using var result = SKBitmap.Decode(saved.ToArray());
 
         var color = result.GetPixel(100, 100);
