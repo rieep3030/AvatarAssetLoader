@@ -92,11 +92,13 @@ public sealed partial class StorageViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanMove))]
     private async Task Move()
     {
-        if (!_allowMissing && _library.CountMissing() is > 0 and var missing && Directory.Exists(Current))
+        if (!_allowMissing && _library.CountMissing() is > 0 and var missing && _library.Files.IsDriveReady)
         {
             _allowMissing = true;
             _log.Warning($"Some assets are missing. count={missing}");
-            Error = $"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどに保存している場合は、つながっているか確認してください。見つからないまま続ける場合は、もう一度「移動する」を押してください。";
+            Error = !Directory.Exists(Current)
+                ? $"現在の保存場所のフォルダが見つかりません。フォルダの移動や名前の変更をした場合は、元に戻してからやり直してください。見つからないまま続ける場合は、もう一度「移動する」を押してください。アセット{missing}件の登録は残りますが、ファイルは移りません。"
+                : $"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどに保存している場合は、つながっているか確認してください。見つからないまま続ける場合は、もう一度「移動する」を押してください。";
             return;
         }
         using var cts = _running = new CancellationTokenSource();

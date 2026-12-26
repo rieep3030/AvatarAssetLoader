@@ -180,16 +180,35 @@ public class StorageTests : TempFolder
     }
 
     [Fact]
-    public async Task 元の場所が見つからないときは_登録があれば切り替えない()
+    public async Task 元のフォルダが消えていたら_確認した場合だけ切り替える()
     {
         var asset = await Register("A");
         Directory.Move(Old, Old + "-外した");
-        Assert.Contains("見つかりません", (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New))).Message);
+        Assert.Contains("1件", (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New))).Message);
+        Assert.Equal(Old, _library.Files.Folder);
         Assert.Empty(Leftovers);
 
-        Directory.Move(Old + "-外した", Old);
+        Assert.Empty(await _library.MoveFilesAsync(New, allowMissing: true));
         Reopen();
-        Assert.Equal(2, (await _library.Files.ListAsync(asset)).Count);
+        Assert.Equal(New, _library.Files.Folder);
+        Assert.Equal(asset.Id, Assert.Single(_library.Store.GetAssets()).Id);
+        var added = await Register("B");
+        Assert.Equal(2, (await _library.Files.ListAsync(added)).Count);
+    }
+
+    [Fact]
+    public async Task ドライブが見つからなければ_確認しても切り替えない()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Linuxには、つながっていないドライブがない
+        await Register("A");
+        var letter = Enumerable.Range('D', 23).Select(c => (char)c).First(c => !Directory.Exists($@"{c}:\"));
+        var missing = $@"{letter}:\AvatarAssetLoader\assets";
+        new StorageSettings { AssetsFolder = missing }.Save(Path.Combine(Data, "storage.json"));
+        Reopen();
+        Assert.False(_library.Files.IsDriveReady);
+        Assert.Contains("ドライブ", (await Assert.ThrowsAsync<LibraryException>(() => _library.MoveFilesAsync(New, allowMissing: true))).Message);
+        Assert.Equal(missing, _library.Files.Folder);
+        Assert.Empty(Leftovers);
     }
 
     [Fact]
