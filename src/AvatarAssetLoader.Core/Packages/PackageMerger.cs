@@ -22,9 +22,9 @@ public static class PackageMerger
     private static void CheckUnchanged(UnityPackage package)
     {
         var now = new FileInfo(package.FilePath);
-        if (!now.Exists) throw new PackageException($"「{package.Name}」が見つかりません。移動や削除をしていないか確認して、リストに入れ直してください。");
+        if (!now.Exists) throw new PackageException($"「{package.Name}」が見つかりません。ファイルの場所を確認し、リストに追加し直してください。");
         if (now.Length != package.Length || now.LastWriteTimeUtc != package.LastWriteTimeUtc)
-            throw new PackageException($"「{package.Name}」が途中で変更されたようです。リストに入れ直してください。");
+            throw new PackageException($"「{package.Name}」が変更されました。リストに追加し直してください。");
     }
 
     private static string Merge(MergePlan plan, string outputFolder, CancellationToken ct)

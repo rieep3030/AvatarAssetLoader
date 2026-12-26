@@ -19,7 +19,7 @@ public sealed record QueueItem(UnityPackage Package)
 public sealed partial class Destination(UnityProject? project) : ObservableObject
 {
     public UnityProject? Project { get; } = project;
-    public string Label => Project is null ? "関連付けで開く（Unityが1つのとき）" : $"{Project.Name}　（Unity {Project.Version}）";
+    public string Label => Project is null ? "関連付けで開く（Unityを1つだけ起動中）" : $"{Project.Name}　（Unity {Project.Version}）";
 
     /// <summary>読み上げに使う名前。</summary>
     public string SpokenLabel => IsRunning ? $"{Label}、起動中" : Label;
@@ -135,7 +135,7 @@ public sealed partial class ImportViewModel : ObservableObject
     {
         if (!IsBusy) return AddNowAsync(paths);
         _waiting.AddRange(paths);
-        WaitingNote = $"今の処理が終わったら、{_waiting.Count}件のファイルを追加します。";
+        WaitingNote = $"処理が完了すると、{_waiting.Count}件のファイルを追加します。";
         _log.Info($"Packages are waiting for the current operation. count={_waiting.Count}");
         return Task.CompletedTask;
     }
@@ -165,7 +165,7 @@ public sealed partial class ImportViewModel : ObservableObject
             if (!path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
             {
                 _log.Warning($"Not a unitypackage. file=\"{Path.GetFileName(path)}\"");
-                errors.Add($"「{Path.GetFileName(path)}」はunitypackageではないので、追加しませんでした。");
+                errors.Add($"「{Path.GetFileName(path)}」は.unitypackageファイルではないため、追加できません。");
                 return;
             }
             try
@@ -232,8 +232,8 @@ public sealed partial class ImportViewModel : ObservableObject
         Conflicts.Clear();
         foreach (var c in _plan?.Conflicts ?? [])
         {
-            var reason = c.Kind == ConflictKind.DifferentContent ? "同じアセットで内容か保存先が違います" : "別のアセットが同じ保存先を使います";
-            Conflicts.Add($"{c.Path}\n{reason}（{string.Join("、", c.Packages)}）→ {c.Winner} を使います");
+            var reason = c.Kind == ConflictKind.DifferentContent ? "同じアセットの内容または保存先が異なります" : "異なるアセットの保存先が重複しています";
+            Conflicts.Add($"{c.Path}\n{reason}（{string.Join("、", c.Packages)}）→ {c.Winner} を優先します");
         }
 
         Notices.Clear();
@@ -335,13 +335,13 @@ public sealed partial class ImportViewModel : ObservableObject
     {
         if (SelectedDestination is null)
         {
-            Connection = "Unityが複数開いています。読み込み先を選んでください。";
+            Connection = "Unityが複数起動しています。読み込み先を選んでください。";
             CanInstall = CanUninstall = false;
             return;
         }
         if (SelectedDestination.Project is not { } project)
         {
-            Connection = "Windowsが選んだUnityで開きます。複数開いている場合は、別のプロジェクトに入ることがあります。";
+            Connection = "Windowsで関連付けられたUnityで開きます。Unityを複数起動していると、意図しないプロジェクトに読み込まれる場合があります。";
             CanInstall = CanUninstall = false;
             return;
         }
@@ -355,7 +355,7 @@ public sealed partial class ImportViewModel : ObservableObject
                 BridgeState.NotInstalled when _settings.IsExcluded(project) => "連携スクリプトを取り外したプロジェクトです。自動では追加しません。",
                 BridgeState.NotInstalled => "連携スクリプトはまだ追加されていません。読み込むときに追加できます。",
                 BridgeState.Outdated => "連携スクリプトの更新が必要です。読み込むときに更新できます。",
-                _ => _bridge.IsConnected(project) ? "接続済み" : "Unityに接続できていません。プロジェクトを開いてください。すでに開いているときは、Unityの画面を一度クリックしてみてください。",
+                _ => _bridge.IsConnected(project) ? "接続済み" : "Unityに接続できません。プロジェクトを開いてください。すでに開いている場合は、Unityのウィンドウを一度クリックしてください。",
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -372,7 +372,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (UnityProject.TryOpen(folder) is not { } project)
         {
             _log.Warning($"Not a Unity project. path=\"{folder}\"");
-            Message = "Unityプロジェクトではありません。AssetsとProjectSettingsが入っているフォルダを選んでください。";
+            Message = "Unityプロジェクトではありません。AssetsとProjectSettingsの両方を含むフォルダを選んでください。";
             return;
         }
 
@@ -401,7 +401,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (!TrySaveProjects()) Message = NotSaved;
     }
 
-    private const string NotSaved = "一覧を保存できませんでした。変更は、アプリを閉じるまで有効です。";
+    private const string NotSaved = "プロジェクト一覧を保存できませんでした。変更はアプリを終了するまで有効です。";
 
     private bool TrySaveProjects()
     {
@@ -491,7 +491,7 @@ public sealed partial class ImportViewModel : ObservableObject
                 return "Unityで開きました！";
             }
             _log.Warning("Failed to open the package with the associated app.");
-            return "開けませんでした。unitypackageの関連付けを確認してください。";
+            return "ファイルを開けませんでした。.unitypackageの関連付けを確認してください。";
         }
 
         Message = "Unityの応答を待っています…";
@@ -500,9 +500,9 @@ public sealed partial class ImportViewModel : ObservableObject
         else _log.Warning($"Package was not opened in Unity. result={result} project=\"{project.Name}\"");
         return result switch
         {
-            SendResult.Opened => $"{project.Name} に送りました！ Unityのインポート画面で内容を確認してください。",
-            SendResult.FileNotFound => "Unityがファイルを見つけられませんでした。ファイルを移動していないか確認して、もう一度お試しください。",
-            SendResult.Unconfirmed => $"{project.Name} に送りましたが、結果を確認できませんでした。Unityにインポート画面が出ているか確認してください。",
+            SendResult.Opened => $"「{project.Name}」に送信しました！ Unityのインポート画面で内容を確認してください。",
+            SendResult.FileNotFound => "Unityでファイルが見つかりませんでした。ファイルを移動していないか確認して、もう一度お試しください。",
+            SendResult.Unconfirmed => $"「{project.Name}」に送信しましたが、結果を取得できませんでした。Unityのインポート画面が表示されているか確認してください。",
             _ => "Unityから応答がなかったため、中止しました。再生中やコンパイル中でないか確認して、もう一度お試しください。",
         };
     });
@@ -511,7 +511,7 @@ public sealed partial class ImportViewModel : ObservableObject
     /// <returns>読み込めない理由。接続できればnull。</returns>
     private async Task<string?> ConnectAsync(UnityProject project, Destination destination, CancellationToken ct)
     {
-        const string useDrag = "「ドラッグで渡す」なら、このまま読み込めます。";
+        const string useDrag = "「ドラッグで渡す」からも読み込めます。";
 
         var state = _bridge.GetState(project);
         if (state == BridgeState.Installed && _bridge.IsConnected(project)) return null;
@@ -544,7 +544,7 @@ public sealed partial class ImportViewModel : ObservableObject
         UnityBridge.BringToFront(pid);
         if (await _bridge.WaitForConnectionAsync(project, _connectTimeout, ct)) return null;
         _log.Warning($"Import stopped. Unity did not load the bridge script. project=\"{project.Name}\"");
-        return $"Unityが連携スクリプトを読み込みませんでした。UnityのConsoleに赤いエラーがないか確認してください。{useDrag}";
+        return $"連携スクリプトの読み込みを確認できませんでした。UnityのConsoleでエラーを確認してください。{useDrag}";
     }
 
     private async Task<bool> AskInstallAsync(UnityProject project, BridgeState state, CancellationToken ct)
@@ -552,8 +552,8 @@ public sealed partial class ImportViewModel : ObservableObject
         _answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         RememberAnswer = false;
         InstallQuestion = state == BridgeState.Outdated
-            ? $"{project.Name} の連携スクリプトを新しいバージョンに更新しますか？"
-            : $"{project.Name} に連携スクリプトを追加しますか？";
+            ? $"「{project.Name}」の連携スクリプトを更新しますか？"
+            : $"「{project.Name}」に連携スクリプトを追加しますか？";
         try
         {
             var yes = await _answer.Task.WaitAsync(ct);
