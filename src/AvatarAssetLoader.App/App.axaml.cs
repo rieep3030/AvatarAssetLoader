@@ -117,7 +117,7 @@ public class App : Application
         {
             if (!OperatingSystem.IsWindows() || Interlocked.Exchange(ref _shown, 1) != 0) return;
             const uint errorIcon = 0x10, foreground = 0x10000;
-            _ = MessageBoxW(0, $"問題が発生したため、AvatarAssetLoaderを終了します。\n\n原因の記録: {logFolder}", "AvatarAssetLoader", errorIcon | foreground);
+            _ = MessageBoxW(0, $"問題が発生したため、AvatarAssetLoaderを終了します。\n\nエラーログの保存先: {logFolder}", "AvatarAssetLoader", errorIcon | foreground);
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -134,7 +134,7 @@ public class App : Application
         {
             Margin = new Thickness(24),
             TextWrapping = TextWrapping.Wrap,
-            Text = $"データを開けなかったため、アプリを起動できませんでした。\n\n{message}\n\nデータの場所: {dataFolder}",
+            Text = $"データを開けなかったため、アプリを起動できませんでした。\n\n{message}\n\nデータの保存先: {dataFolder}",
         },
     };
 }
