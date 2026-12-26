@@ -331,5 +331,6 @@ public class RegisterTests : AppTest
         public Task<bool> OpenFolderAsync(string path) => Task.FromResult(true);
         public Task<bool> OpenUrlAsync(Uri url) => Task.FromResult(true);
         public void Exit() { }
+        public void Restart() { }
     }
 }

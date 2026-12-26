@@ -44,9 +44,22 @@ public class App : Application
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
+            bool reset;
+            try
+            {
+                reset = LibraryReset.Finish(dataFolder); // ログも消すため、記録を始める前に行う
+            }
+            catch (LibraryException ex)
+            {
+                new AppLog(dataFolder).Fatal("Failed to finish the reset.", ex);
+                desktop.MainWindow = StartupError(dataFolder, ex.Message);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
             var log = new AppLog(dataFolder);
             LogUnhandled(log);
             log.Info($"App started. version={Version} os=\"{Environment.OSVersion}\"");
+            if (reset) log.Info("App data was reset.");
             if (moved) log.Info($"Data folder moved. from=\"{oldFolder}\" to=\"{dataFolder}\"");
             var window = new MainWindow();
             try
@@ -60,6 +73,7 @@ public class App : Application
                 {
                     var paths = SingleInstance.ExistingPaths(desktop.Args);
                     if (paths.Length > 0) main.Receive(paths);
+                    if (reset) main.Status = "リセットしました！";
                     _ = main.StartUpdateAsync();
                 };
             }

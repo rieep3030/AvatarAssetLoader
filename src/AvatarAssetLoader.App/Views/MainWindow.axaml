@@ -274,6 +274,43 @@
     <v:Fade Background="#99000000" Item="{Binding Manage}"><v:ManageDialog x:Name="ManageView" /></v:Fade>
     <v:Fade x:Name="SettingsFade" Item="{Binding Settings}"><v:SettingsDialog x:Name="SettingsView" /></v:Fade>
     <v:Fade Background="#99000000" Item="{Binding Storage}"><v:StorageDialog x:Name="StorageView" /></v:Fade>
+    <v:Fade Background="#99000000" Item="{Binding Reset}">
+      <Border x:Name="ResetView" x:DataType="vm:ResetViewModel" Classes="dialog" Width="560">
+        <Panel>
+        <StackPanel Spacing="14">
+          <TextBlock Classes="title" Text="アプリをリセットしますか？" />
+          <TextBlock Text="次のデータを削除して、初めて起動したときの状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
+          <StackPanel Spacing="4" Margin="4,0,0,0">
+            <TextBlock Text="{Binding LibraryText}" />
+            <TextBlock Text="・設定と、Unityプロジェクトの一覧" />
+            <TextBlock Text="・BOOTHから取得した商品情報と画像" />
+            <TextBlock Text="・デバッグログ" />
+          </StackPanel>
+          <StackPanel Spacing="2">
+            <CheckBox Content="{Binding FilesText}" IsChecked="{Binding DeleteFiles}" IsEnabled="{Binding IsNotBusy}" />
+            <TextBlock Classes="muted" Margin="28,0,0,0" Text="オフにすると、ファイルは保存場所に残ります。リセット後の一覧には出ません。" TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock Classes="muted" Text="参照で登録した元のファイルと、Unityに読み込んだものは削除しません。" TextWrapping="Wrap" />
+          <StackPanel Spacing="6">
+            <TextBlock Text="確認のため、「reset」と入力してください。" FontWeight="SemiBold" />
+            <TextBox Classes="initial" Text="{Binding Confirmation}" IsEnabled="{Binding IsNotBusy}" AutomationProperties.Name="確認のため、「reset」と入力してください。" />
+          </StackPanel>
+          <ContentControl Classes="warn" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
+          <StackPanel Spacing="6" IsVisible="{Binding IsBusy}">
+            <TextBlock Text="リセットしています…" />
+            <ProgressBar IsIndeterminate="True" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="キャンセル" Command="{Binding CancelCommand}" />
+            <Button Classes="danger" Content="リセットする" Command="{Binding ResetCommand}" />
+          </StackPanel>
+        </StackPanel>
+        <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding CancelCommand}">
+          <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+        </Button>
+        </Panel>
+      </Border>
+    </v:Fade>
     <v:Fade Background="#99000000" Item="{Binding DeleteTarget}">
       <Border x:Name="DeleteView" x:DataType="vm:AssetItem" Classes="dialog" Width="500">
         <Panel>

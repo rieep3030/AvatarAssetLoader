@@ -7,6 +7,7 @@ public sealed class AssetFileStore(string assetsFolder)
 {
     private const string StagingPrefix = ".staging-";
     private const string DeletingPrefix = ".deleting-";
+    private const string ConflictPrefix = "削除の途中-";
     private readonly HashSet<string> _keep = [];
     private const int MaxNesting = 3; // 圧縮ファイルの中の圧縮ファイルを、何段まで展開するか
 
@@ -177,7 +178,7 @@ public sealed class AssetFileStore(string assetsFolder)
     }
 
     // 消せなくても、次の起動でDeleteAbandonedが消す
-    private static void TryDelete(string folder)
+    internal static void TryDelete(string folder)
     {
         try
         {
@@ -187,6 +188,53 @@ public sealed class AssetFileStore(string assetsFolder)
         {
         }
     }
+
+    /// <summary>管理フォルダの実体を、登録と結び付かないものも含めてすべて消す。アプリが作ったものでなければ残す。</summary>
+    /// <param name="commit">消すと決まったときの処理。失敗したら実体を元に戻す。</param>
+    public Task DeleteAllAsync(Action commit) => Task.Run(() =>
+    {
+        ThrowIfNoDrive();
+        var renamed = new List<(string From, string To)>();
+        try
+        {
+            // 1件の削除と同じく、先に名前を変える。使用中のものがあれば、何も消さずに終わる
+            foreach (var folder in Directory.Exists(assetsFolder) ? Directory.GetDirectories(assetsFolder).Where(IsAsset) : [])
+            {
+                var deleting = Path.Combine(assetsFolder, DeletingPrefix + Path.GetFileName(folder));
+                Directory.Move(folder, deleting);
+                renamed.Add((folder, deleting));
+            }
+            commit();
+        }
+        catch (Exception ex)
+        {
+            foreach (var (from, to) in renamed)
+            {
+                try { Directory.Move(to, from); }
+                catch (Exception undo) when (undo is IOException or UnauthorizedAccessException) { } // 次の起動でRestoreDeletingが戻す
+            }
+            if (ex is IOException or UnauthorizedAccessException) throw new LibraryException($"アセットのファイルを削除できませんでした。Unityなどで使用中でないか確認してください。（{ex.Message}）", ex);
+            throw;
+        }
+        if (!Directory.Exists(assetsFolder)) return;
+        foreach (var prefix in new[] { DeletingPrefix, StagingPrefix, ConflictPrefix })
+            foreach (var folder in Directory.GetDirectories(assetsFolder, prefix + "*")) TryDelete(folder);
+        DeleteIfEmpty(assetsFolder);
+        if (Path.GetDirectoryName(assetsFolder) is { } parent && Path.GetFileName(parent) == "AvatarAssetLoader") DeleteIfEmpty(parent); // 保存場所を変えたときに作ったもの
+
+        static bool IsAsset(string folder) => Guid.TryParseExact(Path.GetFileName(folder), "D", out _);
+        static void DeleteIfEmpty(string folder)
+        {
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 空のフォルダが残るだけで、支障はない
+            }
+        }
+    });
 
     /// <summary>どの登録とも結び付かないフォルダ。登録の途中で強制終了すると残ることがある。</summary>
     public IReadOnlyList<string> FindUnregistered(IEnumerable<Asset> assets)
@@ -206,7 +254,7 @@ public sealed class AssetFileStore(string assetsFolder)
             try
             {
                 // 元の場所にもファイルがあれば、どちらが正しいか決められないため、両方残す
-                Directory.Move(deleting, Directory.Exists(CopyFolder(id)) ? Path.Combine(assetsFolder, $"削除の途中-{id}") : CopyFolder(id));
+                Directory.Move(deleting, Directory.Exists(CopyFolder(id)) ? Path.Combine(assetsFolder, ConflictPrefix + id) : CopyFolder(id));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

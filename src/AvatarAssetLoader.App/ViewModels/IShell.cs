@@ -10,4 +10,7 @@ public interface IShell
     Task<bool> OpenFolderAsync(string path);
     Task<bool> OpenUrlAsync(Uri url);
     void Exit();
+
+    /// <summary>アプリを閉じて、開き直す。</summary>
+    void Restart();
 }
