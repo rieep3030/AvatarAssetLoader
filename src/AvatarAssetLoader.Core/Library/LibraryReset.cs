@@ -35,7 +35,7 @@ public static class LibraryReset
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw new LibraryException($"リセットを始められませんでした。データは変わっていません。（{ex.Message}）", ex);
+                throw new LibraryException($"リセットを開始できませんでした。データは変更されていません。（{ex.Message}）", ex);
             }
         }
     }
@@ -84,7 +84,7 @@ public static class LibraryReset
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new LibraryException($"リセットを終えられませんでした。データの場所を開いているアプリを閉じて、もう一度起動してください。（{ex.Message}）", ex);
+            throw new LibraryException($"リセットを完了できませんでした。データフォルダを使用中のアプリを閉じてから、AvatarAssetLoaderを再起動してください。（{ex.Message}）", ex);
         }
     }
 

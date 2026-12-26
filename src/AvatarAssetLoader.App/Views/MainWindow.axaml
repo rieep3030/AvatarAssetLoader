@@ -279,18 +279,18 @@
         <Panel>
         <StackPanel Spacing="14">
           <TextBlock Classes="title" Text="アプリをリセットしますか？" />
-          <TextBlock Text="次のデータを削除して、初めて起動したときの状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
+          <TextBlock Text="次のデータを削除して、初期状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
           <StackPanel Spacing="4" Margin="4,0,0,0">
             <TextBlock Text="{Binding LibraryText}" />
-            <TextBlock Text="・設定と、Unityプロジェクトの一覧" />
+            <TextBlock Text="・アプリの設定とUnityプロジェクトの一覧" />
             <TextBlock Text="・BOOTHから取得した商品情報と画像" />
             <TextBlock Text="・デバッグログ" />
           </StackPanel>
           <StackPanel Spacing="2">
             <CheckBox Content="{Binding FilesText}" IsChecked="{Binding DeleteFiles}" IsEnabled="{Binding IsNotBusy}" />
-            <TextBlock Classes="muted" Margin="28,0,0,0" Text="オフにすると、ファイルは保存場所に残ります。リセット後の一覧には出ません。" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Margin="28,0,0,0" Text="チェックを外すと、ファイルは保存場所に残りますが、アセット一覧には表示されなくなります。" TextWrapping="Wrap" />
           </StackPanel>
-          <TextBlock Classes="muted" Text="参照で登録した元のファイルと、Unityに読み込んだものは削除しません。" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="参照先のファイルとUnityに読み込んだアセットは削除されません。" TextWrapping="Wrap" />
           <StackPanel Spacing="6">
             <TextBlock Text="確認のため、「reset」と入力してください。" FontWeight="SemiBold" />
             <TextBox Classes="initial" Text="{Binding Confirmation}" IsEnabled="{Binding IsNotBusy}" AutomationProperties.Name="確認のため、「reset」と入力してください。" />

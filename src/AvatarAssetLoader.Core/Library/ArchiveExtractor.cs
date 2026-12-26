@@ -67,7 +67,7 @@ public static class ArchiveExtractor
 
                 var target = Unique(AvoidFiles(root, relative));
                 if (!Path.GetFullPath(target).StartsWith(root, StringComparison.Ordinal))
-                    throw new LibraryException($"「{name}」に、展開先の外を指すファイルが含まれているため中止しました。") { AbortsImport = true };
+                    throw new LibraryException($"「{name}」に展開先フォルダの外を指すファイルが含まれているため、展開を中止しました。") { AbortsImport = true };
 
                 onFile(relative);
                 // zipは、開くと項目の先頭にある値に差し替わる。空き容量の確認に使った、一覧のほうの値と照らす
@@ -91,7 +91,7 @@ public static class ArchiveExtractor
     }
 
     private static LibraryException Broken(string name, Exception? inner = null) =>
-        new($"「{name}」を展開できませんでした。ファイルが壊れているか、対応していない形式のようです。", inner);
+        new($"「{name}」を展開できませんでした。ファイルが破損しているか、未対応の形式である可能性があります。", inner);
 
     // rarは、大きさが不明な項目をlong.MaxValueとして返す
     private static bool HasSize(IEntry entry) => entry.Size is >= 0 and < long.MaxValue;
@@ -140,7 +140,7 @@ public static class ArchiveExtractor
     }
 
     private static LibraryException PasswordRequired(string name, Exception? inner = null) =>
-        new($"「{name}」にはパスワードが付いています。ファイルを展開し、展開先のフォルダを登録してください。", inner);
+        new($"「{name}」はパスワードで保護されています。ファイルを展開し、展開先のフォルダを登録してください。", inner);
 
     // 日本語Windowsで作られたzipはShift_JIS、それ以外はUTF-8のことが多い。UTF-8として正しければUTF-8とみなす
     private static string DecodeName(byte[] bytes, int index, int count)
@@ -159,7 +159,7 @@ public static class ArchiveExtractor
     private static string? ToSafePath(string key, string archiveName)
     {
         var parts = key.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
-        if (parts.Contains("..")) throw new LibraryException($"「{archiveName}」に、展開先の外を指すファイルが含まれているため中止しました。") { AbortsImport = true };
+        if (parts.Contains("..")) throw new LibraryException($"「{archiveName}」に展開先フォルダの外を指すファイルが含まれているため、展開を中止しました。") { AbortsImport = true };
         if (parts.Length == 0 || parts[0] == "__MACOSX" || parts[^1] == ".DS_Store") return null;
         return Path.Combine(parts.Select(SafeName).ToArray());
     }
@@ -206,7 +206,7 @@ public static class ArchiveExtractor
     internal static void CheckFreeSpace(string folder, long needed, string name)
     {
         if (GetFreeSpace(folder) is { } free && needed > free)
-            throw new LibraryException($"「{name}」の保存には約{needed / 1024 / 1024:N0} MB必要ですが、空きが約{free / 1024 / 1024:N0} MBしかありません。") { AbortsImport = true };
+            throw new LibraryException($"「{name}」の保存には約{needed / 1024 / 1024:N0} MBの空き容量が必要です。現在の空き容量は約{free / 1024 / 1024:N0} MBです。") { AbortsImport = true };
     }
 
     /// <summary>空き容量。ネットワーク上の場所（\\で始まる）などで調べられないときはnull。足りなければ、書き込みの失敗として扱う。</summary>

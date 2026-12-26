@@ -46,7 +46,7 @@ public sealed partial class StorageViewModel : ObservableObject
 
     public bool HasTarget => Target.Length > 0;
     public bool CanChoose => !IsBusy && !IsAskingDelete;
-    public string OldExplanation => $"元の場所に残っているファイル（{FileSize.Format(_moved.Sum(f => f.Length))}）を削除しますか？ この操作は元に戻せません。\n{_oldFolder}";
+    public string OldExplanation => $"移動元のファイル（{FileSize.Format(_moved.Sum(f => f.Length))}）を削除しますか？ この操作は元に戻せません。\n{_oldFolder}";
 
     private async Task LoadSizeAsync()
     {
@@ -82,7 +82,7 @@ public sealed partial class StorageViewModel : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log.Warning($"Failed to check the storage folder. path=\"{target}\"", ex);
-            Error = $"選んだフォルダの中を確認できません。別のフォルダを選んでください。（{ex.Message}）";
+            Error = $"選択したフォルダの内容を確認できません。別のフォルダを選んでください。（{ex.Message}）";
         }
         Target = Error.Length == 0 ? target : "";
     }
@@ -97,8 +97,8 @@ public sealed partial class StorageViewModel : ObservableObject
             _allowMissing = true;
             _log.Warning($"Some assets are missing. count={missing}");
             Error = !Directory.Exists(Current)
-                ? $"現在の保存場所のフォルダが見つかりません。フォルダの移動や名前の変更をした場合は、元に戻してからやり直してください。見つからないまま続ける場合は、もう一度「移動する」を押してください。アセット{missing}件の登録は残りますが、ファイルは移りません。"
-                : $"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどに保存している場合は、つながっているか確認してください。見つからないまま続ける場合は、もう一度「移動する」を押してください。";
+                ? $"現在の保存先フォルダが見つかりません。フォルダを移動した場合や名前を変更した場合は、元に戻してからやり直してください。このまま保存場所を変更するには、もう一度「移動する」を押してください。アセット{missing}件の登録情報は残りますが、ファイルは移動されません。"
+                : $"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどに保存している場合は、接続されているか確認してください。見つからないファイルを除いて移動するには、もう一度「移動する」を押してください。";
             return;
         }
         using var cts = _running = new CancellationTokenSource();
@@ -143,7 +143,7 @@ public sealed partial class StorageViewModel : ObservableObject
         {
             var left = await AssetFolderMover.DeleteOldAsync(_oldFolder, _moved);
             _log.Info($"Old files deleted. path=\"{_oldFolder}\" left={left}");
-            _closed(left == 0 ? "保存場所を変更して、元のファイルを削除しました！" : $"保存場所を変更しました。コピー後に変わったファイル{left}件は、元の場所に残しています。");
+            _closed(left == 0 ? "保存場所を変更し、元のファイルを削除しました！" : $"保存場所を変更しました。コピー後に変更されたファイル{left}件は元の場所に残っています。");
         }
         catch (LibraryException ex)
         {
@@ -161,7 +161,7 @@ public sealed partial class StorageViewModel : ObservableObject
     private void KeepOld()
     {
         _log.Info($"Old files kept. path=\"{_oldFolder}\"");
-        _closed($"保存場所を変更しました！ 元のファイルは残してあります: {_oldFolder}");
+        _closed($"保存場所を変更しました！ 元のファイルの場所: {_oldFolder}");
     }
 
     /// <summary>移動中なら中止し、そうでなければ閉じる。</summary>

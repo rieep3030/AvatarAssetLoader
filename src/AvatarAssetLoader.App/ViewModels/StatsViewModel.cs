@@ -69,7 +69,7 @@ public sealed partial class StatsViewModel(AssetLibrary library) : ObservableObj
             if (ct.IsCancellationRequested) return;
             Sizes = Rows(sizes, bytes => FileSize.Format((long)bytes));
             SizeNote = "";
-            if (missing > 0) Note = $"ファイルが見つからないアセットが{missing}件あります。ディスク容量には含まれていません。";
+            if (missing > 0) Note = $"ファイルが見つからないアセットが{missing}件あります。見つからないファイルは使用量に含まれません。";
         }
         catch (OperationCanceledException)
         {

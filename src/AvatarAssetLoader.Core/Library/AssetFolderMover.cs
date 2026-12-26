@@ -52,7 +52,7 @@ public static class AssetFolderMover
     public static string? Check(string from, string to)
     {
         if (IsSameOrInside(to, from) || IsSameOrInside(from, to)) return "現在の保存場所と重なっています。別のフォルダを選んでください。";
-        if (Directory.Exists(to) && Directory.EnumerateFileSystemEntries(to).Any()) return $"移動先にすでにファイルがあります。別のフォルダを選んでください。\n{to}";
+        if (Directory.Exists(to) && Directory.EnumerateFileSystemEntries(to).Any()) return $"移動先にはすでにファイルまたはフォルダがあります。別のフォルダを選んでください。\n{to}";
         return null;
     }
 
@@ -71,7 +71,7 @@ public static class AssetFolderMover
             FolderTree.Delete(working);
             // リンクは同じものを作り直せるとは限らず、先のファイルまでコピーすると重複や無限の繰り返しになる
             if (Directory.Exists(from) && AssetFolders(from).Concat(Folders(from).SelectMany(f => f.EnumerateDirectories())).FirstOrDefault(FolderTree.IsLink) is { } link)
-                throw new LibraryException($"管理フォルダの中に、別の場所へのリンクがあるため移動できません。リンクを消してから、やり直してください。\n{link.FullName}");
+                throw new LibraryException($"管理フォルダ内に別の場所へのリンクがあるため、移動できません。リンクを削除してからやり直してください。\n{link.FullName}");
             Directory.CreateDirectory(working);
             var files = Directory.Exists(from) ? Files(from).ToList() : [];
             var total = files.Sum(f => f.Length);

@@ -113,7 +113,7 @@ public class MainTests : AppTest
         main.OpenResetCommand.Execute(null);
         main.Reset!.Confirmation = "reset";
         await main.Reset.ResetCommand.ExecuteAsync(null);
-        Assert.Contains("始められませんでした", main.Reset.Error);
+        Assert.Contains("開始できませんでした", main.Reset.Error);
         Assert.False(Shell.Restarted);
         Assert.True(main.Reset.ResetCommand.CanExecute(null));
     });
