@@ -102,12 +102,12 @@ public class RegisterTests : AppTest
         var asset = Assert.Single(Main.VisibleAssets);
         Assert.Equal(("コート", "ハル"), (asset.Info.Title, Assert.Single(asset.Info.Avatars)));
         Assert.Contains(overwrite ? "上書きしました" : "追加しませんでした", Main.Status);
-        Assert.Equal(overwrite ? 0 : 1, Main.Import.Queue.Count); // 上書きで消えたものは、インポートリストからも外れる
+        Assert.Equal(overwrite ? 0 : 1, Main.Import.Queue.Count); // 上書きで削除されたファイルはインポートリストからも外れる
         await WaitUntil(() => Main.Files.Count == 1 && Main.Files[0].File.RelativePath == (overwrite ? Path.Combine("コートv2", "coat.unitypackage") : "coat.unitypackage"));
     });
 
     [Fact]
-    public Task 上書きの確認でキャンセルすると入力に戻る() => OnUi(async () =>
+    public Task 上書きの確認画面でキャンセルすると入力画面に戻る() => OnUi(async () =>
     {
         await Register("コート", "1");
         MakePackage("src/v2/coat.unitypackage", (1, "Assets/a.cs", "22"));
@@ -123,7 +123,7 @@ public class RegisterTests : AppTest
     });
 
     [Fact]
-    public Task 参照で登録したアセットには統合しない() => OnUi(async () =>
+    public Task 元の場所を参照するアセットには統合できない() => OnUi(async () =>
     {
         await Register("コート", "1", copy: false);
         Main.StartRegister([Folder("v2")]);

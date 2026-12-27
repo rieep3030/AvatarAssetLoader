@@ -42,11 +42,11 @@ public sealed record AssetFile(string FullPath, string RelativePath, long Length
     public static bool HasPackageName(string name) => name.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>登録済みのアセットに、ファイルを加えた結果。</summary>
-/// <param name="Added">加えたファイルの数。</param>
-/// <param name="Overwritten">上書きで消した、古いunitypackageの数。</param>
-/// <param name="Skipped">上書きしなかったため、加えなかったunitypackageの数。</param>
-/// <param name="Same">同じ内容のものがあるため、加えなかったunitypackageの数。</param>
+/// <summary>登録済みのアセットにファイルを追加した結果。</summary>
+/// <param name="Added">追加したファイルの数。</param>
+/// <param name="Overwritten">上書きで削除した既存のunitypackageの数。</param>
+/// <param name="Skipped">上書きせずに除外した同名のunitypackageの数。</param>
+/// <param name="Same">名前と内容が一致したために除外したunitypackageの数。</param>
 /// <param name="Warnings">一部を取り込めなかった場合の説明。</param>
 public sealed record MergeResult(int Added, int Overwritten, int Skipped, int Same, IReadOnlyList<string> Warnings);
 

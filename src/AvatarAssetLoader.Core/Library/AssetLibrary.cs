@@ -184,8 +184,8 @@ public sealed class AssetLibrary : IDisposable
         return (asset, warnings);
     }
 
-    /// <summary>登録済みのアセットにファイルを加える。名前などは変えず、対応アバターとタグは足りない分だけを加える。</summary>
-    /// <param name="askOverwrite">同じ名前で内容の違うunitypackageがあるとき、上書きしてよいかを聞く。</param>
+    /// <summary>登録済みのアセットにファイルを追加する。名前などは変更せず、対応アバターとタグは重複を除いて追加する。</summary>
+    /// <param name="askOverwrite">同名で内容の異なるunitypackageがある場合に、上書きするかどうかを確認する関数。</param>
     public Task<MergeResult> MergeAsync(Asset target, string sourcePath, IEnumerable<string> avatars, IEnumerable<string> tags,
         Func<IReadOnlyList<string>, CancellationToken, Task<bool>> askOverwrite, IProgress<string>? progress = null, CancellationToken ct = default)
     {

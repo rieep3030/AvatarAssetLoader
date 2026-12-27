@@ -52,12 +52,12 @@ public class LibraryTests : TempFolder
             new AssetInfo { Title = "コート", Category = "衣装", Memo = "メモ", Tags = ["雨"], Avatars = ["ミナト"] })).Asset;
 
     [Fact]
-    public async Task 統合すると元の名前のフォルダに加え_足りない対応アバターとタグだけを足す()
+    public async Task 統合時は取り込み元の名前でフォルダを作成し_対応アバターとタグは重複を除いて追加する()
     {
         var asset = await RegisterCoat();
         var added = Zip("coat_v2.zip", Encoding.UTF8, ("PC/hat.unitypackage", "帽子"), ("Quest/coat_quest.unitypackage", "Q"), ("readme.txt", "2"));
         var result = await Library.MergeAsync(asset, added, ["ミナト", "ハル"], ["雨", "冬"], Unexpected);
-        Assert.Equal((2, 0, 0, 1), (result.Added, result.Overwritten, result.Skipped, result.Same)); // 同じ内容の帽子は聞かずに除く
+        Assert.Equal((2, 0, 0, 1), (result.Added, result.Overwritten, result.Skipped, result.Same)); // 名前と内容が同じhat.unitypackageは確認せずに除外する
         Assert.Equal(["PC/coat.unitypackage", "PC/hat.unitypackage", "coat_v2/Quest/coat_quest.unitypackage", "coat_v2/readme.txt", "readme.txt"], await Files(asset));
         var info = Assert.Single(Library.Store.GetAssets()).Info;
         Assert.Equal(("コート", "メモ"), (info.Title, info.Memo));
@@ -70,7 +70,7 @@ public class LibraryTests : TempFolder
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task 統合先に同じ名前で内容の違うunitypackageがあれば_答えに合わせて上書きする(bool overwrite)
+    public async Task 統合先に同名で内容の異なるunitypackageがある場合は_選択に応じて上書きの有無が決まる(bool overwrite)
     {
         var asset = await RegisterCoat();
         IReadOnlyList<string> asked = [];
@@ -82,14 +82,14 @@ public class LibraryTests : TempFolder
     }
 
     [Fact]
-    public async Task 統合をやめたか失敗したら元のまま残る()
+    public async Task 統合を中止した場合や統合に失敗した場合は元のファイルが残る()
     {
         var asset = await RegisterCoat();
         var before = await Files(asset);
         var added = Zip("v2.zip", Encoding.UTF8, ("coat.unitypackage", "新しい"));
         using var cts = new CancellationTokenSource();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Library.MergeAsync(asset, added, [], [], (_, ct) => { cts.Cancel(); return Task.FromResult(true); }, null, cts.Token));
-        await Assert.ThrowsAsync<LibraryException>(() => Library.MergeAsync(asset, added, [], [], (_, _) => Task.FromResult(false))); // 加えるものがない
+        await Assert.ThrowsAsync<LibraryException>(() => Library.MergeAsync(asset, added, [], [], (_, _) => Task.FromResult(false))); // 追加対象のファイルがない
         await Assert.ThrowsAsync<InvalidOperationException>(() => Library.Files.AddAsync(asset, added, (_, _) => Task.FromResult(true), () => throw new InvalidOperationException()));
         Assert.Equal(before, await Files(asset));
         Assert.Equal("古い", File.ReadAllText(Path.Combine(Library.Files.GetRoot(asset), "PC", "coat.unitypackage")));

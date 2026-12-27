@@ -51,7 +51,7 @@ public sealed class AssetFileStore(string assetsFolder)
         }
     }
 
-    // 取り込み途中のフォルダへ、コピーまたは展開する
+    // ファイルを作業用フォルダにコピーまたは展開する
     private List<string> Stage(string source, string staging, IProgress<string>? progress, CancellationToken ct)
     {
         var warnings = new List<string>();
@@ -71,18 +71,18 @@ public sealed class AssetFileStore(string assetsFolder)
     private static bool HasFiles(string folder) => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any();
 
     /// <summary>
-    /// 登録済みのアセットの管理フォルダに、元の名前のフォルダを作ってファイルを加える。
-    /// 同じ名前のunitypackageは、内容も同じなら加えず、違えば上書きしてよいかを聞く。失敗したら、すべて元に戻す。
+    /// 登録済みのアセットの管理フォルダ内に、取り込み元の名前でフォルダを作成し、ファイルを追加する。
+    /// 同名のunitypackageは、内容が同じなら除外し、異なる場合は上書きするかどうかを確認する。失敗時は変更を取り消す。
     /// </summary>
-    /// <param name="askOverwrite">上書きで消えるファイルの場所を渡し、上書きしてよければtrueを返してもらう。</param>
-    /// <param name="commit">登録を書き換える処理。</param>
+    /// <param name="askOverwrite">上書きで削除されるファイルの相対パスの一覧を受け取り、上書きが承認された場合にtrueを返す関数。</param>
+    /// <param name="commit">登録情報を更新する処理。</param>
     public async Task<MergeResult> AddAsync(Asset asset, string source, Func<IReadOnlyList<string>, CancellationToken, Task<bool>> askOverwrite, Action commit, IProgress<string>? progress = null, CancellationToken ct = default)
     {
         ThrowIfNoDrive();
         var root = CopyFolder(asset.Id);
-        if (asset.Storage != StorageMode.Copy || !Directory.Exists(root)) throw new LibraryException("統合先のアセットのファイルが見つかりません。");
+        if (asset.Storage != StorageMode.Copy || !Directory.Exists(root)) throw new LibraryException("統合先のフォルダが見つかりません。");
         var staging = Path.Combine(assetsFolder, StagingPrefix + Guid.NewGuid());
-        var removed = Path.Combine(assetsFolder, DeletingPrefix + Guid.NewGuid()); // 途中で終了したら、次の起動で消える
+        var removed = Path.Combine(assetsFolder, DeletingPrefix + Guid.NewGuid()); // 処理が中断された場合は次回起動時に削除する
         try
         {
             var (warnings, same, conflicts) = await Task.Run(() =>
@@ -119,7 +119,7 @@ public sealed class AssetFileStore(string assetsFolder)
         {
             await Task.Run(() => TryDelete(staging));
             if (ex is IOException or UnauthorizedAccessException)
-                throw new LibraryException($"ファイルを追加できませんでした。Unityなどで使用中でないか確認してください。（{ex.Message}）", ex);
+                throw new LibraryException($"ファイルを追加できませんでした。Unityなどでファイルを使用していないか確認してください。（{ex.Message}）", ex);
             throw;
         }
     }
@@ -127,12 +127,12 @@ public sealed class AssetFileStore(string assetsFolder)
     private static string AddedName(string source) =>
         ArchiveExtractor.SafeName(Directory.Exists(source) ? Path.GetFileName(source) : Path.GetFileNameWithoutExtension(source));
 
-    /// <summary>取り込んだunitypackageを、登録済みの同じ名前のものと比べる。内容も同じものは、取り込んだほうを消す。</summary>
-    /// <returns>内容が同じだったものの数と、内容が違うもの。</returns>
+    /// <summary>取り込んだunitypackageを登録済みの同名ファイルと比較し、内容も同じ場合は取り込み分を削除する。</summary>
+    /// <returns>内容が一致した件数と、内容が異なるファイルの組み合わせの一覧。</returns>
     private static (int Same, List<(string File, List<string> Old)> Conflicts) Compare(string staging, string root, CancellationToken ct)
     {
         var existing = Packages(root).ToLookup(Path.GetFileName, StringComparer.OrdinalIgnoreCase);
-        var kept = new HashSet<string>(); // 同じ内容のものが新しいほうにもあるため、上書きの対象にしない
+        var kept = new HashSet<string>(); // 取り込んだファイルと内容が一致した既存ファイルは上書きの対象から外す
         var different = new List<string>();
         var same = 0;
         foreach (var file in Packages(staging))
@@ -172,8 +172,8 @@ public sealed class AssetFileStore(string assetsFolder)
         File.Delete(file);
     }
 
-    /// <summary>取り込んだフォルダを置き、上書きする古いファイルをよける。</summary>
-    /// <returns>元に戻す処理。</returns>
+    /// <summary>取り込んだフォルダを統合先に移動し、上書き対象の既存ファイルを一時的に退避する。</summary>
+    /// <returns>移動したフォルダとファイルを元の場所に戻す処理。</returns>
     private static Action Place(string staging, string target, IReadOnlyList<string> old, string removed)
     {
         var moved = new List<(string From, string To)>();

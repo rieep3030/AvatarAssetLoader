@@ -196,7 +196,7 @@ public sealed partial class ImportViewModel : ObservableObject
     /// <returns>外した数。</returns>
     public int RemoveUnder(string folder) => RemoveUnder(folder, _ => true);
 
-    /// <summary>フォルダの中の、なくなったファイルをリストから外す。</summary>
+    /// <summary>指定したフォルダ内で見つからなくなったファイルをリストから外す。</summary>
     public int RemoveMissing(string folder) => RemoveUnder(folder, q => !File.Exists(q.FilePath));
 
     private int RemoveUnder(string folder, Func<QueueItem, bool> condition)

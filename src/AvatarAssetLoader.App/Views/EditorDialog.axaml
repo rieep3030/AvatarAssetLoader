@@ -86,7 +86,7 @@
             <ComboBox Margin="28,0,0,6" HorizontalAlignment="Stretch" ItemsSource="{Binding MergeTargets}" SelectedItem="{Binding MergeTarget}" IsEnabled="{Binding IsMerge}" IsVisible="{Binding HasMergeChoice}" AutomationProperties.Name="統合先のアセット">
               <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Info.Title}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Classes="muted" Margin="28,0,0,0" TextWrapping="Wrap" Text="ファイルを追加します。名前やメモなどは変わりません。対応アバターとタグは、足りない分だけ追加します。" />
+            <TextBlock Classes="muted" Margin="28,0,0,0" TextWrapping="Wrap" Text="統合先にファイルを追加します。名前やメモなどは変わりません。対応アバターとタグは、未登録のものだけを追加します。" />
             <RadioButton GroupName="merge" IsChecked="{Binding IsSeparate}" Content="別のアセットとして登録する" />
           </StackPanel>
         </Border>
@@ -207,14 +207,14 @@
       </ScrollViewer>
     </DockPanel>
 
-    <!-- 統合先に、同じ名前で内容の違うunitypackageがあるとき -->
+    <!-- 統合先に同名で内容の異なるunitypackageがある場合 -->
     <DockPanel IsVisible="{Binding IsAskingOverwrite}">
       <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
         <TextBlock Classes="title" Text="unitypackageを上書きしますか？" />
-        <TextBlock TextWrapping="Wrap" Text="統合先に、同じ名前で内容の違うunitypackageがあります。上書きすると、次のファイルを削除して、新しいファイルに置き換えます。この操作は元に戻せません。" />
+        <TextBlock TextWrapping="Wrap" Text="統合先に同じ名前で内容が異なるunitypackageがあります。上書きすると、次のファイルが新しいファイルに置き換わります。この操作は元に戻せません。" />
       </StackPanel>
       <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,12,0,0">
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="上書きしない場合は、同じ名前のunitypackageを除いて、ほかのファイルだけを追加します。" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="「上書きしない」を選ぶと、同名のunitypackage以外のファイルだけを追加します。" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
           <Button Classes="initial" Content="キャンセル" Command="{Binding CancelCommand}" />
           <Button Content="上書きしない" Command="{Binding AnswerOverwriteCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>

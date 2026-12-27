@@ -126,7 +126,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
     [ObservableProperty] private string _notice = "";
 
-    /// <summary>統合できる、BOOTHの商品IDが同じアセット。新しい順。</summary>
+    /// <summary>BOOTHの商品IDが同じアセットのうち、統合できるものを登録日の新しい順に並べた一覧。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanMerge), nameof(HasMergeChoice))]
     private IReadOnlyList<Asset> _mergeTargets = [];
@@ -141,7 +141,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
     [ObservableProperty] private bool _isSeparate;
 
-    /// <summary>上書きしてよいかを聞いているか。</summary>
+    /// <summary>上書きの確認画面を表示しているかどうか。</summary>
     [ObservableProperty] private bool _isAskingOverwrite;
     [ObservableProperty] private IReadOnlyList<string> _overwriteFiles = [];
     private TaskCompletionSource<bool>? _overwriteAnswer;
@@ -241,7 +241,7 @@ public sealed partial class EditorViewModel : ObservableObject
         if (id is not null && UseBooth && value.Contains('/')) StartFetch(id.Value);
     }
 
-    /// <summary>同じ商品のアセットを探す。新しく登録するときは、統合できるものを候補にする。</summary>
+    /// <summary>同じ商品のアセットを検索し、新規登録時は統合できるものを候補にする。</summary>
     private void FindSame(int? id)
     {
         var same = id is null ? [] : _existing.Where(a => a.Info.BoothId == id && a.Id != _editing?.Id).ToList();
@@ -877,10 +877,10 @@ public sealed partial class EditorViewModel : ObservableObject
     private static string ToMessage(string title, MergeResult result)
     {
         var notes = new List<string>();
-        if (result.Overwritten > 0) notes.Add($"同じ名前のunitypackage（{result.Overwritten}件）を上書きしました。");
-        if (result.Skipped > 0) notes.Add($"同じ名前のunitypackage（{result.Skipped}件）は追加しませんでした。");
-        if (result.Same > 0) notes.Add($"同じ内容のunitypackage（{result.Same}件）は、すでにあるため追加しませんでした。");
-        return string.Join("\n", [$"「{title}」に{result.Added}件のファイルを追加しました！", .. notes, .. result.Warnings]);
+        if (result.Overwritten > 0) notes.Add($"同名のunitypackageを{result.Overwritten}件上書きしました。");
+        if (result.Skipped > 0) notes.Add($"「上書きしない」を選んだため、同名のunitypackage（{result.Skipped}件）は追加しませんでした。");
+        if (result.Same > 0) notes.Add($"名前と内容が同じunitypackage（{result.Same}件）は重複するため、追加しませんでした。");
+        return string.Join("\n", [$"「{title}」にファイルを{result.Added}件追加しました！", .. notes, .. result.Warnings]);
     }
 
     private async Task<bool> AskOverwriteAsync(IReadOnlyList<string> files, CancellationToken ct)
