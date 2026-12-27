@@ -248,7 +248,9 @@ public partial class MainWindow : Window, IShell
         _focusBeforeMenu = FocusManager?.GetFocusedElement() as Control;
         var menu = (MenuFlyout)Resources["ManageMenu"]!;
         var items = menu.Items.OfType<MenuItem>().ToList();
-        items[0].Header = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true } ? "ピン止めを外す" : "ピン止め";
+        var isPinned = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true };
+        items[0].Header = isPinned ? "ピン止めを外す" : "ピン止め";
+        ((Avalonia.Controls.Shapes.Path)items[0].Icon!).Data = (Geometry)this.FindResource(isPinned ? "Icon.keep_off" : "Icon.keep")!;
         foreach (var manage in items.Skip(1)) manage.IsVisible = MainViewModel.CanManage(_menuTarget);
         // 行を基準にすると、ピン止めで行が作り直されたときに、フェードせずに閉じてしまう
         if (sender is Control list && e.TryGetPosition(list, out _)) menu.ShowAt(list, showAtPointer: true);

@@ -74,7 +74,7 @@ public class ViewTests : AppTest
             }
 
             // 後ろに入力先が残っていても、後ろのボタンは押されない
-            window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "アセットを登録").Focus();
+            Find<Button>(window, "RegisterButton").Focus();
             await Press(window, Key.Enter);
             Assert.Null(main.Editor);
             Assert.True(dialog.IsVisualAncestorOf(Focused(window)!));
@@ -378,6 +378,22 @@ public class ViewTests : AppTest
             Assert.True(text.TranslatePoint(new Point(text.Bounds.Width, 0), window)!.Value.X <= 980 - 330); // 右の欄は330
         }, 980, 520);
     }
+
+    [Fact]
+    public Task ピン止めの状態に合わせてメニューのアイコンを変える() => OnWindow(async (window, main) =>
+    {
+        var pin = ((MenuFlyout)window.Resources["ManageMenu"]!).Items.OfType<MenuItem>().First();
+        foreach (var (header, icon) in new[] { ("ピン止め", "Icon.keep"), ("ピン止めを外す", "Icon.keep_off") })
+        {
+            var category = window.GetVisualDescendants().OfType<TreeViewItem>().First(t => t.DataContext is CategoryItem { Name: "衣装" });
+            category.RaiseEvent(new ContextRequestedEventArgs());
+            await Settle(window);
+            Assert.Equal(header, pin.Header);
+            Assert.Same(window.FindResource(icon), ((Avalonia.Controls.Shapes.Path)pin.Icon!).Data);
+            main.TogglePin(category.DataContext!);
+            await Settle(window);
+        }
+    });
 
     [Theory]
     [InlineData(FontWeight.Normal)]
