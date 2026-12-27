@@ -379,6 +379,17 @@ public class ViewTests : AppTest
         }, 980, 520);
     }
 
+    [Theory]
+    [InlineData(FontWeight.Normal)]
+    [InlineData(FontWeight.SemiBold)]
+    public Task 同梱したフォントで表示する(FontWeight weight) => OnWindow((window, main) =>
+    {
+        Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(window.FontFamily, weight: weight), out var font));
+        Assert.Equal("Noto Sans JP", font.FamilyName);
+        Assert.Equal(weight == FontWeight.Normal ? FontWeight.Normal : FontWeight.Bold, font.Weight);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task メニューと説明の吹き出しも同じフォントにする() => OnWindow(async (window, main) =>
     {

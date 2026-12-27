@@ -84,4 +84,4 @@ Windowsの設定からアプリをアンインストールできます。アン�
 
 ## ライセンス
 
-AvatarAssetLoaderは[MITライセンス](LICENSE)で配布しています。同梱のライブラリとアイコンのライセンスは[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)をご覧ください。
+AvatarAssetLoaderは[MITライセンス](LICENSE)で配布しています。同梱のライブラリ、アイコン、フォントのライセンスは[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)をご覧ください。

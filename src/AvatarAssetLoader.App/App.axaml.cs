@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Fonts;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 
@@ -20,7 +21,20 @@ public class App : Application
     public static string Version { get; } =
         typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "不明";
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AddFont();
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    // App.axamlの「fonts:app」で使う。ファイルがなければ、Windowsのフォントで表示する
+    private static void AddFont()
+    {
+        static Uri Font(string name) => new(Path.Combine(AppContext.BaseDirectory, name));
+        var fonts = new EmbeddedFontCollection(new Uri("fonts:app"), Font("NotoSansJP-Regular.otf"));
+        fonts.TryAddFontSource(Font("NotoSansJP-Bold.otf"));
+        FontManager.Current.AddFontCollection(fonts);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
