@@ -133,7 +133,7 @@ public class RegisterTests : AppTest
         // 登録画面を開けないときは、待っているものをやめて知らせる
         Main.StartRegister([Folder("1"), Folder("2")]);
         Assert.Null(Main.Editor);
-        Assert.Contains("2件の登録をやめました", Main.Status);
+        Assert.Contains("2件の登録をキャンセルしました", Main.Status);
         Sql("ALTER TABLE moved RENAME TO asset_tags");
         Main.StartRegister([Folder("3")]);
         Assert.Equal(("3", 0), (Main.Editor!.Title, Main.Editor.PendingCount));
@@ -163,7 +163,7 @@ public class RegisterTests : AppTest
         var save = Main.Editor.SaveCommand.ExecuteAsync(null);
         window.Close();
         Assert.True(window.IsVisible);
-        Assert.Contains("途中", Main.ExitQuestion);
+        Assert.Contains("保存中", Main.ExitQuestion);
         Assert.True(Main.CancelTop());
         Assert.Equal("", Main.ExitQuestion);
         Assert.True(Main.Editor.IsBusy);
@@ -215,7 +215,7 @@ public class RegisterTests : AppTest
         Main.EditCommand.Execute(null);
         Main.StartRegister([Folder("B")]);
         Assert.False(Main.CanExit());
-        Assert.Contains("編集中の内容と、登録していないもの1件", Main.ExitQuestion);
+        Assert.Contains("編集中の内容は保存されず、待機中の1件の登録もキャンセルされます", Main.ExitQuestion);
     });
 
     // ---- BOOTHの取り直しと検索

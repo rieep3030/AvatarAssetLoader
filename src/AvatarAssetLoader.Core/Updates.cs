@@ -170,7 +170,7 @@ public sealed class Updater : IDisposable
             stall.CancelAfter(StallTimeout);
             using var response = await _http.GetAsync(update.Url, HttpCompletionOption.ResponseHeadersRead, stall.Token);
             if (response.StatusCode == HttpStatusCode.NotFound)
-                throw new UpdateException("このバージョンは配布を終了しました。後でもう一度確認してください。");
+                throw new UpdateException("このバージョンの配布を終了しました。時間をおいてもう一度確認してください。");
             response.EnsureSuccessStatusCode();
             var total = response.Content.Headers.ContentLength;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -190,7 +190,7 @@ public sealed class Updater : IDisposable
                 }
             }
             if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new UpdateException("ダウンロードしたファイルが、配布しているものと違っていました。もう一度お試しください。");
+                throw new UpdateException("ダウンロードしたファイルが配布元のファイルと一致しません。もう一度お試しください。");
             File.Move(working, path, overwrite: true);
             return path;
         }
@@ -220,7 +220,7 @@ public sealed class Updater : IDisposable
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
-            throw new UpdateException("インストーラーを開始できませんでした。", ex);
+            throw new UpdateException("インストーラーを起動できませんでした。", ex);
         }
     }
 

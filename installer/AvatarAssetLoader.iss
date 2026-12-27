@@ -81,7 +81,7 @@ Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "MUIVerb"; ValueData
 Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#ExeName}"""; Tasks: contextmenu
 Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
 Root: HKCU; Subkey: "{#Key}"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: contextmenu
-Root: HKCU; Subkey: "{#Key}\shell\import"; ValueType: string; ValueName: "MUIVerb"; ValueData: "ファイルの取込"; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Key}\shell\import"; ValueType: string; ValueName: "MUIVerb"; ValueData: "ファイルを取り込む"; Tasks: contextmenu
 Root: HKCU; Subkey: "{#Key}\shell\import"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: contextmenu
 Root: HKCU; Subkey: "{#Key}\shell\import\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#ExeName}"" ""%1"""; Tasks: contextmenu
 #endsub
@@ -183,9 +183,9 @@ begin
     Log('Restore failed. Do not restart.');
     // アプリからの更新では、案内を出さないと、アプリが黙って消えたように見える
     if ExpandConstant('{param:UPDATE|0}') = '1' then
-      MsgBox('復元に失敗しました。本体入りインストーラーで再インストールしてください。', mbError, MB_OK)
+      MsgBox('復元に失敗しました。オフライン版（-setup-offline.exe）で再インストールしてください。', mbError, MB_OK)
     else
-      SuppressibleMsgBox('復元に失敗しました。本体入りインストーラーで再インストールしてください。', mbError, MB_OK, IDOK);
+      SuppressibleMsgBox('復元に失敗しました。オフライン版（-setup-offline.exe）で再インストールしてください。', mbError, MB_OK, IDOK);
     Exit;
   end;
   if ExpandConstant('{param:UPDATE|0}') <> '1' then Exit;
@@ -202,7 +202,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Lines: TArrayOfString;
 begin
-  Result := 'このアップデート用ファイルは現在のバージョンには使えません。「setup」ファイルをお使いください。';
+  Result := 'このファイルでは現在のバージョンを更新できません。通常版のインストーラー（-setup.exe）を使用してください。';
   if LoadStringsFromFile(ExpandConstant('{app}\base.txt'), Lines) then
     if GetArrayLength(Lines) > 0 then
       if Lines[0] = '{#Update}' then Result := '';

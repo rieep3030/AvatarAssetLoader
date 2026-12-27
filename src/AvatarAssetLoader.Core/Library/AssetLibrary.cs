@@ -72,9 +72,9 @@ public sealed class AssetLibrary : IDisposable
             }
             catch (Exception back) when (back is IOException or UnauthorizedAccessException)
             {
-                throw new LibraryException($"以前のバージョンのデータの引き継ぎが途中で止まりました。データは次の場所に残っています。データの場所を開いているアプリを閉じて、もう一度起動してください。\n{newFolder}\n（{ex.Message}）", back);
+                throw new LibraryException($"旧バージョンからのデータ移行が中断されました。データは次の場所に残っています。データフォルダを使用中のアプリを閉じてから、AvatarAssetLoaderを再起動してください。\n{newFolder}\n（{ex.Message}）", back);
             }
-            throw new LibraryException($"以前のバージョンのデータを引き継げませんでした。データは元の場所に残っています。以前のバージョン（AssetLoader）や、データの場所を開いているアプリを閉じて、もう一度起動してください。\n移動先: {newFolder}\n（{ex.Message}）", ex);
+            throw new LibraryException($"以前のバージョンのデータを引き継げませんでした。データは元の場所に残っています。以前のバージョン（AssetLoader）や、データフォルダを使用中のアプリを閉じてから、AvatarAssetLoaderを再起動してください。\n移動先: {newFolder}\n（{ex.Message}）", ex);
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class AssetLibrary : IDisposable
 
         // フォルダが消えた場合や、別のドライブが同じ文字で割り当てられた場合など、ドライブはあっても中身が足りないことがある
         if (!allowMissing && CountMissing() is > 0 and var missing)
-            throw new LibraryException($"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどがつながっているか確認してください。");
+            throw new LibraryException($"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどが接続されているか確認してください。");
 
         await Cleanup;
         var current = StorageSettings.Load(_settingsPath).AssetsFolder;
@@ -122,7 +122,7 @@ public sealed class AssetLibrary : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new LibraryException($"保存場所の設定を保存できませんでした。元の場所を使い続けます。（{ex.Message}）", ex);
+            throw new LibraryException($"保存場所を変更できませんでした。元の保存場所を引き続き使用します。（{ex.Message}）", ex);
         }
         try
         {
@@ -154,7 +154,7 @@ public sealed class AssetLibrary : IDisposable
             {
                 // コピーが残っても元の場所は使えるため、保存できなかった理由を優先して伝える
             }
-            throw new LibraryException($"保存場所の設定を保存できませんでした。元の場所を使い続けます。（{ex.Message}）", ex);
+            throw new LibraryException($"保存場所を変更できませんでした。元の保存場所を引き続き使用します。（{ex.Message}）", ex);
         }
         Files = new AssetFileStore(newFolder);
         return moved;
@@ -167,7 +167,7 @@ public sealed class AssetLibrary : IDisposable
         var source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourcePath));
         if (!Path.Exists(source)) throw new LibraryException($"「{source}」が見つかりません。");
         if (mode == StorageMode.Reference && File.Exists(source) && ArchiveExtractor.IsArchive(source))
-            throw new LibraryException("圧縮ファイルは参照では登録できません。コピーを選んでください。");
+            throw new LibraryException("圧縮ファイルは参照先に指定できません。管理フォルダにコピーして登録してください。");
         if (mode == StorageMode.Reference) Files.ThrowIfManaged(source);
 
         var asset = new Asset(Guid.NewGuid(), info, mode, mode == StorageMode.Reference ? source : null, DateTime.UtcNow);

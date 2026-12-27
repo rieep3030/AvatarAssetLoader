@@ -45,7 +45,7 @@ public static partial class PackageReader
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
         {
-            throw new PackageException($"「{name}」を読み取れません。ファイルが壊れているか、使用中の可能性があります。", ex);
+            throw new PackageException($"「{name}」を読み取れません。ファイルが破損しているか、他のアプリで使用中の可能性があります。", ex);
         }
     }
 

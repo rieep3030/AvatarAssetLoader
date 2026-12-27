@@ -103,7 +103,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string DeleteExplanation => DeleteTarget?.Asset.Storage == StorageMode.Reference
         ? "アセットの登録だけを削除します。参照先のファイルは残ります。"
         : DeleteTarget is { } target && !_library.Files.Exists(target.Asset)
-        ? "このアセットのファイルが見つかりません。外付けドライブなどに保存している場合は、つながっているか確認してください。このまま削除すると、登録だけが消えます。この操作は元に戻せません。"
+        ? "このアセットのファイルが見つかりません。外付けドライブなどに保存している場合は、接続されているか確認してください。このまま削除すると、登録情報だけが削除されます。この操作は元に戻せません。"
         : "アセットの登録と管理フォルダ内のコピーを削除します。元のファイルは残ります。この操作は元に戻せません。";
 
     // 閉じるときは知らせない。フェードの途中で文が変わるため
@@ -283,9 +283,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         FilesNote = (Files.Count, files.Count - Files.Count) switch
         {
             (0, 0) => "ファイルがありません。",
-            (0, var rest) => $"unitypackageは入っていません。ほかの{rest}件のファイルは「フォルダを開く」から見られます。",
+            (0, var rest) => $".unitypackageファイルはありません。その他のファイル（{rest}件）は「フォルダを開く」で確認できます。",
             (_, 0) => "",
-            (_, var rest) => $"ほかの{rest}件のファイルは「フォルダを開く」から見られます。",
+            (_, var rest) => $"その他のファイル（{rest}件）は「フォルダを開く」で確認できます。",
         };
         UpdateQueued();
     }
@@ -511,7 +511,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DeleteTarget = null;
         if (Editor is null) NextPending();
         else if (Editor is { IsNew: true, HasSource: false } empty && _pending.TryDequeue(out var first)) empty.SetSource(first);
-        else if (_pending.Count > waiting) Status = $"登録待ちに追加しました。（あと{_pending.Count}件）";
+        else if (_pending.Count > waiting) Status = $"登録待ちに追加しました（あと{_pending.Count}件）。";
         UpdatePending();
     }
 
@@ -534,7 +534,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Editor is null)
         {
             // 開けないまま待たせておくと、次に登録画面を開いたときに予告なく出る
-            Status += $"\n登録画面を開けなかったため、{_pending.Count}件の登録をやめました。";
+            Status += $"\n登録画面を開けなかったため、{_pending.Count}件の登録をキャンセルしました。";
             _pending.Clear();
             return;
         }
@@ -593,15 +593,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_isExiting) return false; // 後始末を待っている
         var reason =
-            Editor is { IsBusy: true } ? "アセットを保存している途中です。終了すると、処理を中止します。" :
-            Storage is { IsAskingDelete: true, IsBusy: true } ? "元のファイルを削除している途中です。終了すると、一部が残ることがあります。" :
-            Storage is { IsAskingDelete: true } ? "保存場所の移動は終わりましたが、元のファイルを削除するか決まっていません。終了すると、元のファイルは残ります。" :
-            Storage is { IsBusy: true } ? "保存場所を移動しています。終了すると、移動を中止し、元の場所を使い続けます。" :
-            Reset is { IsBusy: true } ? "リセットしている途中です。終了しても、次の起動で続きを行います。" :
+            Editor is { IsBusy: true } ? "アセットの保存中です。終了すると保存を中止します。" :
+            Storage is { IsAskingDelete: true, IsBusy: true } ? "元のファイルを削除しています。終了すると、一部が残ることがあります。" :
+            Storage is { IsAskingDelete: true } ? "保存場所を変更しました。このまま終了すると、元のファイルは残ります。" :
+            Storage is { IsBusy: true } ? "ファイルを移動しています。終了すると移動を中止し、元の保存場所を引き続き使用します。" :
+            Reset is { IsBusy: true } ? "リセット中です。終了しても、次回の起動時にリセットを再開します。" :
             Import.IsBusy ? "Unityへの読み込みを準備しています。終了すると、処理を中止します。" :
-            _pending.Count > 0 && Editor is { IsNew: false } ? $"編集中の内容と、登録していないもの{_pending.Count}件があります。終了すると、保存も登録もされません。" :
-            _pending.Count > 0 ? $"登録していないものが{_pending.Count + 1}件あります。終了すると、登録されません。" :
-            Editor is { IsNew: false } or { HasSource: true } ? "入力中の内容があります。終了すると、保存されません。" : "";
+            _pending.Count > 0 && Editor is { IsNew: false } ? $"終了すると、編集中の内容は保存されず、待機中の{_pending.Count}件の登録もキャンセルされます。" :
+            _pending.Count > 0 ? $"終了すると、現在のアセットを含む{_pending.Count + 1}件の登録がキャンセルされます。" :
+            Editor is { IsNew: false } or { HasSource: true } ? "終了すると、入力した内容は保存されません。" : "";
         ExitQuestion = reason;
         return reason.Length == 0;
     }

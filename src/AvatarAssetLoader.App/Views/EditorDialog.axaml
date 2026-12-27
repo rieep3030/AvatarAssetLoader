@@ -60,7 +60,7 @@
         <TextBlock Classes="muted" Text="{Binding SourcePath}" TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding SourcePath}" IsVisible="{Binding IsNew}" />
         <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding HasPending}">
           <TextBlock Text="{Binding PendingNote}" VerticalAlignment="Center" />
-          <Button Content="残りをすべてやめる" Command="{Binding ClearPendingCommand}" />
+          <Button Content="登録待ちを取り消す" Command="{Binding ClearPendingCommand}" />
         </StackPanel>
       </StackPanel>
 
@@ -181,7 +181,7 @@
         <TextBlock Classes="muted" Text="登録内容と異なる項目があります。反映する項目を選んでください。" />
         <Grid ColumnDefinitions="32,110,*,*" ColumnSpacing="10" Margin="8,4,26,0">
           <TextBlock Grid.Column="1" Classes="muted" Text="項目" />
-          <TextBlock Grid.Column="2" Classes="muted" Text="現在の登録" />
+          <TextBlock Grid.Column="2" Classes="muted" Text="現在の登録内容" />
           <TextBlock Grid.Column="3" Classes="muted" Text="BOOTHの最新情報" />
         </Grid>
       </StackPanel>

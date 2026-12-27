@@ -164,7 +164,7 @@ public sealed class LibraryStore : IDisposable
         newName = newName.Trim();
         CheckCategoryChange(name);
         CheckName(newName);
-        if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」はすでにあります。まとめたいときは、「{name}」を削除して、移動先に「{newName}」を選んでください。");
+        if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」はすでにあります。統合するには、「{name}」を削除して、移動先に「{newName}」を選んでください。");
 
         using var transaction = _db.BeginTransaction();
         Command("INSERT INTO categories (name, sort_order, color, pinned) SELECT $new, sort_order, color, pinned FROM categories WHERE name = $name", transaction, ("$new", newName), ("$name", name)).ExecuteNonQuery();
@@ -177,7 +177,7 @@ public sealed class LibraryStore : IDisposable
     {
         CheckCategoryChange(name);
         if (moveTo == name || moveTo == AvatarCategory) throw new LibraryException("別の移動先を選んでください。");
-        if (moveTo is null && GetAssets().Any(a => a.Info.Category == name)) throw new LibraryException("入っているアセットの移動先を選んでください。");
+        if (moveTo is null && GetAssets().Any(a => a.Info.Category == name)) throw new LibraryException("このカテゴリに登録されているアセットの移動先を選択してください。");
 
         using var transaction = _db.BeginTransaction();
         MoveAndDeleteCategory(name, moveTo, transaction);

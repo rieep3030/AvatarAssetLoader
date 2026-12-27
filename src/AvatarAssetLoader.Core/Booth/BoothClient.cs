@@ -304,13 +304,13 @@ public sealed partial class BoothClient : IDisposable
             using var response = await client.GetAsync(url, ct);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                var message = client == _image ? "商品の画像が見つかりませんでした。"
+                var message = client == _image ? "商品画像が見つかりませんでした。"
                     : url.AbsolutePath.EndsWith(".json", StringComparison.Ordinal) ? "指定したIDの商品が見つかりませんでした。非公開または販売終了の可能性があります。"
                     : "BOOTHの検索ページが見つかりませんでした。";
                 throw new BoothException(message, Status(response));
             }
             if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new BoothException("BOOTHへのアクセスが一時的に制限されています。少し時間をおいてお試しください。", Status(response));
-            if (!response.IsSuccessStatusCode) throw new BoothException($"BOOTHから取得できませんでした（HTTP {(int)response.StatusCode}）。", Status(response));
+            if (!response.IsSuccessStatusCode) throw new BoothException($"BOOTHからデータを取得できませんでした（HTTP {(int)response.StatusCode}）。", Status(response));
             return await response.Content.ReadAsByteArrayAsync(ct);
         }
         catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)

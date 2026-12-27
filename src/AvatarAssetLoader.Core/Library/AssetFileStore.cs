@@ -49,7 +49,7 @@ public sealed class AssetFileStore(string assetsFolder)
 
             ExtractNested(staging, 1, warnings, Report, ct);
             if (!Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any())
-                throw new LibraryException("中にファイルがないため、登録できません。");
+                throw new LibraryException("登録できるファイルがありません。");
 
             FolderTree.Move(staging, CopyFolder(id));
             return warnings;
@@ -78,7 +78,7 @@ public sealed class AssetFileStore(string assetsFolder)
         // リンクをたどると、無関係な場所まで取り込んだり、終わらなくなったりする
         var files = FolderTree.Files(from).Where(f => !FolderTree.IsLink(f)).ToList();
         if (FolderTree.Links(from) is { Count: > 0 } links)
-            warnings.Add($"別の場所へのリンクが{links.Count}件あり、その中身は取り込んでいません: {string.Join("、", links.Take(5).Select(l => $"「{Path.GetRelativePath(from, l)}」"))}{(links.Count > 5 ? "など" : "")}");
+            warnings.Add($"次のリンク（{links.Count}件）の参照先は取り込みませんでした: {string.Join("、", links.Take(5).Select(l => $"「{Path.GetRelativePath(from, l)}」"))}{(links.Count > 5 ? "など" : "")}");
         ArchiveExtractor.CheckFreeSpace(target, files.Sum(f => f.Length), Path.GetFileName(from));
         foreach (var file in files)
         {
@@ -110,7 +110,7 @@ public sealed class AssetFileStore(string assetsFolder)
         {
             if (depth > MaxNesting)
             {
-                warnings.Add($"「{Path.GetFileName(archive)}」は、圧縮ファイルが{MaxNesting}段を超えて重なっているため展開していません。");
+                warnings.Add($"「{Path.GetFileName(archive)}」は、圧縮ファイルの入れ子が{MaxNesting}階層を超えるため、展開しませんでした。");
                 continue;
             }
             var target = ArchiveExtractor.Unique(Path.Combine(Path.GetDirectoryName(archive)!, Path.GetFileNameWithoutExtension(archive)));

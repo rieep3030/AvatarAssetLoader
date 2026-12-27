@@ -15,8 +15,8 @@
 
       <StackPanel Spacing="8" IsVisible="{Binding IsDownloading}">
         <TextBlock Text="{Binding Progress, StringFormat='ダウンロードしています… {0:0%}'}" />
-        <ProgressBar Value="{Binding Progress}" Maximum="1" MinWidth="0" AutomationProperties.Name="ダウンロードの進み具合" />
-        <TextBlock Classes="muted" Text="ダウンロードが終わると、アプリが自動で再起動します。" TextWrapping="Wrap" />
+        <ProgressBar Value="{Binding Progress}" Maximum="1" MinWidth="0" AutomationProperties.Name="ダウンロードの進行状況" />
+        <TextBlock Classes="muted" Text="ダウンロードが完了すると、アプリは自動的に再起動します。" TextWrapping="Wrap" />
       </StackPanel>
 
       <StackPanel Spacing="8" IsVisible="{Binding IsDone}">

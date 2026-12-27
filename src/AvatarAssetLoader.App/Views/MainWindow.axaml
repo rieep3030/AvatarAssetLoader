@@ -130,11 +130,11 @@
                 <MenuItem Header="追加日 新しい順" Tag="added-desc" Click="OnSortClick" />
                 <MenuItem Header="追加日 古い順" Tag="added-asc" Click="OnSortClick" />
                 <Separator />
-                <MenuItem Header="アセット名 A~Z順" Tag="title-asc" Click="OnSortClick" />
-                <MenuItem Header="アセット名 Z~A順" Tag="title-desc" Click="OnSortClick" />
+                <MenuItem Header="アセット名 昇順" Tag="title-asc" Click="OnSortClick" />
+                <MenuItem Header="アセット名 降順" Tag="title-desc" Click="OnSortClick" />
                 <Separator />
-                <MenuItem Header="作者名 A~Z順" Tag="shop-asc" Click="OnSortClick" />
-                <MenuItem Header="作者名 Z~A順" Tag="shop-desc" Click="OnSortClick" />
+                <MenuItem Header="ショップ名 昇順" Tag="shop-asc" Click="OnSortClick" />
+                <MenuItem Header="ショップ名 降順" Tag="shop-desc" Click="OnSortClick" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -170,11 +170,11 @@
           </ListBox>
           <StackPanel IsVisible="{Binding IsNoMatch}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="条件に合うアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してみてください。" />
+            <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してください。" />
           </StackPanel>
           <StackPanel IsVisible="{Binding IsLibraryEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="アセットはまだ登録されていません" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="フォルダや圧縮ファイル（zip・rar・7z）をここにドロップして、登録してみましょう！" />
+            <TextBlock Classes="muted" Text="フォルダやファイル（zip・7z・rar・unitypackage）をここにドロップして登録できます。" />
           </StackPanel>
         </Panel>
       </DockPanel>
@@ -209,7 +209,7 @@
             </StackPanel>
             <StackPanel>
               <TextBlock Classes="section" Text="ファイル" />
-              <TextBlock Classes="muted" Text="ファイル名をUnityのProjectウィンドウへドラッグしても読み込めます！" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="{Binding Files.Count}" />
+              <TextBlock Classes="muted" Text="ファイル名をUnityのProjectウィンドウへドラッグして読み込むこともできます。" TextWrapping="Wrap" Margin="0,0,0,8" IsVisible="{Binding Files.Count}" />
               <ItemsControl ItemsSource="{Binding Files}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:FileItem">
@@ -236,8 +236,8 @@
                     <Binding Path="IsMissing" /><Binding Path="SelectedAsset.IsReference" FallbackValue="False" />
                   </MultiBinding>
                 </WrapPanel.IsVisible>
-                <Button Content="移動先のフォルダを選ぶ" Command="{Binding RelocateToFolderCommand}" />
-                <Button Content="移動先のファイルを選ぶ" Command="{Binding RelocateToFileCommand}" />
+                <Button Content="参照先のフォルダを選ぶ" Command="{Binding RelocateToFolderCommand}" />
+                <Button Content="参照先のファイルを選ぶ" Command="{Binding RelocateToFileCommand}" />
               </WrapPanel>
             </StackPanel>
             <StackPanel DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem" Spacing="16">
@@ -279,18 +279,18 @@
         <Panel>
         <StackPanel Spacing="14">
           <TextBlock Classes="title" Text="アプリをリセットしますか？" />
-          <TextBlock Text="次のデータを削除して、初めて起動したときの状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
+          <TextBlock Text="次のデータを削除して、初期状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
           <StackPanel Spacing="4" Margin="4,0,0,0">
             <TextBlock Text="{Binding LibraryText}" />
-            <TextBlock Text="・設定と、Unityプロジェクトの一覧" />
+            <TextBlock Text="・アプリの設定とUnityプロジェクトの一覧" />
             <TextBlock Text="・BOOTHから取得した商品情報と画像" />
             <TextBlock Text="・デバッグログ" />
           </StackPanel>
           <StackPanel Spacing="2">
             <CheckBox Content="{Binding FilesText}" IsChecked="{Binding DeleteFiles}" IsEnabled="{Binding IsNotBusy}" />
-            <TextBlock Classes="muted" Margin="28,0,0,0" Text="オフにすると、ファイルは保存場所に残ります。リセット後の一覧には出ません。" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Margin="28,0,0,0" Text="チェックを外すと、ファイルは保存場所に残りますが、アセット一覧には表示されなくなります。" TextWrapping="Wrap" />
           </StackPanel>
-          <TextBlock Classes="muted" Text="参照で登録した元のファイルと、Unityに読み込んだものは削除しません。" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="参照先のファイルとUnityに読み込んだアセットは削除されません。" TextWrapping="Wrap" />
           <StackPanel Spacing="6">
             <TextBlock Text="確認のため、「reset」と入力してください。" FontWeight="SemiBold" />
             <TextBox Classes="initial" Text="{Binding Confirmation}" IsEnabled="{Binding IsNotBusy}" AutomationProperties.Name="確認のため、「reset」と入力してください。" />

@@ -343,7 +343,7 @@ public class ViewTests : AppTest
         {
             await WaitUntil(() => main.IsMissing);
             await Settle(window);
-            var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "移動先のファイルを選ぶ");
+            var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "参照先のファイルを選ぶ");
             Assert.True(button.TranslatePoint(new Point(button.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width - 10);
         });
     }

@@ -142,7 +142,7 @@
             <Path Data="{StaticResource Icon.contrast}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="テーマ" />
-              <TextBlock Classes="muted" Text="「システム設定を利用」にすると、Windowsの設定に合わせて切り替わります。" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="「システム設定を利用」を選ぶと、Windowsの設定に合わせてテーマが切り替わります。" TextWrapping="Wrap" />
             </StackPanel>
             <ComboBox Grid.Column="2" SelectedIndex="{Binding ModeIndex}" MinWidth="190" VerticalAlignment="Center" AutomationProperties.Name="テーマ">
               <ComboBoxItem Content="システム設定を利用" />
@@ -202,7 +202,7 @@
             <Path Data="{StaticResource Icon.image}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="画像を圧縮して保存する" />
-              <TextBlock Classes="muted" Text="画像の幅を最大600pxに抑えて、容量を節約します。保存済みの画像は次回の起動時に圧縮します。" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="画像の幅を最大600pxに制限し、ディスク使用量を抑えます。保存済みの画像は次回起動時に圧縮します。" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding CompressImages}" AutomationProperties.Name="画像を圧縮して保存する" />
           </Grid>
@@ -237,7 +237,7 @@
             <Path Data="{StaticResource Icon.event_repeat}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="起動時にアップデートを確認する" />
-              <TextBlock Classes="muted" Text="毎日、最初の起動時に確認します。オフにすると、「アップデートを確認」を押したときだけ確認します。" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="1日1回、最初の起動時に確認します。オフにすると、「アップデートを確認」を押したときだけ確認します。" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding Update.CheckOnStartup}" AutomationProperties.Name="起動時にアップデートを確認する" />
           </Grid>
@@ -248,7 +248,7 @@
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
             <StackPanel>
               <TextBlock Text="アプリをリセットする" FontWeight="SemiBold" />
-              <TextBlock Classes="muted" Text="登録情報や設定をすべて削除し、初めて起動したときの状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="登録情報や設定をすべて削除し、初期状態に戻します。この操作は元に戻せません。" TextWrapping="Wrap" />
             </StackPanel>
             <Button Grid.Column="1" Content="リセットする" Foreground="{DynamicResource Danger}" FontWeight="SemiBold" VerticalAlignment="Center" Command="{Binding OpenResetCommand}" />
           </Grid>
@@ -296,7 +296,7 @@
           <Path Data="{StaticResource Icon.refresh}" Fill="{DynamicResource Ink}" Width="16" Height="16" Stretch="Uniform" />
         </Button>
         <Button Grid.Column="1" Content="ログのフォルダを開く" Command="{Binding Log.OpenFolderCommand}" />
-        <TextBlock Grid.Column="2" Classes="muted" Margin="4,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="7日を過ぎたログは自動で削除されます。重大なエラーがあった日のログは残ります。" />
+        <TextBlock Grid.Column="2" Classes="muted" Margin="4,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="7日を過ぎたログは自動的に削除されます。ただし、重大なエラーが発生した日のログは残ります。" />
       </Grid>
       <ContentControl DockPanel.Dock="Top" Classes="warn" Margin="0,0,0,12" IsVisible="{Binding Log.Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Log.Error}" />
       <Border Classes="tile" Margin="0" Padding="6">

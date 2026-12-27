@@ -73,8 +73,8 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     public string VersionLabel => IsDone ? (Previous.Length > 0 ? $"{Previous} → {Version}" : Version)
         : _found is null ? $"現在のバージョン: {Version}" : $"{_found.Version}（現在は {Version}）";
     public string Explanation => IsInstalled
-        ? "アップデート後にアプリが自動で再起動します。登録データは残りますが、インポートリストは空になります。"
-        : "zip版は自動アップデートに対応していません。配布ページから最新版をダウンロードしてください。";
+        ? "アップデート後、アプリは自動的に再起動します。登録データは保持されますが、インポートリストは空になります。"
+        : "ZIP版は自動アップデートに対応していません。配布ページから最新版をダウンロードしてください。";
 
     /// <summary>設定画面に出す、確認の結果。</summary>
     public string Status
@@ -128,7 +128,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         IsChecking = true;
         try
         {
-            if (_current is null) throw new UpdateException("開発中のバージョンなので、アップデートは確認できません。");
+            if (_current is null) throw new UpdateException("開発版ではアップデートを確認できません。");
             _found = await _updater.CheckAsync(_current, _closing.Token);
             Save(s => s.LastChecked = DateTimeOffset.Now);
             OnPropertyChanged(nameof(VersionLabel));
@@ -212,7 +212,7 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
         _download = cancel;
         try
         {
-            _found ??= await _updater.CheckAsync(_current!, cancel.Token) ?? throw new UpdateException("お使いのバージョンが最新です！");
+            _found ??= await _updater.CheckAsync(_current!, cancel.Token) ?? throw new UpdateException("最新バージョンを使用しています！");
             OnPropertyChanged(nameof(VersionLabel));
             var version = _found.Version.ToString();
             var path = await _updater.DownloadAsync(_found, new Progress<double>(x => Progress = x), cancel.Token);

@@ -19,7 +19,7 @@
           <TextBlock Text="{Binding Target}" TextWrapping="Wrap" />
         </StackPanel>
         <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="管理フォルダのアセットを、すべて新しい場所へ移動します。選んだフォルダの中に「AvatarAssetLoader」フォルダが作られます。参照で登録したファイルは移動しません。" />
+                   Text="選択したフォルダ内に「AvatarAssetLoader」フォルダを作成し、管理フォルダ内のアセットを移動します。元の場所を参照しているファイルは移動しません。" />
         <Button Classes="initial" Content="新しい場所を選ぶ" Command="{Binding PickCommand}" />
       </StackPanel>
 

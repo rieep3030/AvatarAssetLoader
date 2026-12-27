@@ -33,7 +33,7 @@
           <Button Content="連携スクリプトを取り外す" Command="{Binding UninstallCommand}" IsVisible="{Binding CanUninstall}" />
         </StackPanel>
         <TextBlock Classes="muted" IsVisible="{Binding CanInstall}" TextWrapping="Wrap"
-                   Text="{Binding InstallPath, StringFormat='追加するのは、プロジェクト内の {0} の1ファイルです。'}" />
+                   Text="{Binding InstallPath, StringFormat='プロジェクトに追加するファイルは {0} のみです。'}" />
         <CheckBox IsChecked="{Binding AutoInstall}" Content="連携スクリプトを確認せずに追加・更新する" IsEnabled="{Binding !IsBusy}" />
         <ContentControl Classes="warn" IsVisible="{Binding AutoInstallError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding AutoInstallError}" />
       </StackPanel>
@@ -82,7 +82,7 @@
           </StackPanel>
           <Border Classes="warn" IsVisible="{Binding HasConflicts}">
             <StackPanel Spacing="6">
-              <TextBlock Text="競合する場合は、下のパッケージが優先されます。「上へ」で順番を変えられます。" FontWeight="SemiBold" />
+              <TextBlock Text="競合した場合は、リストの下にあるパッケージが優先されます。「上へ」で順番を変更できます。" FontWeight="SemiBold" />
               <ItemsControl ItemsSource="{Binding Conflicts}">
                 <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" Margin="0,3" /></DataTemplate></ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -90,7 +90,7 @@
           </Border>
           <StackPanel Spacing="2" IsVisible="{Binding HasNotices}">
             <TextBlock Classes="section" Text="スクリプトや設定を含むパッケージ" Margin="0,0,0,2" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="スクリプトは、読み込むとUnityの中で動きます。入手元を確認してから読み込んでください。" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="スクリプトはUnity上で実行される場合があります。信頼できる入手元かどうかを確認してから読み込んでください。" />
             <ItemsControl ItemsSource="{Binding Notices}">
               <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,3" /></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -110,7 +110,7 @@
       <StackPanel Spacing="14">
         <TextBlock Text="{Binding}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,24,0" />
         <TextBlock TextWrapping="Wrap" Text="連携スクリプトの設定が完了すると、このプロジェクトにアセットを読み込みます。" />
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).InstallPath, StringFormat='対象: {0}（1ファイル）。あとから取り外せます。'}" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).InstallPath, StringFormat='対象ファイル: {0}（後から取り外せます）'}" />
         <CheckBox IsChecked="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).RememberAnswer}" Content="次回から確認せずに追加・更新する（すべてのプロジェクト）" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
           <Button Classes="initial" Content="キャンセル" Command="{Binding $parent[UserControl].((vm:ImportViewModel)DataContext).AnswerInstallCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
