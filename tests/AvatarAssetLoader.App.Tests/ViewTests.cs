@@ -378,4 +378,34 @@ public class ViewTests : AppTest
             Assert.True(text.TranslatePoint(new Point(text.Bounds.Width, 0), window)!.Value.X <= 980 - 330); // 右の欄は330
         }, 980, 520);
     }
+
+    [Theory]
+    [InlineData(FontWeight.Normal)]
+    [InlineData(FontWeight.SemiBold)]
+    public Task 同梱したフォントで表示する(FontWeight weight) => OnWindow((window, main) =>
+    {
+        Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(window.FontFamily, weight: weight), out var font));
+        Assert.Equal("Noto Sans JP", font.FamilyName);
+        Assert.Equal(weight == FontWeight.Normal ? FontWeight.Normal : FontWeight.Bold, font.Weight);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task メニューと説明の吹き出しも同じフォントにする() => OnWindow(async (window, main) =>
+    {
+        var menu = (MenuFlyout)window.Resources["ManageMenu"]!;
+        menu.ShowAt(Find<TreeView>(window, "CategoryTree"));
+        await Settle(window);
+        Assert.Equal(window.FontFamily, menu.Items.OfType<MenuItem>().First().FontFamily);
+        menu.Hide();
+
+        var button = window.GetVisualDescendants().OfType<Button>().First(b => b.Flyout is MenuFlyout);
+        button.Flyout!.ShowAt(button);
+        await Settle(window);
+        Assert.Equal(window.FontFamily, ((MenuFlyout)button.Flyout).Items.OfType<MenuItem>().First().FontFamily);
+        button.Flyout.Hide();
+
+        Assert.True(window.TryFindResource("ContentControlThemeFontFamily", out var tip)); // 説明の吹き出しが使う指定
+        Assert.Equal(window.FontFamily, tip);
+    });
 }
