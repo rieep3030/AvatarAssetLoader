@@ -168,13 +168,13 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <StackPanel IsVisible="{Binding IsNoMatch}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+          <StackPanel IsVisible="{Binding IsNoMatch}" Margin="0,0,18,0" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="条件に合うアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してください。" />
+            <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してください。" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
-          <StackPanel IsVisible="{Binding IsLibraryEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+          <StackPanel IsVisible="{Binding IsLibraryEmpty}" Margin="0,0,18,0" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="アセットはまだ登録されていません" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="フォルダやファイル（zip・7z・rar・unitypackage）をここにドロップして登録できます。" />
+            <TextBlock Classes="muted" Text="フォルダやファイル（zip・7z・rar・unitypackage）をここにドロップして登録できます。" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Panel>
       </DockPanel>
