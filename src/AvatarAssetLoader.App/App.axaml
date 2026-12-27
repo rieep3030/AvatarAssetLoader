@@ -8,6 +8,8 @@
         <ResourceInclude Source="/Icons.axaml" />
       </ResourceDictionary.MergedDictionaries>
       <FontFamily x:Key="AppFont">Yu Gothic UI, Meiryo UI, Noto Sans CJK JP, sans-serif</FontFamily>
+      <!-- メニューと説明の吹き出しは、ウィンドウの指定を引き継がず、標準のこの指定を使う -->
+      <StaticResource x:Key="ContentControlThemeFontFamily" ResourceKey="AppFont" />
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="Base">#F3F5F5</SolidColorBrush>
