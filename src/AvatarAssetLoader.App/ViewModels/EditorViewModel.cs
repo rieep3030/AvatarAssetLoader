@@ -94,6 +94,11 @@ public sealed partial class EditorViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasCandidates), nameof(CanUndo), nameof(CanRefresh))]
     private bool _isFetching;
 
+    /// <summary>「再取得」を続けて押せないように、終わってから少しの間止めているか。長さは、画面の円のアニメーションと合わせる。</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
+    private bool _isCoolingDown;
+
     /// <summary>自動で取得できなかったか。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSearchInBrowser))]
@@ -415,7 +420,9 @@ public sealed partial class EditorViewModel : ObservableObject
 
     // ---- 取り直し
 
-    [RelayCommand]
+    private bool NotCoolingDown => !IsCoolingDown;
+
+    [RelayCommand(CanExecute = nameof(NotCoolingDown))]
     private void Refresh()
     {
         if (_editing?.Info.BoothId is not { } id) return;
@@ -475,8 +482,16 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         finally
         {
+            _ = CoolDownAsync();
             if (!ct.IsCancellationRequested) IsFetching = false;
         }
+    }
+
+    private async Task CoolDownAsync()
+    {
+        IsCoolingDown = true;
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        IsCoolingDown = false;
     }
 
     private void Compare(BoothItem item, BoothItem? old, byte[]? image, Bitmap? bitmap, bool failed)
