@@ -91,7 +91,7 @@ public sealed class AssetFileStore(string assetsFolder)
                 var (count, found) = Compare(staging, root, ct);
                 return (notes, count, found);
             }, ct);
-            var old = conflicts.SelectMany(c => c.Old).Distinct().ToList();
+            var old = conflicts.SelectMany(c => c.Old).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList();
             var overwrite = old.Count > 0 && await askOverwrite(old.Select(f => Path.GetRelativePath(root, f)).ToList(), ct);
             ct.ThrowIfCancellationRequested();
             if (!overwrite)

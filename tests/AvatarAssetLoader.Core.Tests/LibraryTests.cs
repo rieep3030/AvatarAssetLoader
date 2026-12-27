@@ -82,6 +82,16 @@ public class LibraryTests : TempFolder
     }
 
     [Fact]
+    public async Task 上書きの確認では既存のファイルを名前順に渡す()
+    {
+        string[] names = ["e", "B", "d", "a", "C"];
+        var asset = (await Library.RegisterAsync(Zip("v1.zip", Encoding.UTF8, [.. names.Select(n => ($"{n}.unitypackage", "古い"))]), StorageMode.Copy, Info("コート"))).Asset;
+        IReadOnlyList<string> asked = [];
+        await Library.MergeAsync(asset, Zip("v2.zip", Encoding.UTF8, [.. names.Select(n => ($"{n}.unitypackage", "新しい"))]), [], [], (files, _) => { asked = files; return Task.FromResult(true); });
+        Assert.Equal(["a", "B", "C", "d", "e"], asked.Select(Path.GetFileNameWithoutExtension));
+    }
+
+    [Fact]
     public async Task 統合を中止した場合や統合に失敗した場合は元のファイルが残る()
     {
         var asset = await RegisterCoat();
