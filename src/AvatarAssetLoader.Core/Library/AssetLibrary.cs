@@ -60,7 +60,7 @@ public sealed class AssetLibrary : IDisposable
         {
             if (!File.Exists(Path.Combine(oldFolder, "library.db"))) return false;
             StorageSettings.Load(Path.Combine(oldFolder, "storage.json")); // 読めなければ、移す前に知らせる
-            Directory.Move(oldFolder, newFolder);
+            FolderTree.Move(oldFolder, newFolder);
             FixAssetsFolder(oldFolder, newFolder);
             return true;
         }
