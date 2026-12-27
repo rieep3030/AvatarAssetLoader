@@ -347,4 +347,35 @@ public class ViewTests : AppTest
             Assert.True(button.TranslatePoint(new Point(button.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width - 10);
         });
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public Task 大きいウィンドウでも設定の内容を中央に置く(int page) => OnWindow(async (window, main) =>
+    {
+        main.OpenSettingsCommand.Execute(null);
+        main.Settings!.SelectedPage = page;
+        await Settle(window);
+        var content = window.GetVisualDescendants().OfType<Grid>().Single(g => g.MaxWidth == 860 && g.IsEffectivelyVisible);
+        Assert.Equal(860, content.Bounds.Width);
+        Assert.Equal(220 + (1920 - 220) / 2.0, content.TranslatePoint(new Point(430, 0), window)!.Value.X, 10.0); // 左の欄は220
+    }, 1920, 1080);
+
+    [Theory]
+    [InlineData(0, "ここにドロップ")]
+    [InlineData(1, "キーワードを減らすか")]
+    public Task 最小のウィンドウでも一覧の案内文が切れない(int count, string message)
+    {
+        Register(count);
+        return OnWindow(async (window, main) =>
+        {
+            main.SearchText = count > 0 ? "一致しない" : "";
+            await Settle(window);
+            var text = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible && t.Text?.Contains(message) == true);
+            Assert.True(text.TextLayout.Width <= text.Bounds.Width + 1);
+            Assert.True(text.TranslatePoint(new Point(text.Bounds.Width, 0), window)!.Value.X <= 980 - 330); // 右の欄は330
+        }, 980, 520);
+    }
 }

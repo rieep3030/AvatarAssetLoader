@@ -132,7 +132,7 @@
 
     <!-- 右: 設定 -->
     <ScrollViewer Grid.Column="1" IsVisible="{Binding IsSettingsPage}">
-      <Grid Margin="36,24"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="860" /></Grid.ColumnDefinitions>
+      <Grid Margin="36,24" MaxWidth="860">
       <StackPanel>
         <ContentControl Classes="warn" Margin="0,0,0,18" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Error}" />
 
@@ -258,7 +258,7 @@
 
     <!-- 右: 統計情報 -->
     <ScrollViewer Grid.Column="1" IsVisible="{Binding IsStatsPage}">
-      <Grid Margin="36,24"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="860" /></Grid.ColumnDefinitions>
+      <Grid Margin="36,24" MaxWidth="860">
       <StackPanel DataContext="{Binding Stats}" x:DataType="vm:StatsViewModel">
         <ItemsControl ItemsSource="{Binding Totals}" Margin="0,0,-8,-8">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -289,7 +289,7 @@
     </ScrollViewer>
 
     <!-- 右: デバッグログ -->
-    <Grid x:Name="LogPage" Grid.Column="1" Margin="36,24" IsVisible="{Binding IsLogPage}"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="860" /></Grid.ColumnDefinitions>
+    <Grid x:Name="LogPage" Grid.Column="1" Margin="36,24" MaxWidth="860" IsVisible="{Binding IsLogPage}">
     <DockPanel>
       <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" Margin="0,0,0,12">
         <Button Padding="8,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="更新" AutomationProperties.Name="更新" Command="{Binding Log.RefreshCommand}" Click="OnRefreshClick">
@@ -316,7 +316,7 @@
 
     <!-- 右: アプリの詳細 -->
     <ScrollViewer Grid.Column="1" IsVisible="{Binding IsAboutPage}">
-      <Grid Margin="36,24"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="860" /></Grid.ColumnDefinitions>
+      <Grid Margin="36,24" MaxWidth="860">
       <StackPanel Spacing="12">
         <Border Classes="tile" Margin="0" Padding="24">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
