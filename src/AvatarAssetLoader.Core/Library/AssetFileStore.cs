@@ -105,11 +105,12 @@ public sealed class AssetFileStore(string assetsFolder)
             var undo = await Task.Run(() => Place(staging, ArchiveExtractor.Unique(Path.Combine(root, AddedName(source))), old, removed));
             try
             {
+                ct.ThrowIfCancellationRequested(); // 移動中にキャンセルされた場合は元に戻す
                 commit();
             }
             catch
             {
-                undo();
+                await Task.Run(undo);
                 throw;
             }
             await Task.Run(() => TryDelete(removed));
