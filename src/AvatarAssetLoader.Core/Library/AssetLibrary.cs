@@ -184,6 +184,19 @@ public sealed class AssetLibrary : IDisposable
         return (asset, warnings);
     }
 
+    /// <summary>登録済みのアセットにファイルを加える。名前などは変えず、対応アバターとタグは足りない分だけを加える。</summary>
+    /// <param name="askOverwrite">同じ名前で内容の違うunitypackageがあるとき、上書きしてよいかを聞く。</param>
+    public Task<MergeResult> MergeAsync(Asset target, string sourcePath, IEnumerable<string> avatars, IEnumerable<string> tags,
+        Func<IReadOnlyList<string>, CancellationToken, Task<bool>> askOverwrite, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var info = target.Info with
+        {
+            Avatars = target.Info.Category == LibraryStore.AvatarCategory ? target.Info.Avatars : target.Info.Avatars.Union(avatars, StringComparer.OrdinalIgnoreCase).ToList(),
+            Tags = target.Info.Tags.Union(tags).ToList(),
+        };
+        return Files.AddAsync(target, Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourcePath)), askOverwrite, () => Store.Update(target.Id, info), progress, ct);
+    }
+
     /// <summary>実体と登録を消す。使用中で消せなければ、どちらも残る。</summary>
     /// <returns>中のファイルを消し終わるまでの処理。登録はすぐに消える。</returns>
     public Task Delete(Asset asset) => Files.Delete(asset, () => Store.Delete(asset.Id));

@@ -67,7 +67,10 @@
 
   <Border x:Name="Form" Classes="dialog" Width="820" MaxHeight="760" Margin="0,12" IsVisible="{Binding !IsChoosing}">
     <Panel>
-    <DockPanel IsVisible="{Binding !IsComparing}">
+    <DockPanel>
+      <DockPanel.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="!IsComparing" /><Binding Path="!IsAskingOverwrite" /></MultiBinding>
+      </DockPanel.IsVisible>
       <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,16">
         <TextBlock Classes="title" Text="{Binding Heading}" Margin="0,0,0,6" />
         <TextBlock Classes="muted" Text="{Binding SourcePath}" TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding SourcePath}" IsVisible="{Binding IsNew}" />
@@ -75,6 +78,18 @@
           <TextBlock Text="{Binding PendingNote}" VerticalAlignment="Center" />
           <Button Content="登録待ちを取り消す" Command="{Binding ClearPendingCommand}" />
         </StackPanel>
+        <!-- 同じ商品のアセットがあるとき -->
+        <Border Classes="row" Background="{DynamicResource Base}" Padding="14,10" Margin="0,4,0,0" IsVisible="{Binding CanMerge}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel>
+            <TextBlock Text="同じ商品のアセットが登録済みです" FontWeight="SemiBold" Margin="0,0,0,2" />
+            <RadioButton GroupName="merge" IsChecked="{Binding IsMerge}"><TextBlock Text="{Binding MergeLabel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding MergeLabel}" /></RadioButton>
+            <ComboBox Margin="28,0,0,6" HorizontalAlignment="Stretch" ItemsSource="{Binding MergeTargets}" SelectedItem="{Binding MergeTarget}" IsEnabled="{Binding IsMerge}" IsVisible="{Binding HasMergeChoice}" AutomationProperties.Name="統合先のアセット">
+              <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Info.Title}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Classes="muted" Margin="28,0,0,0" TextWrapping="Wrap" Text="ファイルを追加します。名前やメモなどは変わりません。対応アバターとタグは、足りない分だけ追加します。" />
+            <RadioButton GroupName="merge" IsChecked="{Binding IsSeparate}" Content="別のアセットとして登録する" />
+          </StackPanel>
+        </Border>
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
@@ -90,8 +105,8 @@
       <ScrollViewer>
         <Grid ColumnDefinitions="*,*" ColumnSpacing="24" Margin="0,0,18,0" IsEnabled="{Binding !IsBusy}">
           <StackPanel Spacing="8">
-            <TextBlock Classes="section" Text="名前" Margin="0" />
-            <TextBox x:Name="TitleBox" Classes="initial" Text="{Binding Title}" AutomationProperties.Name="名前" />
+            <TextBlock Classes="section" Text="名前" Margin="0" IsVisible="{Binding !IsMerging}" />
+            <TextBox x:Name="TitleBox" Classes="initial" Text="{Binding Title}" AutomationProperties.Name="名前" IsVisible="{Binding !IsMerging}" />
             <TextBlock Classes="section" Text="BOOTHの商品情報" Margin="0" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Text="{Binding BoothId}" PlaceholderText="商品ページのURLまたは商品ID（数字）を入力" AutomationProperties.Name="BOOTHの商品ページのURLまたは商品ID"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding FetchCommand}" /></TextBox.KeyBindings></TextBox>
@@ -146,12 +161,12 @@
             </StackPanel>
             <TextBlock Classes="muted" Text="{Binding BoothMessage}" TextWrapping="Wrap" IsVisible="{Binding BoothMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <Button Content="BOOTHで検索" Command="{Binding SearchBoothCommand}" IsVisible="{Binding CanSearchInBrowser}" />
-            <TextBlock Classes="section" Text="ショップ" Margin="0" />
-            <TextBox Text="{Binding Shop}" AutomationProperties.Name="ショップ" />
+            <TextBlock Classes="section" Text="ショップ" Margin="0" IsVisible="{Binding !IsMerging}" />
+            <TextBox Text="{Binding Shop}" AutomationProperties.Name="ショップ" IsVisible="{Binding !IsMerging}" />
             <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <TextBlock Classes="section" Text="カテゴリ" Margin="0" />
-            <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" AutomationProperties.Name="カテゴリ" PlaceholderText="選択してください" HorizontalAlignment="Stretch" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Classes="section" Text="カテゴリ" Margin="0" IsVisible="{Binding !IsMerging}" />
+            <ComboBox IsVisible="{Binding !IsMerging}" ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" AutomationProperties.Name="カテゴリ" PlaceholderText="選択してください" HorizontalAlignment="Stretch" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding !IsMerging}">
               <TextBox Text="{Binding NewCategory}" PlaceholderText="新しいカテゴリの名前" AutomationProperties.Name="新しいカテゴリの名前"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddCategoryCommand}" /></TextBox.KeyBindings></TextBox>
               <Button Grid.Column="1" Content="カテゴリを追加" Command="{Binding AddCategoryCommand}" />
             </Grid>
@@ -160,11 +175,11 @@
           </StackPanel>
 
           <StackPanel Grid.Column="1" Spacing="8">
-            <StackPanel Spacing="8" IsVisible="{Binding IsAvatar}">
+            <StackPanel Spacing="8" IsVisible="{Binding ShowAvatarName}">
               <TextBlock Classes="section" Text="アバター名" Margin="0" />
               <TextBox Text="{Binding AvatarName}" PlaceholderText="対応アバターの一覧に表示する短い名前" AutomationProperties.Name="アバター名" />
             </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding !IsAvatar}">
+            <StackPanel Spacing="8" IsVisible="{Binding ShowAvatars}">
               <TextBlock Classes="section" Text="対応アバター" Margin="0" />
               <TextBlock Classes="muted" Text="{Binding AvatarNote}" IsVisible="{Binding AvatarNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <ScrollViewer MaxHeight="130">
@@ -180,15 +195,38 @@
                 <Button Grid.Column="1" Content="アバターを追加" Command="{Binding AddAvatarCommand}" />
               </Grid>
             </StackPanel>
-            <TextBlock Classes="section" Text="メモ" Margin="0" />
-            <TextBox Text="{Binding Memo}" AcceptsReturn="True" TextWrapping="Wrap" Height="84" AutomationProperties.Name="メモ" />
-            <StackPanel IsVisible="{Binding CanChooseStorage}">
+            <TextBlock Classes="section" Text="メモ" Margin="0" IsVisible="{Binding !IsMerging}" />
+            <TextBox IsVisible="{Binding !IsMerging}" Text="{Binding Memo}" AcceptsReturn="True" TextWrapping="Wrap" Height="84" AutomationProperties.Name="メモ" />
+            <StackPanel IsVisible="{Binding ShowStorage}">
               <TextBlock Classes="section" Text="ファイルの保存" Margin="0" />
               <RadioButton GroupName="storage" IsChecked="{Binding IsCopy}" Content="管理フォルダへコピーする（圧縮ファイルは展開）" />
               <RadioButton GroupName="storage" IsChecked="{Binding IsReference}" Content="元の場所を参照する" />
             </StackPanel>
           </StackPanel>
         </Grid>
+      </ScrollViewer>
+    </DockPanel>
+
+    <!-- 統合先に、同じ名前で内容の違うunitypackageがあるとき -->
+    <DockPanel IsVisible="{Binding IsAskingOverwrite}">
+      <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+        <TextBlock Classes="title" Text="unitypackageを上書きしますか？" />
+        <TextBlock TextWrapping="Wrap" Text="統合先に、同じ名前で内容の違うunitypackageがあります。上書きすると、次のファイルを削除して、新しいファイルに置き換えます。この操作は元に戻せません。" />
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,12,0,0">
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="上書きしない場合は、同じ名前のunitypackageを除いて、ほかのファイルだけを追加します。" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button Classes="initial" Content="キャンセル" Command="{Binding CancelCommand}" />
+          <Button Content="上書きしない" Command="{Binding AnswerOverwriteCommand}"><Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter></Button>
+          <Button Classes="danger" Content="上書きする" Command="{Binding AnswerOverwriteCommand}"><Button.CommandParameter><x:Boolean>True</x:Boolean></Button.CommandParameter></Button>
+        </StackPanel>
+      </StackPanel>
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding OverwriteFiles}" Margin="0,0,18,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String"><Border Classes="row"><TextBlock Text="{Binding}" TextWrapping="Wrap" /></Border></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </ScrollViewer>
     </DockPanel>
 

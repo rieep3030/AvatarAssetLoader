@@ -558,6 +558,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OnEditorClosed(Guid? saved, string message)
     {
         Editor = null;
+        if (saved is not null && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } old && _library.Files.Exists(old.Asset)) Import.RemoveMissing(_library.Files.GetRoot(old.Asset)); // 統合で上書きしたもの
         if (saved is not null && !Run(() => Reload(saved))) message = Status;
         // 絞り込みで隠れていると、別のアセットを登録したものと取り違える
         else if (saved is not null && SelectedAsset?.Asset.Id != saved && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } hidden) Show(hidden);

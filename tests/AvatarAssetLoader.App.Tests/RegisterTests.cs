@@ -64,6 +64,76 @@ public class RegisterTests : AppTest
         Assert.Contains("b.zip", Main.Status);
     });
 
+    private async Task Register(string title, string content, bool copy = true)
+    {
+        var folder = Folder(title);
+        MakePackage($"src/{title}/coat.unitypackage", (1, "Assets/a.cs", content));
+        Main.StartRegister([folder]);
+        Main.Editor!.BoothId = "90000011";
+        if (Main.Editor.CanMerge) Main.Editor.IsMerge = !(Main.Editor.IsSeparate = true);
+        (Main.Editor.IsCopy, Main.Editor.IsReference) = (copy, !copy);
+        await Save();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task 同じ商品のアセットに統合する(bool overwrite) => OnUi(async () =>
+    {
+        await Register("コート", "1");
+        await WaitUntil(() => Main.Files.Count == 1);
+        Main.AddToImportCommand.Execute(Main.Files[0]);
+
+        var folder = Folder("コートv2");
+        MakePackage("src/コートv2/coat.unitypackage", (1, "Assets/a.cs", "22"));
+        Main.StartRegister([folder]);
+        var editor = Main.Editor!;
+        Assert.False(editor.IsMerging);
+        editor.BoothId = "90000011";
+        Assert.Equal((true, "統合する", "「コート」に統合する", ""), (editor.IsMerging, editor.SaveLabel, editor.MergeLabel, editor.Notice));
+        editor.NewAvatar = "ハル";
+        var save = editor.SaveCommand.ExecuteAsync(null);
+        await WaitUntil(() => editor.IsAskingOverwrite);
+        Assert.Equal(["coat.unitypackage"], editor.OverwriteFiles);
+        editor.AnswerOverwriteCommand.Execute(overwrite);
+        await save;
+
+        Assert.Null(Main.Editor);
+        var asset = Assert.Single(Main.VisibleAssets);
+        Assert.Equal(("コート", "ハル"), (asset.Info.Title, Assert.Single(asset.Info.Avatars)));
+        Assert.Contains(overwrite ? "上書きしました" : "追加しませんでした", Main.Status);
+        Assert.Equal(overwrite ? 0 : 1, Main.Import.Queue.Count); // 上書きで消えたものは、インポートリストからも外れる
+        await WaitUntil(() => Main.Files.Count == 1 && Main.Files[0].File.RelativePath == (overwrite ? Path.Combine("コートv2", "coat.unitypackage") : "coat.unitypackage"));
+    });
+
+    [Fact]
+    public Task 上書きの確認でキャンセルすると入力に戻る() => OnUi(async () =>
+    {
+        await Register("コート", "1");
+        MakePackage("src/v2/coat.unitypackage", (1, "Assets/a.cs", "22"));
+        Main.StartRegister([Path.Combine(Root, "src", "v2")]);
+        var editor = Main.Editor!;
+        editor.BoothId = "90000011";
+        var save = editor.SaveCommand.ExecuteAsync(null);
+        await WaitUntil(() => editor.IsAskingOverwrite);
+        Main.CancelTop();
+        await save;
+        Assert.Equal((false, false, "キャンセルしました。"), (editor.IsAskingOverwrite, editor.IsBusy, editor.Error));
+        Assert.Same(editor, Main.Editor);
+    });
+
+    [Fact]
+    public Task 参照で登録したアセットには統合しない() => OnUi(async () =>
+    {
+        await Register("コート", "1", copy: false);
+        Main.StartRegister([Folder("v2")]);
+        Main.Editor!.BoothId = "90000011";
+        Assert.False(Main.Editor.CanMerge);
+        Assert.Contains("統合できません", Main.Editor.Notice);
+        await Save();
+        Assert.Equal(2, Main.VisibleAssets.Count);
+    });
+
     [Fact]
     public Task 残りの登録をまとめてやめられる() => OnUi(() =>
     {

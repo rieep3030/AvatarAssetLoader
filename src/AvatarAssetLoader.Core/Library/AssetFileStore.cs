@@ -36,37 +36,170 @@ public sealed class AssetFileStore(string assetsFolder)
     private IReadOnlyList<string> Import(Guid id, string source, IProgress<string>? progress, CancellationToken ct)
     {
         var staging = Path.Combine(assetsFolder, StagingPrefix + id);
-        var warnings = new List<string>();
         try
         {
-            Directory.CreateDirectory(staging);
-            void Report(string file) => progress?.Report(Path.GetFileName(file));
-
-            if (Directory.Exists(source)) CopyFolderContents(source, staging, warnings, Report, ct);
-            else if (ArchiveExtractor.IsArchive(source)) ArchiveExtractor.Extract(source, staging, Report, ct);
-            else if (File.Exists(source)) CopyFile(source, Path.Combine(staging, Path.GetFileName(source)), ct);
-            else throw new LibraryException($"「{source}」が見つかりません。");
-
-            ExtractNested(staging, 1, warnings, Report, ct);
-            if (!Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any())
-                throw new LibraryException("登録できるファイルがありません。");
-
+            var warnings = Stage(source, staging, progress, ct);
             FolderTree.Move(staging, CopyFolder(id));
             return warnings;
         }
         catch (Exception ex)
         {
-            try
-            {
-                FolderTree.Delete(staging);
-            }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
-            {
-                // 消せなくてもDeleteAbandonedが後で消す。元の失敗の理由を優先して伝える
-            }
+            TryDelete(staging);
             if (ex is IOException or UnauthorizedAccessException)
                 throw new LibraryException($"ファイルを取り込めませんでした。（{ex.Message}）", ex);
             throw;
+        }
+    }
+
+    // 取り込み途中のフォルダへ、コピーまたは展開する
+    private List<string> Stage(string source, string staging, IProgress<string>? progress, CancellationToken ct)
+    {
+        var warnings = new List<string>();
+        Directory.CreateDirectory(staging);
+        void Report(string file) => progress?.Report(Path.GetFileName(file));
+
+        if (Directory.Exists(source)) CopyFolderContents(source, staging, warnings, Report, ct);
+        else if (ArchiveExtractor.IsArchive(source)) ArchiveExtractor.Extract(source, staging, Report, ct);
+        else if (File.Exists(source)) CopyFile(source, Path.Combine(staging, Path.GetFileName(source)), ct);
+        else throw new LibraryException($"「{source}」が見つかりません。");
+
+        ExtractNested(staging, 1, warnings, Report, ct);
+        if (!HasFiles(staging)) throw new LibraryException("登録できるファイルがありません。");
+        return warnings;
+    }
+
+    private static bool HasFiles(string folder) => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any();
+
+    /// <summary>
+    /// 登録済みのアセットの管理フォルダに、元の名前のフォルダを作ってファイルを加える。
+    /// 同じ名前のunitypackageは、内容も同じなら加えず、違えば上書きしてよいかを聞く。失敗したら、すべて元に戻す。
+    /// </summary>
+    /// <param name="askOverwrite">上書きで消えるファイルの場所を渡し、上書きしてよければtrueを返してもらう。</param>
+    /// <param name="commit">登録を書き換える処理。</param>
+    public async Task<MergeResult> AddAsync(Asset asset, string source, Func<IReadOnlyList<string>, CancellationToken, Task<bool>> askOverwrite, Action commit, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        ThrowIfNoDrive();
+        var root = CopyFolder(asset.Id);
+        if (asset.Storage != StorageMode.Copy || !Directory.Exists(root)) throw new LibraryException("統合先のアセットのファイルが見つかりません。");
+        var staging = Path.Combine(assetsFolder, StagingPrefix + Guid.NewGuid());
+        var removed = Path.Combine(assetsFolder, DeletingPrefix + Guid.NewGuid()); // 途中で終了したら、次の起動で消える
+        try
+        {
+            var (warnings, same, conflicts) = await Task.Run(() =>
+            {
+                var notes = Stage(source, staging, progress, ct);
+                var (count, found) = Compare(staging, root, ct);
+                return (notes, count, found);
+            }, ct);
+            var old = conflicts.SelectMany(c => c.Old).Distinct().ToList();
+            var overwrite = old.Count > 0 && await askOverwrite(old.Select(f => Path.GetRelativePath(root, f)).ToList(), ct);
+            ct.ThrowIfCancellationRequested();
+            if (!overwrite)
+            {
+                foreach (var (file, _) in conflicts) DeleteFile(file);
+                old.Clear();
+            }
+            if (!HasFiles(staging)) throw new LibraryException(same > 0 ? "同じ内容のファイルがすでにあるため、追加するファイルがありません。" : "追加するファイルがありません。");
+            var added = FolderTree.Files(staging).Count();
+
+            var undo = await Task.Run(() => Place(staging, ArchiveExtractor.Unique(Path.Combine(root, AddedName(source))), old, removed));
+            try
+            {
+                commit();
+            }
+            catch
+            {
+                undo();
+                throw;
+            }
+            await Task.Run(() => TryDelete(removed));
+            return new MergeResult(added, old.Count, overwrite ? 0 : conflicts.Count, same, warnings);
+        }
+        catch (Exception ex)
+        {
+            await Task.Run(() => TryDelete(staging));
+            if (ex is IOException or UnauthorizedAccessException)
+                throw new LibraryException($"ファイルを追加できませんでした。Unityなどで使用中でないか確認してください。（{ex.Message}）", ex);
+            throw;
+        }
+    }
+
+    private static string AddedName(string source) =>
+        ArchiveExtractor.SafeName(Directory.Exists(source) ? Path.GetFileName(source) : Path.GetFileNameWithoutExtension(source));
+
+    /// <summary>取り込んだunitypackageを、登録済みの同じ名前のものと比べる。内容も同じものは、取り込んだほうを消す。</summary>
+    /// <returns>内容が同じだったものの数と、内容が違うもの。</returns>
+    private static (int Same, List<(string File, List<string> Old)> Conflicts) Compare(string staging, string root, CancellationToken ct)
+    {
+        var existing = Packages(root).ToLookup(Path.GetFileName, StringComparer.OrdinalIgnoreCase);
+        var kept = new HashSet<string>(); // 同じ内容のものが新しいほうにもあるため、上書きの対象にしない
+        var different = new List<string>();
+        var same = 0;
+        foreach (var file in Packages(staging))
+        {
+            if (existing[Path.GetFileName(file)].FirstOrDefault(old => HasSameContent(old, file, ct)) is { } match)
+            {
+                kept.Add(match);
+                DeleteFile(file);
+                same++;
+            }
+            else different.Add(file);
+        }
+        return (same, different.Select(f => (File: f, Old: existing[Path.GetFileName(f)].Where(o => !kept.Contains(o)).ToList())).Where(c => c.Old.Count > 0).ToList());
+
+        static List<string> Packages(string folder) => FolderTree.Files(folder).Where(f => !FolderTree.IsLink(f) && AssetFile.HasPackageName(f.Name)).Select(f => f.FullName).ToList();
+    }
+
+    private static bool HasSameContent(string a, string b, CancellationToken ct)
+    {
+        using var first = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
+        using var second = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+        if (first.Length != second.Length) return false;
+        var (left, right) = (new byte[1 << 20], new byte[1 << 20]);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var count = first.ReadAtLeast(left, left.Length, throwOnEndOfStream: false);
+            if (second.ReadAtLeast(right, right.Length, throwOnEndOfStream: false) != count || !left.AsSpan(0, count).SequenceEqual(right.AsSpan(0, count))) return false;
+            if (count < left.Length) return true;
+        }
+    }
+
+    // 読み取り専用のままだと、Windowsで削除に失敗する
+    private static void DeleteFile(string file)
+    {
+        File.SetAttributes(file, FileAttributes.Normal);
+        File.Delete(file);
+    }
+
+    /// <summary>取り込んだフォルダを置き、上書きする古いファイルをよける。</summary>
+    /// <returns>元に戻す処理。</returns>
+    private static Action Place(string staging, string target, IReadOnlyList<string> old, string removed)
+    {
+        var moved = new List<(string From, string To)>();
+        FolderTree.Move(staging, target);
+        try
+        {
+            if (old.Count > 0) Directory.CreateDirectory(removed);
+            foreach (var file in old)
+            {
+                var to = Path.Combine(removed, moved.Count.ToString());
+                File.Move(file, to);
+                moved.Add((file, to));
+            }
+        }
+        catch
+        {
+            Undo();
+            throw;
+        }
+        return Undo;
+
+        void Undo()
+        {
+            foreach (var (from, to) in moved) File.Move(to, from);
+            FolderTree.Move(target, staging);
+            TryDelete(removed);
         }
     }
 
