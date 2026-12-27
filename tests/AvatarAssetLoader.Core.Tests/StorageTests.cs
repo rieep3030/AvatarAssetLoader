@@ -518,6 +518,18 @@ public class StorageTests : TempFolder
     }
 
     [Fact]
+    public async Task 前のデータが一時的に使用中でも_待ってから移す()
+    {
+        var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));
+        using (var library = new AssetLibrary(old)) library.Cleanup.Wait();
+        var inUse = File.Open(Path.Combine(old, "library.db"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var release = Task.Delay(500).ContinueWith(_ => inUse.Dispose()); // Windowsでは、閉じるまでフォルダを移せない
+        Assert.True(AssetLibrary.MoveOldData(old, renamed));
+        await release;
+        Assert.True(File.Exists(Path.Combine(renamed, "library.db")));
+    }
+
+    [Fact]
     public void 移せなければ前のデータがそのまま残る()
     {
         var (old, renamed) = (Path.Combine(Root, "AssetLoader"), Path.Combine(Root, "AvatarAssetLoader"));

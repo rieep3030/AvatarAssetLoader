@@ -60,7 +60,7 @@ public sealed class AssetLibrary : IDisposable
         {
             if (!File.Exists(Path.Combine(oldFolder, "library.db"))) return false;
             StorageSettings.Load(Path.Combine(oldFolder, "storage.json")); // 読めなければ、移す前に知らせる
-            Directory.Move(oldFolder, newFolder);
+            FolderTree.Move(oldFolder, newFolder);
             FixAssetsFolder(oldFolder, newFolder);
             return true;
         }
@@ -182,6 +182,19 @@ public sealed class AssetLibrary : IDisposable
             throw;
         }
         return (asset, warnings);
+    }
+
+    /// <summary>登録済みのアセットにファイルを追加する。名前などは変更せず、対応アバターとタグは重複を除いて追加する。</summary>
+    /// <param name="askOverwrite">同名で内容の異なるunitypackageがある場合に、上書きするかどうかを確認する関数。</param>
+    public Task<MergeResult> MergeAsync(Asset target, string sourcePath, IEnumerable<string> avatars, IEnumerable<string> tags,
+        Func<IReadOnlyList<string>, CancellationToken, Task<bool>> askOverwrite, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var info = target.Info with
+        {
+            Avatars = target.Info.Category == LibraryStore.AvatarCategory ? target.Info.Avatars : target.Info.Avatars.Union(avatars, StringComparer.OrdinalIgnoreCase).ToList(),
+            Tags = target.Info.Tags.Union(tags).ToList(),
+        };
+        return Files.AddAsync(target, Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourcePath)), askOverwrite, () => Store.Update(target.Id, info), progress, ct);
     }
 
     /// <summary>実体と登録を消す。使用中で消せなければ、どちらも残る。</summary>

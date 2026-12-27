@@ -37,8 +37,18 @@ public sealed record Asset(Guid Id, AssetInfo Info, StorageMode Storage, string?
 public sealed record AssetFile(string FullPath, string RelativePath, long Length)
 {
     public string Name => Path.GetFileName(FullPath);
-    public bool IsPackage => Name.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
+    public bool IsPackage => HasPackageName(Name);
+
+    public static bool HasPackageName(string name) => name.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
 }
+
+/// <summary>登録済みのアセットにファイルを追加した結果。</summary>
+/// <param name="Added">追加したファイルの数。</param>
+/// <param name="Overwritten">上書きで削除した既存のunitypackageの数。</param>
+/// <param name="Skipped">上書きせずに除外した同名のunitypackageの数。</param>
+/// <param name="Same">名前と内容が一致したために除外したunitypackageの数。</param>
+/// <param name="Warnings">一部を取り込めなかった場合の説明。</param>
+public sealed record MergeResult(int Added, int Overwritten, int Skipped, int Same, IReadOnlyList<string> Warnings);
 
 /// <summary>登録や変更ができない場合の例外。メッセージはそのまま画面に出す。</summary>
 public sealed class LibraryException(string message, Exception? inner = null) : Exception(message, inner)

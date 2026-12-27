@@ -133,7 +133,7 @@ public partial class MainWindow : Window, IShell
             if (args.PropertyName == nameof(vm.Editor) && vm.Editor is { } editor)
                 editor.PropertyChanged += (_, a) =>
                 {
-                    if (a.PropertyName is nameof(editor.IsComparing) or nameof(editor.IsChoosing)) FocusDialog();
+                    if (a.PropertyName is nameof(editor.IsComparing) or nameof(editor.IsChoosing) or nameof(editor.IsAskingOverwrite)) FocusDialog();
                     else if (a.PropertyName == nameof(editor.IsBusy) && !editor.IsBusy) FocusDialog(selectAll: false); // 処理中は入力欄が使えず、入力先がなくなる
                 };
             else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is { } storage)

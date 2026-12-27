@@ -164,7 +164,7 @@ public static class ArchiveExtractor
         return Path.Combine(parts.Select(SafeName).ToArray());
     }
 
-    private static string SafeName(string name)
+    internal static string SafeName(string name)
     {
         var safe = string.Concat(name.Select(c => c < ' ' || "<>:\"|?*".Contains(c) ? '_' : c)).TrimEnd(' ', '.');
         if (safe.Length == 0) return "_";

@@ -194,10 +194,15 @@ public sealed partial class ImportViewModel : ObservableObject
 
     /// <summary>フォルダの中のファイルをリストから外す。アセットを削除したときに使う。</summary>
     /// <returns>外した数。</returns>
-    public int RemoveUnder(string folder)
+    public int RemoveUnder(string folder) => RemoveUnder(folder, _ => true);
+
+    /// <summary>指定したフォルダ内で見つからなくなったファイルをリストから外す。</summary>
+    public int RemoveMissing(string folder) => RemoveUnder(folder, q => !File.Exists(q.FilePath));
+
+    private int RemoveUnder(string folder, Func<QueueItem, bool> condition)
     {
         var inside = Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar;
-        var gone = Queue.Where(q => q.FilePath.StartsWith(inside, StringComparison.OrdinalIgnoreCase)).ToList();
+        var gone = Queue.Where(q => q.FilePath.StartsWith(inside, StringComparison.OrdinalIgnoreCase) && condition(q)).ToList();
         if (gone.Count == 0) return 0;
         foreach (var item in gone) Queue.Remove(item);
         QueueChanged();

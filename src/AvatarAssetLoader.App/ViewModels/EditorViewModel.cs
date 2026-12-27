@@ -116,7 +116,7 @@ public sealed partial class EditorViewModel : ObservableObject
     [ObservableProperty] private bool _isCopy = true;
     [ObservableProperty] private bool _isReference;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanChooseStorage))]
+    [NotifyPropertyChangedFor(nameof(ShowStorage))]
     private bool _canReference = true;
 
     /// <summary>この後に登録するものの数。</summary>
@@ -125,6 +125,27 @@ public sealed partial class EditorViewModel : ObservableObject
     private int _pendingCount;
 
     [ObservableProperty] private string _notice = "";
+
+    /// <summary>BOOTHの商品IDが同じアセットのうち、統合できるものを登録日の新しい順に並べた一覧。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanMerge), nameof(HasMergeChoice))]
+    private IReadOnlyList<Asset> _mergeTargets = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMerging), nameof(MergeLabel), nameof(SaveLabel), nameof(ShowStorage), nameof(ShowAvatars), nameof(ShowAvatarName))]
+    private Asset? _mergeTarget;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMerging), nameof(SaveLabel), nameof(ShowStorage), nameof(ShowAvatars), nameof(ShowAvatarName))]
+    private bool _isMerge = true;
+
+    [ObservableProperty] private bool _isSeparate;
+
+    /// <summary>上書きの確認画面を表示しているかどうか。</summary>
+    [ObservableProperty] private bool _isAskingOverwrite;
+    [ObservableProperty] private IReadOnlyList<string> _overwriteFiles = [];
+    private TaskCompletionSource<bool>? _overwriteAnswer;
+
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _progress = "";
 
@@ -178,26 +199,37 @@ public sealed partial class EditorViewModel : ObservableObject
     public string PendingNote => $"登録待ち: あと{PendingCount}件";
     public bool IsNew => _editing is null;
     public string Heading => IsNew ? "アセットを登録" : "アセットを編集";
-    public string SaveLabel => IsNew ? "登録する" : "保存する";
+    public string SaveLabel => IsMerging ? "統合する" : IsNew ? "登録する" : "保存する";
 
     /// <summary>登録するものを、まだ選んでいないか。</summary>
     public bool IsChoosing => IsNew && !HasSource;
     public bool HasSource => SourcePath.Length > 0;
 
     /// <summary>圧縮ファイルはコピーでしか登録できないため、選ばせない。</summary>
-    public bool CanChooseStorage => IsNew && CanReference;
+    public bool ShowStorage => IsNew && CanReference && !IsMerging;
     public bool IsAvatar => Category == LibraryStore.AvatarCategory;
+    public bool ShowAvatarName => IsAvatar && !IsMerging;
+    public bool ShowAvatars => IsMerging ? MergeTarget!.Info.Category != LibraryStore.AvatarCategory : !IsAvatar;
+
+    public bool CanMerge => MergeTargets.Count > 0;
+    public bool HasMergeChoice => MergeTargets.Count > 1;
+    public bool IsMerging => IsMerge && MergeTarget is not null;
+    public string MergeLabel => $"「{MergeTarget?.Info.Title}」に統合する";
 
     private bool NotBusy => !IsBusy;
     private bool CanSave => !IsBusy && (HasSource || !IsNew);
 
-    partial void OnCategoryChanged(string? value) => OnPropertyChanged(nameof(IsAvatar));
+    partial void OnCategoryChanged(string? value)
+    {
+        OnPropertyChanged(nameof(IsAvatar));
+        OnPropertyChanged(nameof(ShowAvatarName));
+        OnPropertyChanged(nameof(ShowAvatars));
+    }
 
     partial void OnBoothIdChanged(string value)
     {
         var id = BoothLink.ParseId(value);
-        var same = id is null ? null : _existing.FirstOrDefault(a => a.Info.BoothId == id && a.Id != _editing?.Id);
-        Notice = same is null ? "" : $"同じ商品IDの「{same.Info.Title}」が登録済みです。";
+        FindSame(id);
         FetchCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanSearchInBrowser));
 
@@ -207,6 +239,21 @@ public sealed partial class EditorViewModel : ObservableObject
         ShowRegistered();
         // 商品ページのURLを貼り付けたときは、そのまま取得する。IDの手入力は途中の可能性があるため、ボタンを待つ
         if (id is not null && UseBooth && value.Contains('/')) StartFetch(id.Value);
+    }
+
+    /// <summary>同じ商品のアセットを検索し、新規登録時は統合できるものを候補にする。</summary>
+    private void FindSame(int? id)
+    {
+        var same = id is null ? [] : _existing.Where(a => a.Info.BoothId == id && a.Id != _editing?.Id).ToList();
+        var targets = IsNew ? same.Where(a => a.Storage == StorageMode.Copy && _library.Files.Exists(a)).ToList() : [];
+        if (!targets.SequenceEqual(MergeTargets))
+        {
+            MergeTargets = targets;
+            MergeTarget = targets.FirstOrDefault();
+            (IsMerge, IsSeparate) = (true, false);
+        }
+        Notice = same.Count == 0 || CanMerge ? "" : $"同じ商品IDの「{same[0].Info.Title}」が登録済みです。"
+            + (!IsNew ? "" : same[0].Storage == StorageMode.Reference ? "元の場所を参照しているため、統合できません。" : "ファイルが見つからないため、統合できません。");
     }
 
     // ---- BOOTH
@@ -744,23 +791,26 @@ public sealed partial class EditorViewModel : ObservableObject
     private async Task Save()
     {
         // 「追加」を押し忘れた入力も反映する
-        AddCategory();
-        if (!IsAvatar) AddAvatar();
-        if (Validate(out var boothId) is { } problem)
+        if (!IsMerging) AddCategory();
+        if (ShowAvatars) AddAvatar();
+        int? boothId = null;
+        if ((IsMerging ? ValidateAvatars() : Validate(out boothId)) is { } problem)
         {
             Error = problem;
             return;
         }
 
-        var info = new AssetInfo
+        var tags = SplitTags(Tags).Distinct().ToList();
+        var avatars = Avatars.Where(a => a.IsChecked).Select(a => a.Name).ToList();
+        var info = IsMerging ? MergeTarget!.Info : new AssetInfo
         {
             Title = Title.Trim(),
             Shop = Shop.Trim(),
             Category = Category!,
             BoothId = boothId,
             Memo = Memo.Trim(),
-            Tags = SplitTags(Tags).Distinct().ToList(),
-            Avatars = IsAvatar ? [] : Avatars.Where(a => a.IsChecked).Select(a => a.Name).ToList(),
+            Tags = tags,
+            Avatars = IsAvatar ? [] : avatars,
             AvatarName = IsAvatar ? AvatarName.Trim() : null,
         };
 
@@ -785,8 +835,20 @@ public sealed partial class EditorViewModel : ObservableObject
             }
 
             Progress = "取り込んでいます…";
+            var progress = new Progress<string>(f => Progress = $"取り込んでいます… {f}");
+            if (IsMerging)
+            {
+                var target = MergeTarget!;
+                var result = await _library.MergeAsync(target, SourcePath, avatars, tags, AskOverwriteAsync, progress, cts.Token);
+                _log.Info($"Files added to the asset. title=\"{info.Title}\" added={result.Added} overwritten={result.Overwritten} skipped={result.Skipped} same={result.Same}");
+                if (result.Warnings.Count > 0) _log.Warning($"Some files were not imported as is. title=\"{info.Title}\" count={result.Warnings.Count}");
+                await WaitImageAsync(cts.Token);
+                _closed(target.Id, ToMessage(info.Title, result));
+                return;
+            }
+
             var mode = IsCopy ? StorageMode.Copy : StorageMode.Reference;
-            var (asset, warnings) = await _library.RegisterAsync(SourcePath, mode, info, new Progress<string>(f => Progress = $"取り込んでいます… {f}"), cts.Token);
+            var (asset, warnings) = await _library.RegisterAsync(SourcePath, mode, info, progress, cts.Token);
             _log.Info($"Asset registered. title=\"{info.Title}\" storage={mode}");
             if (warnings.Count > 0) _log.Warning($"Some files were not imported as is. title=\"{info.Title}\" count={warnings.Count}");
             await WaitImageAsync(cts.Token);
@@ -811,6 +873,33 @@ public sealed partial class EditorViewModel : ObservableObject
             Progress = "";
         }
     }
+
+    private static string ToMessage(string title, MergeResult result)
+    {
+        var notes = new List<string>();
+        if (result.Overwritten > 0) notes.Add($"同名のunitypackageを{result.Overwritten}件上書きしました。");
+        if (result.Skipped > 0) notes.Add($"「上書きしない」を選んだため、同名のunitypackage（{result.Skipped}件）は追加しませんでした。");
+        if (result.Same > 0) notes.Add($"名前と内容が同じunitypackage（{result.Same}件）は重複するため、追加しませんでした。");
+        return string.Join("\n", [$"「{title}」にファイルを{result.Added}件追加しました！", .. notes, .. result.Warnings]);
+    }
+
+    private async Task<bool> AskOverwriteAsync(IReadOnlyList<string> files, CancellationToken ct)
+    {
+        _overwriteAnswer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        OverwriteFiles = files;
+        IsAskingOverwrite = true;
+        try
+        {
+            return await _overwriteAnswer.Task.WaitAsync(ct);
+        }
+        finally
+        {
+            IsAskingOverwrite = false;
+            _overwriteAnswer = null;
+        }
+    }
+
+    [RelayCommand] private void AnswerOverwrite(bool yes) => _overwriteAnswer?.TrySetResult(yes);
 
     /// <summary>取り直した内容を保存する。登録は済んでいるので、失敗しても続ける。</summary>
     /// <returns>書き込めたか、書き込むものがなければtrue。</returns>
@@ -848,13 +937,17 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
+    private const string ReservedName = $"「{LibraryStore.All}」はカテゴリとアバターの名前に使えません。別の名前を入力してください。";
+
+    private string? ValidateAvatars() => Avatars.Any(a => a.IsChecked && a.Name == LibraryStore.All) ? ReservedName : null;
+
     private string? Validate(out int? boothId)
     {
         boothId = null;
         if (Title.Trim().Length == 0) return "名前を入力してください。";
         if (Category is null) return "カテゴリを選んでください。";
-        if (Category == LibraryStore.All || (IsAvatar ? AvatarName.Trim() == LibraryStore.All : Avatars.Any(a => a.IsChecked && a.Name == LibraryStore.All)))
-            return $"「{LibraryStore.All}」はカテゴリとアバターの名前に使えません。別の名前を入力してください。";
+        if (Category == LibraryStore.All || (IsAvatar && AvatarName.Trim() == LibraryStore.All)) return ReservedName;
+        if (!IsAvatar && ValidateAvatars() is { } problem) return problem;
         if (IsAvatar && AvatarName.Trim().Length == 0) return "対応アバターの一覧に表示する名前を入力してください。";
         if (BoothId.Trim().Length == 0) return null;
         if (BoothLink.ParseId(BoothId) is not { } id) return "BOOTHの商品ページのURLか、商品ID（数字）を入力してください。";
