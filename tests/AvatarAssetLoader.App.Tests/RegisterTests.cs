@@ -243,6 +243,30 @@ public class RegisterTests : AppTest
         Assert.Equal("旧名", booth.FindItem(1234567)!.Name);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task 再取得は終わってから3秒間押せない(bool isFailed) => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        var count = 0;
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(_ =>
+        {
+            count++;
+            return Task.FromResult(isFailed ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Json(Item("名前")));
+        }));
+        var (asset, _) = await library.RegisterAsync(Folder("A"), StorageMode.Reference, new AssetInfo { Title = "名前", Shop = "店", Category = "衣装", BoothId = 1234567 });
+        var editor = Edit(library, booth, asset);
+        Assert.True(editor.RefreshCommand.CanExecute(null));
+        editor.RefreshCommand.Execute(null);
+        await WaitUntil(() => editor.IsCoolingDown && !editor.IsFetching);
+        var start = Environment.TickCount64;
+        Assert.False(editor.RefreshCommand.CanExecute(null));
+        await WaitUntil(() => editor.RefreshCommand.CanExecute(null));
+        Assert.InRange(Environment.TickCount64 - start, 2500, 6000);
+        Assert.Equal(1, count);
+    });
+
     [Fact]
     public Task 編集の保存を途中でやめても登録は保存済みと伝える() => OnUi(async () =>
     {

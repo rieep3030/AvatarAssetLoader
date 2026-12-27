@@ -38,13 +38,19 @@ public sealed class BoothException(string message, Exception? inner = null) : Ex
 /// </summary>
 public sealed partial class BoothClient : IDisposable
 {
+    /// <summary>検索と商品情報の取得の前に空ける間隔。</summary>
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(3);
+
+    /// <summary>画像の取得の前に空ける間隔。</summary>
+    public static readonly TimeSpan DefaultImageInterval = TimeSpan.FromSeconds(1);
+
     public const int MaxCandidates = 5;
     private const int MaxJsonBytes = 2 * 1024 * 1024;
     private const int MaxImageBytes = 10 * 1024 * 1024;
 
     private readonly string _folder;
     private readonly TimeSpan _interval;
+    private readonly TimeSpan _imageInterval;
     private readonly Func<byte[], byte[]> _shrink;
     private readonly HttpClient _json;
     private readonly HttpClient _image;
@@ -57,11 +63,12 @@ public sealed partial class BoothClient : IDisposable
     /// <param name="folder">取得した情報と画像の保存先。</param>
     /// <param name="handler">テストで通信を置き換えるときに指定する。</param>
     /// <param name="shrink">画像を保存する前に小さくする処理。小さくしない場合は、受け取ったものをそのまま返す。</param>
-    public BoothClient(string folder, HttpMessageHandler? handler = null, TimeSpan? interval = null, Func<byte[], byte[]>? shrink = null)
+    public BoothClient(string folder, HttpMessageHandler? handler = null, TimeSpan? interval = null, Func<byte[], byte[]>? shrink = null, TimeSpan? imageInterval = null)
     {
         _folder = folder;
         _shrink = shrink ?? (image => image);
         _interval = interval ?? DefaultInterval;
+        _imageInterval = imageInterval ?? interval ?? DefaultImageInterval;
         _handler = handler ??= new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false };
         _json = Create(handler, MaxJsonBytes);
         _image = Create(handler, MaxImageBytes);
@@ -297,7 +304,8 @@ public sealed partial class BoothClient : IDisposable
 
     private async Task<byte[]> DownloadAsync(HttpClient client, Uri url, CancellationToken ct)
     {
-        var wait = _sinceRequest.IsRunning ? _interval - _sinceRequest.Elapsed : TimeSpan.Zero;
+        var interval = client == _image ? _imageInterval : _interval;
+        var wait = _sinceRequest.IsRunning ? interval - _sinceRequest.Elapsed : TimeSpan.Zero;
         if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
         try
         {

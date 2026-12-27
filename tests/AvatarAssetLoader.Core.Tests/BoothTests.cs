@@ -180,6 +180,21 @@ public sealed class BoothTests : TempFolder
     }
 
     [Fact]
+    public async Task 画像の前だけ短い間隔にする()
+    {
+        _handler.Respond = _ => Json(ItemJson);
+        using var client = new BoothClient(Path.Combine(Root, "booth"), _handler, TimeSpan.FromMilliseconds(900), imageInterval: TimeSpan.FromMilliseconds(300));
+        await client.GetItemAsync(1);
+        await client.DownloadImageAsync("https://booth.pximg.net/a.jpg");
+        await client.DownloadImageAsync("https://booth.pximg.net/b.jpg");
+        await client.GetItemAsync(2);
+        var waits = _handler.Times.Zip(_handler.Times.Skip(1), (a, b) => (b - a).TotalMilliseconds).ToList();
+        Assert.All(waits.Take(2), w => Assert.InRange(w, 290, 890));
+        Assert.True(waits[2] >= 890); // 画像の後でも、商品情報は長いほうの間隔を空ける
+        Assert.Equal(TimeSpan.FromSeconds(1), BoothClient.DefaultImageInterval);
+    }
+
+    [Fact]
     public void 通信の設定は保存され_壊れていれば通信しない()
     {
         var path = Path.Combine(Root, "booth.json");

@@ -21,6 +21,19 @@
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
+    <!-- ボタンの幅が変わらないように、文字は見えなくするだけにする -->
+    <Style Selector="TextBlock.cooling">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <!-- 「再取得」を押せるようになるまでの残り時間。長さはEditorViewModelのCoolDownAsyncと合わせる -->
+    <Style Selector="Arc.cooling">
+      <Style.Animations>
+        <Animation Duration="0:0:3" FillMode="Forward" PlaybackBehavior="Always">
+          <KeyFrame Cue="0%"><Setter Property="SweepAngle" Value="360" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="SweepAngle" Value="0" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
   </UserControl.Styles>
   <Panel>
   <!-- 登録するものを選ぶ画面。ドロップなどで渡されたときは出さない -->
@@ -103,7 +116,12 @@
                 </StackPanel>
                 <Panel Grid.Column="2" VerticalAlignment="Center">
                 <Button Content="取り消し" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanUndo}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).UndoCommand}" />
-                <Button Content="再取得" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanRefresh}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).RefreshCommand}" />
+                <Button AutomationProperties.Name="再取得" IsVisible="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).CanRefresh}" Command="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext).RefreshCommand}">
+                  <Panel DataContext="{Binding $parent[UserControl].((vm:EditorViewModel)DataContext)}" x:DataType="vm:EditorViewModel">
+                    <TextBlock Classes.cooling="{Binding IsCoolingDown}" Text="再取得" />
+                    <Arc Classes.cooling="{Binding IsCoolingDown}" IsVisible="{Binding IsCoolingDown}" StartAngle="-90" Width="16" Height="16" Stroke="{DynamicResource SystemControlHighlightAccentBrush}" StrokeThickness="3" />
+                  </Panel>
+                </Button>
                 </Panel>
               </Grid>
             </Border>
