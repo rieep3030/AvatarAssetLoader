@@ -327,6 +327,79 @@ public sealed class BoothTests : TempFolder
         Assert.Empty(new BoothItem(1, "a", "", "", [], null) { Description = name + "えの服" }.FindAvatars([name], aliases));
     }
 
+    [Theory]
+    [InlineData("マヌカ非対応", false)]
+    [InlineData("マヌカは未対応です", false)]
+    [InlineData("マヌカ（非対応）", false)]
+    [InlineData("【マヌカ非対応】ドレス", false)]
+    [InlineData("マヌカ：非対応", false)]
+    [InlineData("【マヌカ】には対応していません", false)]
+    [InlineData("マヌカちゃんには対応しておりません", false)]
+    [InlineData("Manuka 非対応", false)]
+    [InlineData("マヌカ（Manuka）は非対応", false)]
+    [InlineData("マヌカ、しなのは非対応", false)]
+    [InlineData("しなの・マヌカは非対応", false)]
+    [InlineData("「マヌカ」と「独自」は非対応", false)] // 登録済みの名前も読み飛ばす
+    [InlineData("マヌカ（Manuka）、しなの（Shinano）、桔梗には対応していません", false)]
+    [InlineData("非対応：マヌカ", false)]
+    [InlineData("対応：しなの 非対応アバター：桔梗、マヌカ", false)]
+    [InlineData("【非対応】Quest、マヌカ", false)]
+    [InlineData("対応：しなの 非対応：マヌカ", false)]
+    [InlineData("しなの対応。非対応：マヌカ", false)]
+    [InlineData("しなのやマヌカには対応できません", false)]
+    [InlineData("対応：マヌカ\n旧版マヌカは非対応", false)] // 両方あるときは付けない
+    [InlineData("マヌカ対応", true)]
+    [InlineData("マヌカ以外は非対応", true)]
+    [InlineData("マヌカ、しなの以外は非対応", true)]
+    [InlineData("非対応：マヌカ以外", true)]
+    [InlineData("マヌカ対応、しなのは非対応", true)]
+    [InlineData("マヌカ、しなの対応、桔梗は非対応", true)]
+    [InlineData("マヌカ（しなのは非対応）", true)]
+    [InlineData("対応：マヌカ 非対応：しなの", true)]
+    [InlineData("対応：マヌカ、非対応アバター：しなの", true)]
+    [InlineData("対応：マヌカ【非対応】しなの", true)]
+    [InlineData("対応：マヌカ\n非対応：しなの", true)]
+    [InlineData("非対応：しなの 対応：マヌカ", true)]
+    [InlineData("非対応：しなの\nマヌカ", true)]
+    [InlineData("非対応：Quest マヌカ専用", true)]
+    [InlineData("マヌカ Quest非対応", true)]
+    [InlineData("マヌカ、Quest非対応", true)]
+    [InlineData("【Quest非対応】マヌカ用ドレス", true)]
+    [InlineData("【Quest 非対応】マヌカ ドレス", true)]
+    [InlineData("【VRM / Quest 非対応】マヌカ・しなの ドレス", true)]
+    [InlineData("【Quest：非対応】マヌカ ドレス", true)]
+    [InlineData("Quest 非対応：マヌカ", true)]
+    [InlineData("非対応：マヌカ、しなの以外", true)]
+    [InlineData("非対応：マヌカを除くすべて", true)]
+    [InlineData("マヌカ非対応の帽子", false)]
+    [InlineData("マヌカ対応 / PhysBone未対応", true)]
+    public void 非対応と書かれたアバターは除く(string text, bool expected)
+    {
+        var aliases = new AvatarNames([("マヌカ", null), ("独自", null)]);
+        string[] names = expected ? ["マヌカ"] : [];
+        Assert.Equal(names, new BoothItem(1, text, "", "", [], null).FindAvatars(["マヌカ"], aliases));
+        Assert.Equal(names, new BoothItem(1, "a", "", "", [text], null).FindAvatars(["マヌカ"], aliases));
+        Assert.Equal(names, new BoothItem(1, "a", "", "", [], null, [text]).FindAvatars(["マヌカ"], aliases));
+        Assert.Equal(names, new BoothItem(1, "a", "", "", [], null) { Description = text }.FindAvatars(["マヌカ"], aliases));
+        Assert.Equal(names, new BoothItem(1, "マヌカ用ドレス", "", "", [], null) { Description = text }.FindAvatars(["マヌカ"], aliases)); // 別の欄に名前があっても同じ
+    }
+
+    [Fact]
+    public void 非対応かを調べきれない長い文章では_止まらずに非対応ではないとみなす()
+    {
+        var aliases = new AvatarNames([("ナナセ", null), ("ノワール", null)]);
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        Assert.False(aliases.IsUnsupported(string.Concat(Enumerable.Repeat("・ナナセ・ノワール", 7000)) + " Quest非対応", "ナナセ"));
+        Assert.InRange(time.ElapsedMilliseconds, 0, 5000);
+    }
+
+    [Theory]
+    [InlineData("萌", "萌には非対応")]
+    [InlineData("しお", "マヌカとしおは非対応")]
+    [InlineData("Lime", "Lime非対応")]
+    public void 商品説明で探さない名前でも_非対応なら除く(string name, string description) =>
+        Assert.Empty(new BoothItem(1, name + "用ドレス", "", "", [], null) { Description = description }.FindAvatars([name], new AvatarNames([(name, null)])));
+
     [Fact]
     public async Task 商品ページからアバターを探す()
     {

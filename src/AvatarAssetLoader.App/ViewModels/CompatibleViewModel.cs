@@ -67,8 +67,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
             var saved = asset.Info.BoothId is { } id ? _booth.FindFetched(id) ?? _booth.FindItem(id) : null;
             if (!IsTarget(asset.Info.Category) && !IsTarget(BoothCategory.ToLibrary(saved?.Category ?? ""))) continue;
             if (asset.Info.Avatars.Contains(_avatar, StringComparer.OrdinalIgnoreCase)) continue;
-            // 利用者が付けた名前とタグからも探す
-            if (IsCompatible(new BoothItem(0, asset.Info.Title, "", "", asset.Info.Tags, null)) || (saved is not null && IsCompatible(saved))) Add(asset);
+            if (IsCompatible(asset, saved)) Add(asset);
             // アプリの起動後に取得した商品は、商品説明も確認済み
             else if (asset.Info.BoothId is { } boothId && _booth.FindFetched(boothId) is null)
             {
@@ -85,7 +84,12 @@ public sealed partial class CompatibleViewModel : ObservableObject
 
     private static bool IsTarget(string? category) => category is "衣装" or "髪型";
 
-    private bool IsCompatible(BoothItem item) => item.FindAvatars([_avatar], _names).Count > 0;
+    // 利用者が付けた名前とタグからも探す。どちらかに非対応とあれば除くため、商品情報とまとめて調べる
+    private bool IsCompatible(Asset asset, BoothItem? item)
+    {
+        item ??= new BoothItem(0, "", "", "", [], null);
+        return (item with { Tags = [.. item.Tags, asset.Info.Title, .. asset.Info.Tags] }).FindAvatars([_avatar], _names).Count > 0;
+    }
 
     private void Add(Asset asset)
     {
@@ -107,11 +111,10 @@ public sealed partial class CompatibleViewModel : ObservableObject
             {
                 try
                 {
-                    if (IsCompatible(_booth.FindFetched(id) ?? await _booth.FetchItemAsync(id, cts.Token, isCheck: true)))
-                    {
-                        // 保存に成功したアセットを順に除外し、再実行時の重複追加を防ぐ
-                        for (; assets.Count > 0; assets.RemoveAt(0)) Add(assets[0]);
-                    }
+                    var item = _booth.FindFetched(id) ?? await _booth.FetchItemAsync(id, cts.Token, isCheck: true);
+                    // 確認の済んだアセットを順に除外し、再実行時の重複追加を防ぐ
+                    for (; assets.Count > 0; assets.RemoveAt(0))
+                        if (IsCompatible(assets[0], item)) Add(assets[0]);
                 }
                 catch (BoothException ex) when (ex.InnerException is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound })
                 {

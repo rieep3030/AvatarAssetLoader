@@ -16,13 +16,14 @@ public sealed record BoothItem(int Id, string Name, string Shop, string Category
     private static readonly HashSet<string> Ambiguous = new(StringComparer.OrdinalIgnoreCase)
         { "Lime", "Plum", "Platinum", "Chocolat", "此方", "彼方" };
 
-    /// <summary>商品ページに名前があるアバター。</summary>
+    /// <summary>商品ページに名前があるアバター。どこかに非対応と書かれているものは除く。</summary>
     /// <param name="aliases">日本語名と英語名の対応。どちらかがあればよい。</param>
     public IReadOnlyList<string> FindAvatars(IEnumerable<string> names, AvatarNames aliases)
     {
         string[] texts = [Name, .. Tags, .. Variations ?? []];
         return names.Where(n => aliases.Aliases(n).Any(a => texts.Any(t => BoothLink.ContainsName(t, a))
-            || (!Ambiguous.Contains(a) && BoothLink.ContainsName(Description, a, isSentence: true)))).ToList();
+            || (!Ambiguous.Contains(a) && BoothLink.ContainsName(Description, a, isSentence: true)))
+            && !texts.Append(Description).Any(t => aliases.IsUnsupported(t, n))).ToList();
     }
 }
 
