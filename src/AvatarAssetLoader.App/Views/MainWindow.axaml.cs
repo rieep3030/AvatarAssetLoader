@@ -136,6 +136,8 @@ public partial class MainWindow : Window, IShell
                     if (a.PropertyName is nameof(editor.IsComparing) or nameof(editor.IsChoosing) or nameof(editor.IsAskingOverwrite)) FocusDialog();
                     else if (a.PropertyName == nameof(editor.IsBusy) && !editor.IsBusy) FocusDialog(selectAll: false); // 処理中は入力欄が使えず、入力先がなくなる
                 };
+            else if (args.PropertyName == nameof(vm.Compatible) && vm.Compatible is { } compatible)
+                compatible.PropertyChanged += (_, a) => { if (a.PropertyName == nameof(compatible.IsBusy)) FocusDialog(selectAll: false); };
             else if (args.PropertyName == nameof(vm.Storage) && vm.Storage is { } storage)
                 storage.PropertyChanged += (_, a) =>
                 {
@@ -252,6 +254,7 @@ public partial class MainWindow : Window, IShell
         items[0].Header = isPinned ? "ピン止めを外す" : "ピン止め";
         ((Avalonia.Controls.Shapes.Path)items[0].Icon!).Data = (Geometry)this.FindResource(isPinned ? "Icon.keep_off" : "Icon.keep")!;
         foreach (var manage in items.Skip(1)) manage.IsVisible = MainViewModel.CanManage(_menuTarget);
+        items[2].IsVisible &= _menuTarget is AvatarItem;
         // 行を基準にすると、ピン止めで行が作り直されたときに、フェードせずに閉じてしまう
         if (sender is Control list && e.TryGetPosition(list, out _)) menu.ShowAt(list, showAtPointer: true);
         else menu.ShowAt(item);
@@ -264,6 +267,11 @@ public partial class MainWindow : Window, IShell
     }
 
     private void OnRenameClick(object? sender, RoutedEventArgs e) => OpenManage(isDelete: false);
+    private void OnFindCompatibleClick(object? sender, RoutedEventArgs e)
+    {
+        if (_menuTarget is AvatarItem target) (DataContext as MainViewModel)?.FindCompatible(target.Name);
+    }
+
     private void OnDeleteClick(object? sender, RoutedEventArgs e) => OpenManage(isDelete: true);
 
     private void OpenManage(bool isDelete)

@@ -195,6 +195,20 @@ public sealed class BoothTests : TempFolder
     }
 
     [Fact]
+    public async Task 対応アセットの確認だけ短い間隔で商品情報を取得する()
+    {
+        _handler.Respond = _ => Json(ItemJson);
+        using var client = new BoothClient(Path.Combine(Root, "booth"), _handler, TimeSpan.FromMilliseconds(900), checkInterval: TimeSpan.FromMilliseconds(300));
+        await client.FetchItemAsync(1, isCheck: true);
+        await client.FetchItemAsync(2, isCheck: true);
+        await client.FetchItemAsync(3);
+        var waits = _handler.Times.Zip(_handler.Times.Skip(1), (a, b) => (b - a).TotalMilliseconds).ToList();
+        Assert.InRange(waits[0], 290, 890);
+        Assert.True(waits[1] >= 890);
+        Assert.Equal((TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)), (BoothClient.DefaultCheckInterval, BoothClient.DefaultInterval));
+    }
+
+    [Fact]
     public void 通信の設定は保存され_壊れていれば通信しない()
     {
         var path = Path.Combine(Root, "booth.json");

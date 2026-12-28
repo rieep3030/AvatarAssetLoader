@@ -44,6 +44,9 @@ public sealed partial class BoothClient : IDisposable
     /// <summary>画像の取得の前に空ける間隔。</summary>
     public static readonly TimeSpan DefaultImageInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>対応状況を確認するときの商品情報の取得間隔。</summary>
+    public static readonly TimeSpan DefaultCheckInterval = TimeSpan.FromSeconds(1);
+
     public const int MaxCandidates = 5;
     private const int MaxJsonBytes = 2 * 1024 * 1024;
     private const int MaxImageBytes = 10 * 1024 * 1024;
@@ -51,10 +54,12 @@ public sealed partial class BoothClient : IDisposable
     private readonly string _folder;
     private readonly TimeSpan _interval;
     private readonly TimeSpan _imageInterval;
+    private readonly TimeSpan _checkInterval;
     private readonly Func<byte[], byte[]> _shrink;
     private readonly HttpClient _json;
     private readonly HttpClient _image;
     private readonly Dictionary<int, BoothItem> _recent = []; // 保存しない商品説明を、使っている間だけ持つ
+    private readonly Dictionary<int, BoothItem> _fetched = []; // 保存していないものも含め、BOOTHから取得した内容
     private readonly Dictionary<string, string> _rejected = []; // 受け付けなかった画像と、その理由。何度も取り直さないため
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly System.Diagnostics.Stopwatch _sinceRequest = new();
@@ -63,12 +68,13 @@ public sealed partial class BoothClient : IDisposable
     /// <param name="folder">取得した情報と画像の保存先。</param>
     /// <param name="handler">テストで通信を置き換えるときに指定する。</param>
     /// <param name="shrink">画像を保存する前に小さくする処理。小さくしない場合は、受け取ったものをそのまま返す。</param>
-    public BoothClient(string folder, HttpMessageHandler? handler = null, TimeSpan? interval = null, Func<byte[], byte[]>? shrink = null, TimeSpan? imageInterval = null)
+    public BoothClient(string folder, HttpMessageHandler? handler = null, TimeSpan? interval = null, Func<byte[], byte[]>? shrink = null, TimeSpan? imageInterval = null, TimeSpan? checkInterval = null)
     {
         _folder = folder;
         _shrink = shrink ?? (image => image);
         _interval = interval ?? DefaultInterval;
         _imageInterval = imageInterval ?? interval ?? DefaultImageInterval;
+        _checkInterval = checkInterval ?? interval ?? DefaultCheckInterval;
         _handler = handler ??= new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false };
         _json = Create(handler, MaxJsonBytes);
         _image = Create(handler, MaxImageBytes);
@@ -111,7 +117,7 @@ public sealed partial class BoothClient : IDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            return ImageUri(url) is { } uri ? await DownloadAsync(_image, uri, ct) : null;
+            return ImageUri(url) is { } uri ? await DownloadAsync(_image, uri, ct, _imageInterval) : null;
         }
         finally
         {
@@ -168,13 +174,17 @@ public sealed partial class BoothClient : IDisposable
     /// <summary>保存済みの商品情報。なければnull。</summary>
     public BoothItem? FindItem(int id) => ReadSaved(id);
 
+    /// <summary>アプリの起動後にBOOTHから取得した商品情報。商品説明を含む。未取得の場合はnull。</summary>
+    public BoothItem? FindFetched(int id) => _fetched.GetValueOrDefault(id);
+
     /// <summary>保存済みでも、BOOTHの今の内容を取得する。保存はしない。</summary>
-    public async Task<BoothItem> FetchItemAsync(int id, CancellationToken ct = default)
+    /// <param name="isCheck">対応状況の確認時はtrueを指定し、通常より短い間隔で商品情報を取得する。</param>
+    public async Task<BoothItem> FetchItemAsync(int id, CancellationToken ct = default, bool isCheck = false)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            return await DownloadItemAsync(id, ct);
+            return await DownloadItemAsync(id, ct, isCheck ? _checkInterval : _interval);
         }
         finally
         {
@@ -204,7 +214,7 @@ public sealed partial class BoothClient : IDisposable
             if (_recent.TryGetValue(id, out var recent)) return recent;
             if (ReadSaved(id) is { } saved) return saved;
 
-            var item = await DownloadItemAsync(id, ct);
+            var item = await DownloadItemAsync(id, ct, _interval);
             await WriteItemAsync(item, ct);
             return item;
         }
@@ -224,7 +234,7 @@ public sealed partial class BoothClient : IDisposable
             if (ImageUri(item.ImageUrl) is not { } url) return null;
 
             if (_rejected.TryGetValue(url.AbsoluteUri, out var reason)) throw new BoothException(reason);
-            var bytes = await DownloadAsync(_image, url, ct);
+            var bytes = await DownloadAsync(_image, url, ct, _imageInterval);
             byte[] image;
             try { image = await Task.Run(() => _shrink(bytes), ct); }
             catch (BoothException ex)
@@ -248,8 +258,8 @@ public sealed partial class BoothClient : IDisposable
         _handler.Dispose();
     }
 
-    private async Task<BoothItem> DownloadItemAsync(int id, CancellationToken ct) =>
-        Parse(id, await DownloadAsync(_json, new Uri(BoothLink.ItemPage(id) + ".json"), ct));
+    private async Task<BoothItem> DownloadItemAsync(int id, CancellationToken ct, TimeSpan interval) =>
+        _fetched[id] = Parse(id, await DownloadAsync(_json, new Uri(BoothLink.ItemPage(id) + ".json"), ct, interval));
 
     private async Task WriteItemAsync(BoothItem item, CancellationToken ct)
     {
@@ -262,7 +272,7 @@ public sealed partial class BoothClient : IDisposable
 
     private async Task<IReadOnlyList<BoothCandidate>> SearchPageAsync(string words, CancellationToken ct)
     {
-        var html = Encoding.UTF8.GetString(await DownloadAsync(_json, BoothLink.SearchPage(words), ct));
+        var html = Encoding.UTF8.GetString(await DownloadAsync(_json, BoothLink.SearchPage(words), ct, _interval));
         // 商品がないページと、形式が変わって読めないページを区別する
         var cards = html.Split("<li class=\"item-card", MaxCandidates + 2).Skip(1).Take(MaxCandidates).ToList();
         if (cards.Count == 0) return html.Contains("商品は見つかりませんでした", StringComparison.Ordinal) ? [] : throw new BoothException(SearchChanged);
@@ -302,9 +312,8 @@ public sealed partial class BoothClient : IDisposable
     [GeneratedRegex("data-original=\"([^\"]+)\"", RegexOptions.NonBacktracking)]
     private static partial Regex CardImageRegex();
 
-    private async Task<byte[]> DownloadAsync(HttpClient client, Uri url, CancellationToken ct)
+    private async Task<byte[]> DownloadAsync(HttpClient client, Uri url, CancellationToken ct, TimeSpan interval)
     {
-        var interval = client == _image ? _imageInterval : _interval;
         var wait = _sinceRequest.IsRunning ? interval - _sinceRequest.Elapsed : TimeSpan.Zero;
         if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
         try

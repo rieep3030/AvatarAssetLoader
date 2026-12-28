@@ -13,6 +13,9 @@
       <MenuItem Header="名前を変更" Click="OnRenameClick">
         <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.edit}" /></MenuItem.Icon>
       </MenuItem>
+      <MenuItem Header="対応する衣装・髪型を探す" Click="OnFindCompatibleClick">
+        <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.search}" /></MenuItem.Icon>
+      </MenuItem>
       <MenuItem Header="削除" Classes="danger" Click="OnDeleteClick">
         <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.delete}" /></MenuItem.Icon>
       </MenuItem>
@@ -292,6 +295,37 @@
 
     <v:Fade Background="#99000000" Item="{Binding Editor}"><v:EditorDialog x:Name="EditorView" /></v:Fade>
     <v:Fade Background="#99000000" Item="{Binding Manage}"><v:ManageDialog x:Name="ManageView" /></v:Fade>
+    <v:Fade Background="#99000000" Item="{Binding Compatible}">
+      <Border x:Name="CompatibleView" x:DataType="vm:CompatibleViewModel" Classes="dialog" Width="560">
+        <Panel>
+        <StackPanel Spacing="14">
+          <TextBlock Classes="title" Text="{Binding Heading}" TextWrapping="Wrap" Margin="0,0,24,0" />
+          <StackPanel Spacing="14" IsVisible="{Binding IsAsking}">
+            <TextBlock Text="{Binding FoundText}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding RestText}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Text="{Binding TimeText}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+              <Button Content="今はしない" Command="{Binding CancelCommand}" />
+              <Button Classes="accent initial" Content="BOOTHで確認する" Command="{Binding StartCommand}" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Spacing="14" IsVisible="{Binding !IsAsking}">
+            <TextBlock Text="{Binding Progress}" TextWrapping="Wrap" />
+            <ProgressBar Maximum="{Binding Total}" Value="{Binding Checked}" />
+            <ContentControl Classes="warn" IsVisible="{Binding IsStopped}" Content="{Binding Error}" />
+            <Button Content="中止する" HorizontalAlignment="Right" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" IsVisible="{Binding IsStopped}">
+              <Button Content="閉じる" Command="{Binding CancelCommand}" />
+              <Button Classes="accent initial" Content="再実行" Command="{Binding StartCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+        <Button Classes="close" ToolTip.Tip="閉じる" AutomationProperties.Name="閉じる" Command="{Binding CancelCommand}">
+          <Path Data="{StaticResource Icon.close}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
+        </Button>
+        </Panel>
+      </Border>
+    </v:Fade>
     <v:Fade x:Name="SettingsFade" Item="{Binding Settings}"><v:SettingsDialog x:Name="SettingsView" /></v:Fade>
     <v:Fade Background="#99000000" Item="{Binding Storage}"><v:StorageDialog x:Name="StorageView" /></v:Fade>
     <v:Fade Background="#99000000" Item="{Binding Reset}">

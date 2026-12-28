@@ -178,6 +178,10 @@
             <StackPanel Spacing="8" IsVisible="{Binding ShowAvatarName}">
               <TextBlock Classes="section" Text="アバター名" Margin="0" />
               <TextBox Text="{Binding AvatarName}" PlaceholderText="対応アバターの一覧に表示する短い名前" AutomationProperties.Name="アバター名" />
+              <StackPanel>
+                <CheckBox IsChecked="{Binding SearchCompatible}" Content="{Binding SearchCompatibleLabel}" />
+                <TextBlock Classes="muted" Margin="28,0,0,0" TextWrapping="Wrap" Text="見つかった衣装・髪型の「対応アバター」に、このアバターを追加します。" />
+              </StackPanel>
             </StackPanel>
             <StackPanel Spacing="8" IsVisible="{Binding ShowAvatars}">
               <TextBlock Classes="section" Text="対応アバター" Margin="0" />
