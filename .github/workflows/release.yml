@@ -65,7 +65,9 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: テスト
-        run: dotnet test tests/AvatarAssetLoader.Core.Tests
+        run: |
+          dotnet test tests/AvatarAssetLoader.Core.Tests
+          dotnet test tests/AvatarAssetLoader.App.Tests
 
       - name: exeを作成
         run: |
