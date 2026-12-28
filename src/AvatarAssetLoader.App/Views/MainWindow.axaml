@@ -20,6 +20,28 @@
         <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.delete}" /></MenuItem.Icon>
       </MenuItem>
     </MenuFlyout>
+    <MenuFlyout x:Key="AssetMenu" Closing="OnMenuClosing">
+      <MenuItem Header="ピン止め" Click="OnPinClick">
+        <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.keep}" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="編集" Click="OnAssetEditClick">
+        <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.edit}" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="フォルダを開く" Click="OnAssetFolderClick">
+        <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.folder}" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="BOOTH" Click="OnAssetBoothClick">
+        <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.shopping_bag}" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="削除" Classes="danger" Click="OnAssetDeleteClick">
+        <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.delete}" /></MenuItem.Icon>
+      </MenuItem>
+    </MenuFlyout>
+    <MenuFlyout x:Key="NewCategoryMenu" Closing="OnMenuClosing">
+      <MenuItem Header="カテゴリを新規作成" Click="OnNewCategoryClick">
+        <MenuItem.Icon><Path Classes="menuIcon" Data="{StaticResource Icon.add}" /></MenuItem.Icon>
+      </MenuItem>
+    </MenuFlyout>
   </Window.Resources>
   <Window.Styles>
     <Style Selector="Path.pin">
@@ -62,22 +84,25 @@
   </Window.Styles>
   <Panel>
     <!-- 設定を開いている間は隠す。見えない一覧まで描き直すと、テーマの切り替えが遅くなるため -->
-    <Grid ColumnDefinitions="220,*,330" RowDefinitions="*,Auto" IsVisible="{Binding !#SettingsFade.IsCovering}">
+    <Grid x:Name="Columns" Background="Transparent" RowDefinitions="*,Auto" IsVisible="{Binding !#SettingsFade.IsCovering}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="220" MinWidth="160" MaxWidth="480" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="330" />
+      </Grid.ColumnDefinitions>
 
       <!-- 左: 絞り込み -->
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,16">
         <DockPanel>
-          <Button DockPanel.Dock="Top" Command="{Binding OpenSettingsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,0,18">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Path Data="{StaticResource Icon.settings}" Fill="{DynamicResource Ink}" Width="16" Height="16" Stretch="Uniform" />
-              <TextBlock Text="設定" />
-            </StackPanel>
-          </Button>
           <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
             <ListBox ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><v:GroupPanel Line="{DynamicResource Line}" /></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
               <ListBox.Styles>
                 <Style Selector="ListBoxItem" x:DataType="vm:AvatarItem">
+                  <Setter Property="Margin" Value="{Binding StartsGroup, Converter={x:Static v:GroupPanel.TopMargin}}" />
                   <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
                   <Setter Property="Padding" Value="10,7,18,7" />
                   <Setter Property="CornerRadius" Value="5" />
@@ -95,17 +120,21 @@
           </DockPanel>
           <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="4,0,0,6">
             <TextBlock Classes="section" Text="カテゴリ" Margin="0" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Background="Transparent" Padding="7" ToolTip.Tip="カテゴリを追加" AutomationProperties.Name="カテゴリを追加" Command="{Binding AddCategoryCommand}">
+            <Button Grid.Column="1" Background="Transparent" Padding="7" ToolTip.Tip="カテゴリを新規作成" AutomationProperties.Name="カテゴリを新規作成" Command="{Binding AddCategoryCommand}">
               <Path Data="{StaticResource Icon.add}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
             </Button>
           </Grid>
-          <TreeView x:Name="CategoryTree" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedNode}" Background="Transparent" ContextRequested="OnManageRequested">
+          <TreeView x:Name="CategoryTree" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}" Background="Transparent" ContextRequested="OnManageRequested">
+            <TreeView.ItemsPanel>
+              <ItemsPanelTemplate><v:GroupPanel Line="{DynamicResource Line}" /></ItemsPanelTemplate>
+            </TreeView.ItemsPanel>
             <TreeView.Styles>
               <Style Selector="TreeViewItem">
                 <Setter Property="CornerRadius" Value="5" />
               </Style>
               <!-- 開閉するのはカテゴリだけ -->
-              <Style Selector="TreeView > TreeViewItem" x:DataType="vm:CategoryItem">
+              <Style Selector="TreeView > TreeViewItem" x:DataType="vm:ITopNode">
+                <Setter Property="Margin" Value="{Binding StartsGroup, Converter={x:Static v:GroupPanel.TopMargin}}" />
                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                 <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
               </Style>
@@ -128,19 +157,46 @@
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
               </TreeDataTemplate>
+              <!-- いつも見える行なので、長い名前で欄が横に伸び、件数が隠れないようにする -->
+              <DataTemplate DataType="vm:PinnedAsset">
+                <DockPanel HorizontalAlignment="Left" MaxWidth="{Binding $parent[TreeView].Bounds.Width, Converter={x:Static v:MainWindow.TopRowWidth}}">
+                  <Path DockPanel.Dock="Left" Classes="pin" />
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
+                </DockPanel>
+              </DataTemplate>
               <DataTemplate DataType="vm:AssetItem">
-                <TextBlock Text="{Binding Info.Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Info.Title}" VerticalAlignment="Center" />
+                <DockPanel>
+                  <Path DockPanel.Dock="Left" Classes="pin" IsVisible="{Binding IsPinned}" />
+                  <TextBlock Text="{Binding Info.Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Info.Title}" VerticalAlignment="Center" />
+                </DockPanel>
               </DataTemplate>
             </TreeView.DataTemplates>
           </TreeView>
         </DockPanel>
       </Border>
 
+      <!-- 左の欄の幅を変える境界線。ダブルクリックで元の幅に戻す -->
+      <GridSplitter x:Name="SidebarEdge" HorizontalAlignment="Right" Width="6" MinWidth="0" Background="Transparent" Focusable="False" ResizeDirection="Columns" ResizeBehavior="CurrentAndNext" Cursor="SizeWestEast" DoubleTapped="OnSidebarEdgeDoubleTapped">
+        <GridSplitter.Template>
+          <ControlTemplate TargetType="GridSplitter">
+            <Border Background="{TemplateBinding Background}"><Border x:Name="Line" HorizontalAlignment="Right" Width="3" /></Border>
+          </ControlTemplate>
+        </GridSplitter.Template>
+        <GridSplitter.Styles>
+          <Style Selector="GridSplitter:pointerover /template/ Border#Line, GridSplitter:pressed /template/ Border#Line">
+            <Setter Property="Background" Value="{DynamicResource SystemAccentColor}" />
+          </Style>
+        </GridSplitter.Styles>
+      </GridSplitter>
+
       <!-- 中央: 一覧 -->
       <DockPanel Grid.Column="1" Margin="18,16,0,0">
-        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,18,14">
-          <TextBox Text="{Binding SearchText}" PlaceholderText="名前・ショップ・タグ・アバター・メモで検索" AutomationProperties.Name="検索" />
-          <Button Grid.Column="1" Padding="8,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="並べ替え" AutomationProperties.Name="並べ替え">
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,0,18,14">
+          <Button Padding="8,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="設定" AutomationProperties.Name="設定" Command="{Binding OpenSettingsCommand}">
+            <Path Data="{StaticResource Icon.settings}" Fill="{DynamicResource Ink}" Width="16" Height="16" Stretch="Uniform" />
+          </Button>
+          <TextBox Grid.Column="1" Text="{Binding SearchText}" PlaceholderText="名前・ショップ・タグ・アバター・メモで検索" AutomationProperties.Name="検索" />
+          <Button Grid.Column="2" Padding="8,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="並べ替え" AutomationProperties.Name="並べ替え">
             <Path Data="{StaticResource Icon.sort}" Fill="{DynamicResource Ink}" Width="16" Height="11" Stretch="Uniform" />
             <Button.Flyout>
               <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnSortOpening" Closing="OnMenuClosing">
@@ -203,7 +259,7 @@
       </DockPanel>
 
       <!-- 右: 詳細 -->
-      <Border Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+      <Border x:Name="DetailPane" Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
         <ScrollViewer IsVisible="{Binding SelectedAsset, Converter={x:Static ObjectConverters.IsNotNull}}">
           <StackPanel Margin="18,18,18,24" Spacing="16">
             <StackPanel Spacing="5" DataContext="{Binding SelectedAsset}" x:DataType="vm:AssetItem">
@@ -280,7 +336,7 @@
       </Border>
 
       <!-- 下: インポートリスト。1件以上ある間だけ、下からせり上がる -->
-      <Border Grid.Row="1" Grid.ColumnSpan="3" Classes="importBar" Classes.open="{Binding Import.HasQueue}" ClipToBounds="True"
+      <Border x:Name="ImportBar" Grid.Row="1" Grid.ColumnSpan="3" Classes="importBar" Classes.open="{Binding Import.HasQueue}" ClipToBounds="True"
               Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
         <DockPanel Height="55" Margin="18,0" VerticalAlignment="Top" IsEnabled="{Binding Import.HasQueue}">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" DataContext="{Binding Import}" x:DataType="vm:ImportViewModel">

@@ -89,7 +89,7 @@ public sealed class CategoryDrag
         }
         container.ZIndex = 1;
         container.Classes.Add("dragging");
-        _target = main.Categories.IndexOf(_item);
+        _target = main.Nodes.IndexOf(_item);
         _grab = PointerY() - container.Bounds.Y;
         _item.IsDragging = true;
         _pointer?.Capture(_list);
@@ -103,7 +103,7 @@ public sealed class CategoryDrag
     private void MoveToPointer()
     {
         if (_item is null || Main is not { } main) return;
-        var from = main.Categories.IndexOf(_item);
+        var from = main.Nodes.IndexOf(_item);
         if (from < 0 || _list.ContainerFromIndex(from) is not { } dragged) { End(commit: false); return; } // 一覧が作り直された
 
         var (first, last) = main.GetMoveRange(_item);
@@ -139,7 +139,7 @@ public sealed class CategoryDrag
         if (item is not null) item.IsDragging = false;
         Reset();
         pointer?.Capture(null);
-        if (item is null || Main is not { } main || !main.Categories.Contains(item)) return;
+        if (item is null || Main is not { } main || !main.Nodes.Contains(item)) return;
 
         // 今見えている位置を覚え、順番を変えた後に、そこから本来の位置へ滑らせる
         var before = new Dictionary<object, double>();

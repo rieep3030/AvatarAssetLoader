@@ -53,6 +53,21 @@ public class MigrationTests : TempFolder
     }
 
     [Fact]
+    public void 版2のデータは_控えを作ってからアセットのピン止めを足す()
+    {
+        var path = CopyOf("library-v2.db");
+        using (var store = new LibraryStore(path)) Assert.DoesNotContain(store.GetAssets(), a => a.IsPinned);
+
+        var backup = Path.Combine(Root, "library.v2.db");
+        Assert.Equal([path, backup], Directory.GetFiles(Root).Order());
+        using var db = new SqliteConnection($"Data Source={backup};Pooling=False");
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT (SELECT COUNT(*) FROM assets) * 100 + (SELECT user_version FROM pragma_user_version)";
+        Assert.Equal(302L, command.ExecuteScalar());
+    }
+
+    [Fact]
     public void 新しい版で作られたデータは開かず変えない()
     {
         var path = CopyOf("library-v2.db");

@@ -76,7 +76,7 @@ public sealed class OrderTests : TempFolder
     public void 前の形式のデータは_控えを作ってから更新する()
     {
         using (var store = new LibraryStore(DbPath)) store.AddCategory("シェーダー");
-        Execute(DbPath, "ALTER TABLE categories DROP COLUMN color; ALTER TABLE categories DROP COLUMN pinned; ALTER TABLE avatars DROP COLUMN pinned; PRAGMA user_version = 1");
+        Execute(DbPath, "ALTER TABLE categories DROP COLUMN color; ALTER TABLE categories DROP COLUMN pinned; ALTER TABLE avatars DROP COLUMN pinned; ALTER TABLE assets DROP COLUMN pinned; PRAGMA user_version = 1");
 
         using (var store = new LibraryStore(DbPath))
         {
@@ -86,6 +86,25 @@ public sealed class OrderTests : TempFolder
         var backup = Path.Combine(Root, "library.v1.db");
         Assert.Equal(1L, Execute(backup, "PRAGMA user_version"));
         Assert.Equal(9L, Execute(backup, "SELECT COUNT(*) FROM categories"));
+    }
+
+    [Fact]
+    public void アセットのピン止めは_編集しても残る()
+    {
+        var id = Guid.NewGuid();
+        using (var store = new LibraryStore(DbPath))
+        {
+            store.Add(new Asset(id, new AssetInfo { Title = "衣装", Category = "衣装" }, StorageMode.Reference, Root, DateTime.UtcNow));
+            Assert.False(store.GetAssets()[0].IsPinned);
+            store.PinAsset(id, true);
+            store.Update(id, store.GetAssets()[0].Info with { Title = "変更後" });
+        }
+        using (var store = new LibraryStore(DbPath))
+        {
+            Assert.True(store.GetAssets()[0].IsPinned);
+            store.PinAsset(id, false);
+            Assert.False(store.GetAssets()[0].IsPinned);
+        }
     }
 
     [Fact]
