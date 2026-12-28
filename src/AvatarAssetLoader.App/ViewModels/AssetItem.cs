@@ -9,9 +9,32 @@ using SkiaSharp;
 
 namespace AvatarAssetLoader.ViewModels;
 
+/// <summary>左の欄で、横線で仕切って並べるもの。</summary>
+public interface IGroupItem
+{
+    /// <summary>「すべて」、ピン止めしたもの、残りの区切りの、最初の項目か。上に横線を引く。</summary>
+    bool StartsGroup { get; set; }
+}
+
+/// <summary>左の欄のいちばん上の階層に並べるもの。カテゴリと、ピン止めしたアセット。</summary>
+public interface ITopNode : IGroupItem
+{
+    string Name { get; }
+    bool IsExpanded { get; set; }
+}
+
+/// <summary>「すべて」の下に出す、ピン止めしたアセット。カテゴリの中の同じアセットとは別の行にする。</summary>
+public sealed partial class PinnedAsset(AssetItem asset) : ObservableObject, ITopNode
+{
+    public AssetItem Asset { get; } = asset;
+    public string Name => Asset.Info.Title;
+    [ObservableProperty] private bool _startsGroup;
+    public bool IsExpanded { get => false; set { } } // 中に並べるものがない
+}
+
 /// <summary>左の欄に出すカテゴリ。</summary>
 /// <param name="assets">開いたときに下へ並べるアセット。「すべて」は重複するため空にする。</param>
-public sealed partial class CategoryItem(string name, int count, bool isPinned = false, IReadOnlyList<AssetItem>? assets = null) : ObservableObject
+public sealed partial class CategoryItem(string name, int count, bool isPinned = false, IReadOnlyList<AssetItem>? assets = null) : ObservableObject, ITopNode
 {
     public string Name { get; } = name;
     public int Count { get; } = count;
@@ -19,13 +42,17 @@ public sealed partial class CategoryItem(string name, int count, bool isPinned =
     public IReadOnlyList<AssetItem> Assets { get; } = assets ?? [];
 
     [ObservableProperty] private bool _isExpanded;
+    [ObservableProperty] private bool _startsGroup; // 並べ替えで変わる
 
     /// <summary>並べ替えのためにつかんでいるか。</summary>
     [ObservableProperty] private bool _isDragging;
 }
 
 /// <summary>左の欄に出す対応アバター。</summary>
-public sealed record AvatarItem(string Name, bool IsPinned = false);
+public sealed record AvatarItem(string Name, bool IsPinned = false) : IGroupItem
+{
+    public bool StartsGroup { get; set; }
+}
 
 /// <summary>一覧と詳細に表示するアセット。</summary>
 public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
@@ -42,6 +69,7 @@ public sealed partial class AssetItem(Asset asset, int color) : ObservableObject
     public string BoothLabel => Info.BoothId is { } id ? $"BOOTH {id}" : "BOOTH情報なし";
     public string StorageLabel => Asset.Storage == StorageMode.Copy ? "管理フォルダに保存" : $"元の場所を参照: {Asset.ReferencePath}";
     public bool IsReference => Asset.Storage == StorageMode.Reference;
+    public bool IsPinned => Asset.IsPinned;
     public bool HasShop => Info.Shop.Length > 0;
     public bool HasAvatars => Info.Avatars.Count > 0;
     public bool HasMemo => Info.Memo.Length > 0;

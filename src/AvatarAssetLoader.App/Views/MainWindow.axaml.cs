@@ -1,10 +1,13 @@
 using System.ComponentModel;
+using System.Windows.Input;
 using AvatarAssetLoader.Core;
 using AvatarAssetLoader.ViewModels;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -18,6 +21,13 @@ namespace AvatarAssetLoader.Views;
 
 public partial class MainWindow : Window, IShell
 {
+    private const double SidebarWidth = 220;
+    private const double MaxSidebarWidth = 480;
+    private const double MinListWidth = 300; // 一覧にアセットを1列は出せる幅
+
+    /// <summary>左の欄の幅から、いちばん上の階層の行で、名前に使える幅を求める。開閉の印と左右の余白を除く。</summary>
+    public static readonly IValueConverter TopRowWidth = new FuncValueConverter<double, double>(width => Math.Max(0, width - 48));
+
     private bool _draggingOut;
     private object? _menuTarget;
     private bool _enterDown;
@@ -37,6 +47,13 @@ public partial class MainWindow : Window, IShell
         _dialogs = this.GetLogicalDescendants().OfType<Fade>().Where(f => f.IsModal).ToList();
         foreach (var dialog in _dialogs) dialog.ShownChanged += (_, _) => OnDialogChanged(dialog);
         AddHandler(KeyDownEvent, KeepFocusInDialog, RoutingStrategies.Tunnel);
+        AddHandler(TappedEvent, OnBlankTapped); // 押した時点で働くと、余白から指で送ったときも選択が外れる
+        CategoryTree.AddHandler(PointerPressedEvent, KeepSelectionOnRightClick, RoutingStrategies.Tunnel);
+        Columns.SizeChanged += (_, e) =>
+        {
+            var sidebar = Columns.ColumnDefinitions[0];
+            sidebar.MaxWidth = Math.Clamp(e.NewSize.Width - Columns.ColumnDefinitions[2].Width.Value - MinListWidth, sidebar.MinWidth, MaxSidebarWidth);
+        };
         _statusTimer.Tick += (_, _) => { if (DataContext is MainViewModel vm) vm.Status = ""; };
         AddHandler(KeyDownEvent, IgnoreRepeatedEnter, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel);
@@ -242,23 +259,57 @@ public partial class MainWindow : Window, IShell
         _enterDown = true;
     }
 
-    /// <summary>右クリックしたカテゴリか対応アバターのメニューを開く。</summary>
+    /// <summary>何もない所をクリックしたら、入力先と、一覧の選択を外す。右の詳細と下のバーでは、見ている内容が消えないように、入力先だけを外す。</summary>
+    private void OnBlankTapped(object? sender, TappedEventArgs e)
+    {
+        if (TopDialog is not null || e.Source is not Visual source) return;
+        if (!Columns.IsVisualAncestorOf(source) && source != Columns) return; // メニューと、メニューを閉じるだけのクリックは、別の部品に届く
+        if (source.GetSelfAndVisualAncestors().Any(v => v is ListBoxItem or TreeViewItem or Button or TextBox or Thumb or ScrollBar)) return;
+        FocusManager?.Focus(null);
+        var position = e.GetPosition(Columns);
+        if (!DetailPane.Bounds.Contains(position) && !ImportBar.Bounds.Contains(position) && DataContext is MainViewModel vm) vm.SelectedAsset = null;
+    }
+
+    /// <summary>左の欄のアセットは、右クリックでは選ばない。選ぶと、検索や絞り込みが外れて一覧が変わるため。</summary>
+    private void KeepSelectionOnRightClick(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is AssetItem or PinnedAsset) e.Handled = true;
+    }
+
+    private void OnSidebarEdgeDoubleTapped(object? sender, TappedEventArgs e) => Columns.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
+
+    /// <summary>右クリックしたカテゴリ、対応アバター、アセットのメニューを開く。カテゴリの欄の何もない所では、カテゴリを作るメニューを開く。</summary>
     private void OnManageRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if ((e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem) is not { } item || !MainViewModel.CanPin(item.DataContext) || _categoryDrag.IsDragging) return;
-        _menuTarget = item.DataContext;
+        if (_categoryDrag.IsDragging || DataContext is not MainViewModel vm) return;
+        var item = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem);
+        var target = item?.DataContext is PinnedAsset pinned ? pinned.Asset : item?.DataContext;
+        if (item is null ? sender != CategoryTree : !MainViewModel.CanPin(target)) return;
+        _menuTarget = target;
         _focusBeforeMenu = FocusManager?.GetFocusedElement() as Control;
-        var menu = (MenuFlyout)Resources["ManageMenu"]!;
-        var items = menu.Items.OfType<MenuItem>().ToList();
-        var isPinned = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true };
-        items[0].Header = isPinned ? "ピン止めを外す" : "ピン止め";
-        ((Avalonia.Controls.Shapes.Path)items[0].Icon!).Data = (Geometry)this.FindResource(isPinned ? "Icon.keep_off" : "Icon.keep")!;
-        foreach (var manage in items.Skip(1)) manage.IsVisible = MainViewModel.CanManage(_menuTarget);
-        items[2].IsVisible &= _menuTarget is AvatarItem;
+        var menu = (MenuFlyout)Resources[item is null ? "NewCategoryMenu" : target is AssetItem ? "AssetMenu" : "ManageMenu"]!;
+        if (item is not null) PrepareMenu(menu, vm);
         // 行を基準にすると、ピン止めで行が作り直されたときに、フェードせずに閉じてしまう
         if (sender is Control list && e.TryGetPosition(list, out _)) menu.ShowAt(list, showAtPointer: true);
-        else menu.ShowAt(item);
+        else menu.ShowAt(item ?? CategoryTree);
         e.Handled = true;
+    }
+
+    /// <summary>メニューの項目を、右クリックしたものに合わせる。</summary>
+    private void PrepareMenu(MenuFlyout menu, MainViewModel vm)
+    {
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        var isPinned = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true } or AssetItem { IsPinned: true };
+        items[0].Header = isPinned ? "ピン止めを外す" : "ピン止め";
+        ((Avalonia.Controls.Shapes.Path)items[0].Icon!).Data = (Geometry)this.FindResource(isPinned ? "Icon.keep_off" : "Icon.keep")!;
+        if (_menuTarget is AssetItem asset)
+        {
+            items[2].IsEnabled = vm.HasFiles(asset);
+            items[3].IsVisible = asset.HasBooth;
+            return;
+        }
+        foreach (var manage in items.Skip(1)) manage.IsVisible = MainViewModel.CanManage(_menuTarget);
+        items[2].IsVisible &= _menuTarget is AvatarItem;
     }
 
     private void OnPinClick(object? sender, RoutedEventArgs e)
@@ -278,6 +329,18 @@ public partial class MainWindow : Window, IShell
     {
         if (_menuTarget is { } target) (DataContext as MainViewModel)?.OpenManage(target, isDelete);
     }
+
+    private void OnAssetEditClick(object? sender, RoutedEventArgs e) => RunOnAsset(vm => vm.EditCommand);
+    private void OnAssetFolderClick(object? sender, RoutedEventArgs e) => RunOnAsset(vm => vm.OpenFolderCommand);
+    private void OnAssetBoothClick(object? sender, RoutedEventArgs e) => RunOnAsset(vm => vm.OpenBoothPageCommand);
+    private void OnAssetDeleteClick(object? sender, RoutedEventArgs e) => RunOnAsset(vm => vm.AskDeleteCommand);
+
+    private void RunOnAsset(Func<MainViewModel, ICommand> command)
+    {
+        if (_menuTarget is AssetItem asset && DataContext is MainViewModel vm) command(vm).Execute(asset);
+    }
+
+    private void OnNewCategoryClick(object? sender, RoutedEventArgs e) => (DataContext as MainViewModel)?.AddCategoryCommand.Execute(null);
 
     /// <summary>メニューは閉じるとすぐに消えるため、いったん止め、フェードが終わってから閉じる。</summary>
     private void OnMenuClosing(object? sender, CancelEventArgs e)

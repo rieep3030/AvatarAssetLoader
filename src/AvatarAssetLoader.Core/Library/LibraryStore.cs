@@ -10,7 +10,7 @@ public sealed class LibraryStore : IDisposable
 
     /// <summary>一覧の先頭に置く、絞り込まないときの項目。カテゴリとアバターの名前には使えない。</summary>
     public const string All = "すべて";
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
 
     private readonly SqliteConnection _db;
 
@@ -39,15 +39,17 @@ public sealed class LibraryStore : IDisposable
         if (version == SchemaVersion) return;
         if (version > SchemaVersion) throw new LibraryException("このデータは、より新しいバージョンのAvatarAssetLoaderで作られています。新しいバージョンで開いてください。");
 
-        if (version == 1) Backup(Path.ChangeExtension(filePath, ".v1.db"));
+        if (version > 0) Backup(Path.ChangeExtension(filePath, $".v{version}.db"));
         using var transaction = _db.BeginTransaction();
         if (version == 0) CreateTables(transaction);
-        Command("""
-            ALTER TABLE categories ADD COLUMN color INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE categories ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE avatars ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
-            UPDATE categories SET color = (SELECT COUNT(*) FROM categories c WHERE c.sort_order < categories.sort_order);
-            """, transaction).ExecuteNonQuery();
+        if (version < 2)
+            Command("""
+                ALTER TABLE categories ADD COLUMN color INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE categories ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE avatars ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+                UPDATE categories SET color = (SELECT COUNT(*) FROM categories c WHERE c.sort_order < categories.sort_order);
+                """, transaction).ExecuteNonQuery();
+        Command("ALTER TABLE assets ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", transaction).ExecuteNonQuery();
         Command($"PRAGMA user_version = {SchemaVersion}", transaction).ExecuteNonQuery();
         transaction.Commit();
     }
@@ -114,7 +116,7 @@ public sealed class LibraryStore : IDisposable
         var avatars = Read("SELECT x.asset_id, a.name FROM asset_avatars x JOIN avatars a ON a.id = x.avatar_id ORDER BY a.name", r => (Id: r.GetString(0), Value: r.GetString(1))).ToLookup(x => x.Id, x => x.Value);
         var self = GetAvatars().Where(a => a.AssetId is not null).ToDictionary(a => a.AssetId!.Value, a => a.Name);
 
-        return Read("SELECT id, title, shop, category, booth_id, storage_mode, reference_path, memo, created_at FROM assets ORDER BY created_at DESC, rowid DESC", r =>
+        return Read("SELECT id, title, shop, category, booth_id, storage_mode, reference_path, memo, created_at, pinned FROM assets ORDER BY created_at DESC, rowid DESC", r =>
         {
             var id = Guid.Parse(r.GetString(0));
             return new Asset(id, new AssetInfo
@@ -129,7 +131,7 @@ public sealed class LibraryStore : IDisposable
                 AvatarName = self.GetValueOrDefault(id),
             },
             Enum.Parse<StorageMode>(r.GetString(5)), r.IsDBNull(6) ? null : r.GetString(6),
-            DateTime.Parse(r.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+            DateTime.Parse(r.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind), r.GetBoolean(9));
         });
     }
 
@@ -158,6 +160,9 @@ public sealed class LibraryStore : IDisposable
 
     public void PinAvatar(string name, bool pinned) =>
         Command("UPDATE avatars SET pinned = $pinned WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
+
+    public void PinAsset(Guid id, bool pinned) =>
+        Command("UPDATE assets SET pinned = $pinned WHERE id = $id", null, ("$pinned", pinned), ("$id", id.ToString())).ExecuteNonQuery();
 
     public void RenameCategory(string name, string newName)
     {
@@ -230,9 +235,9 @@ public sealed class LibraryStore : IDisposable
         using var transaction = _db.BeginTransaction();
         InsertCategory(asset.Info.Category, transaction);
         Command("""
-            INSERT INTO assets (id, title, shop, category, booth_id, storage_mode, reference_path, memo, created_at)
-            VALUES ($id, $title, $shop, $category, $booth, $mode, $path, $memo, $created)
-            """, transaction, [.. InfoParameters(asset.Id, asset.Info), ("$mode", asset.Storage.ToString()), ("$path", asset.ReferencePath), ("$created", asset.CreatedAt.ToString("O", CultureInfo.InvariantCulture))]).ExecuteNonQuery();
+            INSERT INTO assets (id, title, shop, category, booth_id, storage_mode, reference_path, memo, created_at, pinned)
+            VALUES ($id, $title, $shop, $category, $booth, $mode, $path, $memo, $created, $pinned)
+            """, transaction, [.. InfoParameters(asset.Id, asset.Info), ("$mode", asset.Storage.ToString()), ("$path", asset.ReferencePath), ("$created", asset.CreatedAt.ToString("O", CultureInfo.InvariantCulture)), ("$pinned", asset.IsPinned)]).ExecuteNonQuery();
         WriteRelations(asset.Id, asset.Info, transaction);
         transaction.Commit();
     }

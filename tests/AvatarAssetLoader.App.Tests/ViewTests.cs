@@ -395,6 +395,274 @@ public class ViewTests : AppTest
         }
     });
 
+    // ---- 左の欄と、何もない所の操作
+
+    private void RegisterAvatars()
+    {
+        Directory.CreateDirectory(DataFolder);
+        using var store = new LibraryStore(Path.Combine(DataFolder, "library.db"));
+        var day = new DateTime(2026, 1, 1);
+        void Add(string title, string category, string? self, int? booth, params string[] avatars) =>
+            store.Add(new Asset(Guid.NewGuid(), new AssetInfo { Title = title, Category = category, AvatarName = self, BoothId = booth, Avatars = avatars }, StorageMode.Reference, Root, day = day.AddDays(1)));
+        Add("ミナト本体", "アバター", "ミナト", null);
+        Add("A衣装", "衣装", null, 1234567, "ミナト");
+        Add("B衣装", "衣装", null, null, "ミナト");
+        Add("とても長い名前の衣装なので左の欄の幅には収まりきらないもの", "衣装", null, null);
+    }
+
+    private static TreeViewItem Row(Window window, Func<object?, bool> match) => window.GetVisualDescendants().OfType<TreeViewItem>().Single(t => match(t.DataContext));
+    private static List<MenuItem> Menu(Window window, string key) => ((MenuFlyout)window.Resources[key]!).Items.OfType<MenuItem>().ToList();
+
+    private static async Task Click(Window window, Point point, MouseButton button = MouseButton.Left)
+    {
+        window.MouseMove(point);
+        window.MouseDown(point, button);
+        window.MouseUp(point, button);
+        await Settle(window);
+    }
+
+    private static Point Center(Window window, Visual control) => control.TranslatePoint(control.Bounds.WithX(0).WithY(0).Center, window)!.Value;
+
+    [Fact]
+    public Task 境界線で左の欄の幅を変え_ダブルクリックで元に戻す() => OnWindow(async (window, main) =>
+    {
+        var columns = Find<Grid>(window, "Columns");
+        async Task Drag(double from, double to)
+        {
+            window.MouseMove(new Point(from, 300));
+            window.MouseDown(new Point(from, 300), MouseButton.Left);
+            window.MouseMove(new Point((from + to) / 2, 300));
+            window.MouseMove(new Point(to, 300));
+            window.MouseUp(new Point(to, 300), MouseButton.Left);
+            await Settle(window);
+        }
+        await Drag(217, 317);
+        Assert.Equal(320, columns.ColumnDefinitions[0].ActualWidth, 1);
+        await Drag(317, 900);
+        Assert.Equal(480, columns.ColumnDefinitions[0].ActualWidth, 1);
+        await Drag(477, 10);
+        Assert.Equal(160, columns.ColumnDefinitions[0].ActualWidth, 1);
+
+        await Task.Delay(600); // 前の操作と合わせてダブルクリックにならないようにする
+        await Click(window, new Point(157, 300));
+        await Click(window, new Point(157, 300));
+        Assert.Equal(220, columns.ColumnDefinitions[0].ActualWidth, 1);
+    });
+
+    [Fact]
+    public Task 最小のウィンドウでも_左の欄を広げて一覧が隠れない() => OnWindow(async (window, main) =>
+    {
+        var columns = Find<Grid>(window, "Columns");
+        columns.ColumnDefinitions[0].Width = new GridLength(480);
+        await Settle(window);
+        Assert.True(columns.ColumnDefinitions[1].ActualWidth >= 300);
+        Assert.Equal(980, columns.ColumnDefinitions.Sum(c => c.ActualWidth), 1);
+    }, 980, 520);
+
+    [Fact]
+    public Task カテゴリの余白を右クリックすると新規作成のメニューが出る() => OnWindow(async (window, main) =>
+    {
+        var tree = Find<TreeView>(window, "CategoryTree");
+        await Click(window, tree.TranslatePoint(new Point(80, tree.Bounds.Height - 10), window)!.Value, MouseButton.Right);
+        var item = Assert.Single(Menu(window, "NewCategoryMenu"));
+        Assert.True(((MenuFlyout)window.Resources["NewCategoryMenu"]!).IsOpen);
+        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.NotNull(main.Manage);
+    });
+
+    [Fact]
+    public Task 左の欄のアセットの右クリックは_選択を変えずに押した行に働く()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.Categories.Single(c => c.Name == "衣装").IsExpanded = true;
+            await Settle(window);
+            main.SearchText = "本体";
+            await Click(window, Row(window, d => d is AssetItem { Info.Title: "A衣装" }).TranslatePoint(new Point(60, 10), window)!.Value, MouseButton.Right);
+            Assert.Equal(("本体", "ミナト本体"), (main.SearchText, main.SelectedAsset!.Info.Title));
+            var menu = Menu(window, "AssetMenu");
+            Assert.True(((MenuFlyout)window.Resources["AssetMenu"]!).IsOpen);
+            Assert.Equal(["ピン止め", "編集", "フォルダを開く", "BOOTH", "削除"], menu.Where(i => i.IsVisible).Select(i => (string)i.Header!));
+            menu[2].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            menu[3].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            menu[4].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal([Root], Shell.Launched);
+            Assert.Contains("1234567", Assert.Single(Shell.Opened).ToString());
+            Assert.Equal("A衣装", main.DeleteTarget!.Info.Title);
+            main.DeleteTarget = null;
+            menu[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("A衣装", main.Editor!.Title);
+            main.Editor.CancelCommand.Execute(null);
+
+            Row(window, d => d is AssetItem { Info.Title: "B衣装" }).RaiseEvent(new ContextRequestedEventArgs());
+            await Settle(window);
+            Assert.False(menu[3].IsVisible); // 商品IDがない
+        });
+    }
+
+    [Fact]
+    public Task ピン止めしたアセットはすべての下に出て_カテゴリの中にも残る()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.TogglePin(main.Categories.Single(c => c.Name == "髪型"));
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "B衣装"));
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "A衣装"));
+            await Settle(window);
+            Assert.Equal(["すべて", "A衣装", "B衣装", "髪型", "アバター"], main.Nodes.Take(5).Select(n => n.Name));
+            Assert.Equal(3, main.Categories.Single(c => c.Name == "衣装").Assets.Count);
+            Assert.Equal((3, 3), main.GetMoveRange(main.Categories.Single(c => c.Name == "髪型")));
+
+            // 選ぶと一覧と詳細にも出る。一覧で別のものを選ぶと、行の選択が外れる
+            await Click(window, Center(window, Row(window, d => d is PinnedAsset { Name: "B衣装" })));
+            Assert.Equal(("B衣装", "衣装"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.IsType<PinnedAsset>(main.SelectedNode);
+            main.SelectedAsset = main.VisibleAssets.Single(a => a.Info.Title == "A衣装");
+            Assert.Same(main.SelectedCategory, main.SelectedNode);
+
+            Row(window, d => d is PinnedAsset { Name: "B衣装" }).RaiseEvent(new ContextRequestedEventArgs());
+            await Settle(window);
+            Assert.Equal("ピン止めを外す", Menu(window, "AssetMenu")[0].Header);
+            Menu(window, "AssetMenu")[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(["A衣装"], main.Nodes.OfType<PinnedAsset>().Select(p => p.Name));
+
+            var moved = main.Categories.Single(c => c.Name == "その他");
+            main.MoveCategory(moved, 0);
+            Assert.Equal(["すべて", "A衣装", "髪型", "その他"], main.Nodes.Take(4).Select(n => n.Name));
+        });
+    }
+
+    [Fact]
+    public Task すべてとピン止めと残りの間に横線を引く()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            string[] Starts() => main.Nodes.Where(n => n.StartsGroup).Select(n => n.Name).ToArray();
+            List<double> Lines() => Find<TreeView>(window, "CategoryTree").GetVisualDescendants().OfType<GroupPanel>().Single().GetVisualChildren().OfType<Border>().Where(b => b.Bounds.Height > 0).Select(b => b.Bounds.Y).ToList();
+            Assert.Equal(["アバター"], Starts());
+            Assert.Single(Lines());
+
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "A衣装"));
+            main.TogglePin(main.Categories.Single(c => c.Name == "髪型"));
+            main.TogglePin(main.AvatarFilters.Single(a => a.Name == "ミナト"));
+            await Settle(window);
+            Assert.Equal(["A衣装", "アバター"], Starts());
+            Assert.Equal(["ミナト"], main.AvatarFilters.Where(a => a.StartsGroup).Select(a => a.Name));
+            Assert.Equal(2, Lines().Count);
+            // 線は、前の項目の下端と次の項目の上端の間にある
+            Assert.All(Lines().Zip(Starts()), x => Assert.InRange(x.First, 1, Row(window, d => d is ITopNode n && n.Name == x.Second).Bounds.Top - 1));
+
+            // 並べ替えても、線は境目に残る
+            main.MoveCategory(main.Categories.Single(c => c.Name == "その他"), 0);
+            Assert.Equal(["A衣装", "その他"], Starts());
+        });
+    }
+
+    [Fact]
+    public Task 一覧を読み直しても対応アバターの選択が見えたままになる()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.SelectedAvatar = "ミナト";
+            main.TogglePin(main.Categories.Single(c => c.Name == "髪型"));
+            await Settle(window);
+            Assert.Equal("ミナト", main.SelectedAvatar);
+            Assert.Contains(window.GetVisualDescendants().OfType<ListBoxItem>(), i => i.IsSelected && i.DataContext is AvatarItem { Name: "ミナト" });
+        });
+    }
+
+    [Fact]
+    public Task 何もない所を押すと入力先と選択が外れる()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            var blank = list.TranslatePoint(new Point(list.Bounds.Width - 120, list.Bounds.Height - 90), window)!.Value;
+            var search = window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible);
+
+            // 右の詳細では、見ている内容を残す
+            search.Focus();
+            await Click(window, new Point(1200, 700));
+            Assert.False(search.IsFocused);
+            Assert.NotNull(main.SelectedAsset);
+
+            search.Focus();
+            await Click(window, blank);
+            Assert.False(search.IsFocused);
+            Assert.Null(main.SelectedAsset);
+            Assert.Empty(main.Files);
+
+            main.TogglePin(main.Categories.Single(c => c.Name == "髪型")); // 読み直しても、勝手に選ばない
+            Assert.Null(main.SelectedAsset);
+            main.Sort = "title-asc";
+            Assert.Null(main.SelectedAsset);
+            main.SearchText = "A衣装";
+            Assert.Equal("A衣装", main.SelectedAsset!.Info.Title);
+
+            // 左の欄でアセットを選んでいても外れる
+            main.SearchText = "";
+            main.SelectedNode = main.Categories.Single(c => c.Name == "衣装").Assets[0];
+            var tree = Find<TreeView>(window, "CategoryTree");
+            await Settle(window);
+            await Click(window, tree.TranslatePoint(new Point(80, tree.Bounds.Height - 5), window)!.Value);
+            Assert.Null(main.SelectedAsset);
+            Assert.Same(main.SelectedCategory, main.SelectedNode);
+        });
+    }
+
+    [Fact]
+    public Task メニューを閉じるだけのクリックでは選択が外れない()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var flyout = (MenuFlyout)window.GetVisualDescendants().OfType<Button>().First(b => b.Flyout is MenuFlyout).Flyout!;
+            flyout.ShowAt(window.GetVisualDescendants().OfType<Button>().First(b => b.Flyout == flyout));
+            await Settle(window);
+            Assert.True(flyout.IsOpen);
+            var list = Find<ListBox>(window, "AssetList");
+            await Click(window, list.TranslatePoint(new Point(100, list.Bounds.Height - 90), window)!.Value);
+            Assert.NotNull(main.SelectedAsset);
+        });
+    }
+
+    [Theory]
+    [InlineData("added-desc")]
+    [InlineData("title-asc")]
+    public Task 対応アバターで絞り込むと本体が先頭に来る(string sort)
+    {
+        RegisterAvatars();
+        return OnWindow((window, main) =>
+        {
+            main.Sort = sort;
+            main.SelectedAvatar = "ミナト";
+            Assert.Equal("ミナト本体", main.VisibleAssets[0].Info.Title);
+            Assert.Equal(3, main.VisibleAssets.Count);
+            main.SelectedCategory = main.Categories.Single(c => c.Name == "衣装"); // 条件に合わなければ出さない
+            Assert.DoesNotContain(main.VisibleAssets, a => a.Info.Title == "ミナト本体");
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task 長い名前のアセットをピン止めしても件数が隠れない()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title.StartsWith("とても長い")));
+            await Settle(window);
+            var tree = Find<TreeView>(window, "CategoryTree");
+            var viewer = tree.GetVisualDescendants().OfType<ScrollViewer>().First();
+            Assert.True(viewer.Extent.Width <= viewer.Viewport.Width);
+        });
+    }
+
     [Theory]
     [InlineData(FontWeight.Normal)]
     [InlineData(FontWeight.SemiBold)]

@@ -30,7 +30,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private CategoryItem? _selectedCategory;
-    [ObservableProperty] private object? _selectedNode; // 左の欄で選んでいる、カテゴリかアセット
+    [ObservableProperty] private object? _selectedNode; // 左の欄で選んでいる、カテゴリかアセットか、ピン止めしたアセット
     [ObservableProperty] private string? _selectedAvatar = All;
     [ObservableProperty] private EditorViewModel? _editor;
     [ObservableProperty] private ManageViewModel? _manage;
@@ -94,7 +94,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ImportViewModel Import { get; }
     public ThemeViewModel Theme { get; }
     public UpdateViewModel Update { get; }
-    public ObservableCollection<CategoryItem> Categories { get; } = [];
+
+    /// <summary>左の欄に並べるもの。「すべて」、ピン止めしたアセット、カテゴリの順。</summary>
+    public ObservableCollection<ITopNode> Nodes { get; } = [];
+    public IEnumerable<CategoryItem> Categories => Nodes.OfType<CategoryItem>();
     public ObservableCollection<AvatarItem> AvatarFilters { get; } = [];
     public ObservableCollection<AssetItem> VisibleAssets { get; } = [];
     public ObservableCollection<FileItem> Files { get; } = [];
@@ -135,31 +138,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ImagePath = a.Info.BoothId is { } id ? _booth.FindImage(id) : null
         }).ToList();
 
+        // 選択を外しているときは、読み直しても外したままにする
+        var isDeselected = select is null && SelectedAsset is null && VisibleAssets.Count > 0;
         _reloading = true;
         var category = newCategory ?? SelectedCategory?.Name;
         var avatar = newAvatar ?? SelectedAvatar;
         var node = (SelectedNode as AssetItem)?.Asset.Id;
+        var pinned = (SelectedNode as PinnedAsset)?.Asset.Asset.Id;
         var expanded = Categories.Where(c => c.IsExpanded).Select(c => c.Name).ToHashSet();
         if (expand is not null) expanded.Add(expand);
 
-        Categories.Clear();
-        Categories.Add(new CategoryItem(All, _assets.Count));
+        Nodes.Clear();
+        Nodes.Add(new CategoryItem(All, _assets.Count));
+        foreach (var a in _assets.Where(a => a.IsPinned).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture)) Nodes.Add(new PinnedAsset(a));
         foreach (var c in categories)
         {
             var assets = _assets.Where(a => a.Info.Category == c.Name).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture).ToList();
-            Categories.Add(new CategoryItem(c.Name, assets.Count, c.IsPinned, assets) { IsExpanded = expanded.Contains(c.Name) });
+            Nodes.Add(new CategoryItem(c.Name, assets.Count, c.IsPinned, assets) { IsExpanded = expanded.Contains(c.Name) });
         }
-        SelectedCategory = Categories.FirstOrDefault(c => c.Name == category) ?? Categories[0];
+        UpdateGroups();
+        SelectedCategory = Categories.FirstOrDefault(c => c.Name == category) ?? Categories.First();
         SelectedNode = SelectedCategory;
 
         AvatarFilters.Clear();
         AvatarFilters.Add(new AvatarItem(All));
-        foreach (var a in avatars) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned));
+        foreach (var a in avatars) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned) { StartsGroup = AvatarFilters is [.., var last] && (last.Name == All || last.IsPinned != a.IsPinned) });
+        SelectedAvatar = null; // 同じ名前を入れ直すだけでは画面に伝わらず、作り直した一覧で選択の色が消える
         SelectedAvatar = AvatarFilters.FirstOrDefault(a => a.Name == avatar)?.Name ?? All;
 
         _reloading = false;
-        Filter(select ?? SelectedAsset?.Asset.Id);
+        Filter(select ?? SelectedAsset?.Asset.Id, isDeselected);
         if (node is not null && SelectedAsset?.Asset.Id == node && SelectedAsset.Info.Category == SelectedCategory.Name) SelectedNode = SelectedAsset;
+        if (pinned is not null && SelectedAsset?.Asset.Id == pinned && Nodes.OfType<PinnedAsset>().FirstOrDefault(p => p.Asset == SelectedAsset) is { } row) SelectedNode = row;
+    }
+
+    // 「すべて」、ピン止めしたもの、残りの境目に横線を引く
+    private void UpdateGroups()
+    {
+        for (var i = 1; i < Nodes.Count; i++) Nodes[i].StartsGroup = i == 1 || IsPinned(Nodes[i]) != IsPinned(Nodes[i - 1]);
+
+        static bool IsPinned(ITopNode node) => node is PinnedAsset or CategoryItem { IsPinned: true };
     }
 
     partial void OnSearchTextChanged(string value) => Filter(SelectedAsset?.Asset.Id);
@@ -170,7 +188,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_reloading) return;
         if (value is CategoryItem category) SelectedCategory = category;
-        else if (value is AssetItem asset && (asset != SelectedAsset || SelectedCategory?.Name != asset.Info.Category)) Show(asset);
+        else if ((value as AssetItem ?? (value as PinnedAsset)?.Asset) is { } asset && (asset != SelectedAsset || SelectedCategory?.Name != asset.Info.Category)) Show(asset);
     }
 
     /// <summary>左の欄で選んだアセットを、一覧でも選ぶ。検索や対応アバターの条件で隠れていれば、条件を外す。</summary>
@@ -191,6 +209,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool IsMatch(AssetItem asset) =>
         (SelectedAvatar is not { } a || a == All || asset.IsFor(a)) && asset.Matches(SearchText.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries));
 
+    private bool IsSelectedAvatar(AssetItem asset) => SelectedAvatar is { } a && a != All && string.Equals(asset.Info.AvatarName, a, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>一覧の並び順。「added」「title」「shop」に、「-asc」か「-desc」を付ける。</summary>
     public string Sort
     {
@@ -199,7 +219,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (value == Theme.Sort) return;
             Theme.Sort = value;
-            Filter(SelectedAsset?.Asset.Id);
+            Filter(SelectedAsset?.Asset.Id, keepDeselected: SelectedAsset is null);
         }
     }
 
@@ -214,18 +234,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _ => _assets,
     };
 
-    private void Filter(Guid? select)
+    private void Filter(Guid? select, bool keepDeselected = false)
     {
         if (_reloading) return;
         _filtering = true;
-        var visible = Sorted().Where(a => (SelectedCategory is not { } c || c.Name == All || a.Info.Category == c.Name) && IsMatch(a)).ToList();
+        var visible = Sorted().Where(a => (SelectedCategory is not { } c || c.Name == All || a.Info.Category == c.Name) && IsMatch(a))
+            .OrderByDescending(IsSelectedAvatar).ToList(); // 選んだ対応アバターの本体は、並び順に関係なく先頭に置く
         // 同じ結果なら入れ直さない。検索の1文字ごとに一覧を作り直すと、件数が多いときに入力が遅れる
         if (!visible.SequenceEqual(VisibleAssets))
         {
             VisibleAssets.Clear();
             foreach (var asset in visible) VisibleAssets.Add(asset);
         }
-        SelectedAsset = visible.FirstOrDefault(a => a.Asset.Id == select) ?? visible.FirstOrDefault();
+        SelectedAsset = visible.FirstOrDefault(a => a.Asset.Id == select) ?? (keepDeselected ? null : visible.FirstOrDefault());
         _filtering = false;
         ShowFiles();
         FollowSelection();
@@ -253,6 +274,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void FollowSelection()
     {
         if (!_filtering && SelectedNode is AssetItem node && node != SelectedAsset) SelectedNode = (object?)SelectedAsset ?? SelectedCategory;
+        // カテゴリは閉じていることがあるため、一覧で別のものを選んだときは、カテゴリの行へ戻す
+        if (!_filtering && SelectedNode is PinnedAsset pinned && pinned.Asset != SelectedAsset) SelectedNode = SelectedCategory;
     }
 
     private async Task LoadFilesAsync(AssetItem? item)
@@ -305,9 +328,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task OpenFolder()
+    private async Task OpenFolder(AssetItem? target)
     {
-        if (SelectedAsset is not { } item) return;
+        if ((target ?? SelectedAsset) is not { } item) return;
         var root = _library.Files.GetRoot(item.Asset);
         if (await _shell.OpenFolderAsync(File.Exists(root) ? Path.GetDirectoryName(root)! : root)) return;
         _log.Warning($"Failed to open the folder. path=\"{root}\"");
@@ -315,12 +338,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task OpenBoothPage()
+    private async Task OpenBoothPage(AssetItem? target)
     {
-        if (SelectedAsset?.Info.BoothId is not { } id || await _shell.OpenUrlAsync(BoothLink.ItemPage(id))) return;
+        if ((target ?? SelectedAsset)?.Info.BoothId is not { } id || await _shell.OpenUrlAsync(BoothLink.ItemPage(id))) return;
         _log.Warning("Failed to open the browser.");
         Status = "ブラウザを開けませんでした。";
     }
+
+    /// <summary>アセットのファイルかフォルダがあり、「フォルダを開く」を使えるか。</summary>
+    public bool HasFiles(AssetItem item) => _library.Files.Exists(item.Asset);
 
     [RelayCommand]
     private async Task RelocateToFolder()
@@ -398,8 +424,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Run(() => Reload(null, category, avatar, expand))) Status = message;
     }
 
-    /// <summary>ピン止めと並べ替えができる項目か。「すべて」はいつも先頭に置く。</summary>
-    public static bool CanPin(object? item) => item is CategoryItem { Name: not All } or AvatarItem { Name: not All };
+    /// <summary>ピン止めができる項目か。「すべて」はいつも先頭に置く。</summary>
+    public static bool CanPin(object? item) => item is CategoryItem { Name: not All } or AvatarItem { Name: not All } or AssetItem;
 
     public void TogglePin(object item)
     {
@@ -408,6 +434,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (item is CategoryItem c) _library.Store.PinCategory(c.Name, !c.IsPinned);
             else if (item is AvatarItem a) _library.Store.PinAvatar(a.Name, !a.IsPinned);
+            else if (item is AssetItem asset) _library.Store.PinAsset(asset.Asset.Id, !asset.IsPinned);
             Reload(null);
         });
     }
@@ -415,21 +442,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>並べ替えで動かせる範囲。ピン止めしたものと、していないものの境目は越えない。</summary>
     public (int First, int Last) GetMoveRange(CategoryItem item)
     {
+        var first = 1 + Nodes.OfType<PinnedAsset>().Count();
         var pinned = Categories.Count(c => c.IsPinned);
-        return item.IsPinned ? (1, pinned) : (pinned + 1, Categories.Count - 1);
+        return item.IsPinned ? (first, first + pinned - 1) : (first + pinned, Nodes.Count - 1);
     }
 
     public void MoveCategory(CategoryItem item, int index)
     {
         var (first, last) = GetMoveRange(item);
         index = Math.Clamp(index, first, last);
-        var from = Categories.IndexOf(item);
+        var from = Nodes.IndexOf(item);
         if (from < 0 || from == index) return;
 
         // 項目を動かすと一覧の選択が外れるため、戻す
         _reloading = true;
         var selected = SelectedNode;
-        Categories.Move(from, index);
+        Nodes.Move(from, index);
+        UpdateGroups();
         SelectedNode = selected;
         _reloading = false;
     }
@@ -545,9 +574,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void Edit()
+    private void Edit(AssetItem? target)
     {
-        if (SelectedAsset is { } item) OpenEditor(item.Asset);
+        if ((target ?? SelectedAsset) is { } item) OpenEditor(item.Asset);
     }
 
     private void OpenEditor(Asset? asset)
@@ -590,7 +619,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!Run(() => Compatible = finder.FindSaved() ? finder : null)) ShowNext($"{message}\n{Status}".Trim());
     }
 
-    [RelayCommand] private void AskDelete() => DeleteTarget = SelectedAsset;
+    [RelayCommand] private void AskDelete(AssetItem? target) => DeleteTarget = target ?? SelectedAsset;
     [RelayCommand] private void CancelDelete() => DeleteTarget = null;
 
     [RelayCommand]
