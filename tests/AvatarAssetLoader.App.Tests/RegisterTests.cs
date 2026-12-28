@@ -470,6 +470,30 @@ public class RegisterTests : AppTest
     });
 
     [Fact]
+    public Task 非対応と書かれた衣装には_対応アバターを付けない() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(request =>
+            Task.FromResult(Path.GetFileNameWithoutExtension(request.RequestUri!.AbsolutePath) switch
+            {
+                "1" => Json(Page(1, "コート", "マヌカ非対応")),
+                "2" => Json(Page(2, "ドレス", "マヌカ対応")),
+                _ => Json(Page(3, "マヌカ非対応の帽子")),
+            })), TimeSpan.Zero);
+        await booth.GetItemAsync(1);
+        await booth.GetItemAsync(3);
+        await Add(library, "A マヌカ用", 1); // 名前は対応でも、商品説明は非対応
+        await Add(library, "B マヌカ非対応", 2);
+        await Add(library, "C", 2);
+        await Add(library, "D マヌカ用", 3);
+        var finder = new CompatibleViewModel(library, booth, true, Log, "マヌカ", _ => { });
+        Assert.True(finder.FindSaved());
+        Assert.Empty(Compatible(library, "マヌカ"));
+        await finder.StartCommand.ExecuteAsync(null);
+        Assert.Equal(["C"], Compatible(library, "マヌカ"));
+    });
+
+    [Fact]
     public Task 対応アセットの確認を中止しても_見つかった分は残る() => OnUi(async () =>
     {
         using var library = new AssetLibrary(DataFolder);

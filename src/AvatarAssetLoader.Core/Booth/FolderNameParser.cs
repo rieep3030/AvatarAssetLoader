@@ -147,6 +147,32 @@ public sealed partial class AvatarNames
     /// <summary>同じアバターを指す表記。名前そのものを含む。</summary>
     public IEnumerable<string> Aliases(string name) => _groups.TryGetValue(Squash(name), out var group) ? group : [name];
 
+    /// <summary>「マヌカ非対応」「マヌカ、しなのは非対応」「非対応：マヌカ」のように、対応しないと書かれているか。</summary>
+    public bool IsUnsupported(string text, string name)
+    {
+        if (!Regex.IsMatch(text, "[非未]対応|対応[外しで]")) return false; // ほとんどの商品はここで終わる
+        var target = Any(Aliases(name));
+        // 並記はアバター名だけに限る。「マヌカ、Quest非対応」のように、ほかのものが非対応の場合があるため
+        var any = Any(_groups.Values.SelectMany(g => g).Distinct());
+        var after = $"{target}(?:[（(]{any}[）)])?(?:ちゃん)?[」』】]*(?:[ 　]*(?:[、,・/／&＆と]|や|および|及び)[ 　]*[「『【]?{any}(?:[（(]{any}[）)])?(?:ちゃん)?[」』】]*)*"
+            + "[ 　]*(?:には|は|に|も|が|[（(:：])?[ 　]*(?:(?:非対応|未対応|対応外)(?!の?アバター|[ 　]*[:：])|対応(?:して(?:い|おり)?|でき|し)(?:ません|ない))";
+        // 「【Quest 非対応】マヌカ」を見出しと取り違えないよう、文や行の初めか、アバター名の後だけを見る
+        var heading = $@"(?:(?:^|[\r\n。【■□●○◆◇※★☆▼]|{any}[、,/／|｜]?)[ 　・]*[非未]対応(?:の?アバター)?|(?<![\p{{L}}\p{{N}}])[非未]対応の?アバター)[ 　]*[:：】]"
+            + $@"[^。\r\n:：【対用]*?{target}(?![^。\r\n:：【]*(?:以外|除)|[^。\r\n:：【、,・/／ 　]*(?:対応|用|向け))";
+        try
+        {
+            return Regex.IsMatch(text, $"{after}|{heading}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false; // 調べきれない文章で画面を止めない
+        }
+
+        // 英数字とカタカナの名前は、別の単語の一部には一致させない
+        static string Any(IEnumerable<string> names) => $"(?:{string.Join('|', names.Where(n => n.Length > 0).OrderByDescending(n => n.Length).Select(n => $"{Edge(n[0], "<!")}{Regex.Escape(n)}{Edge(n[^1], "!")}"))})";
+        static string Edge(char c, string not) => char.IsAsciiLetterOrDigit(c) ? $"(?{not}[A-Za-z0-9])" : c is (>= 'ァ' and <= 'ヺ') or 'ー' ? $"(?{not}[ァ-ヺー])" : "";
+    }
+
     /// <summary>検索に使う語と、アバター名を分ける。除くと何も残らない場合は、除かない。</summary>
     public SearchHint Split(string text)
     {
