@@ -562,6 +562,103 @@ public class ViewTests : AppTest
     }
 
     [Fact]
+    public Task 保存でカテゴリが切り替わったら左の欄の選択も合わせる()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            TreeViewItem Category(string name) => Row(window, d => d is CategoryItem c && c.Name == name);
+            async Task Save(string category)
+            {
+                main.Editor!.Category = category;
+                await main.Editor.SaveCommand.ExecuteAsync(null);
+                Assert.Null(main.Editor); // 保存できている
+                await Settle(window);
+            }
+
+            var folder = Directory.CreateDirectory(Path.Combine(Root, "src", "新しい衣装")).FullName;
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "a");
+            await Click(window, Center(window, Category("髪型")));
+            main.StartRegister([folder]);
+            await Save("衣装");
+            Assert.Equal(("新しい衣装", "衣装"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.Same(main.SelectedCategory, main.SelectedNode);
+            Assert.True(Category("衣装").IsSelected);
+
+            // 元のカテゴリを押すと戻れる
+            await Click(window, Center(window, Category("髪型")));
+            Assert.Equal("髪型", main.SelectedCategory.Name);
+            Assert.Empty(main.VisibleAssets);
+
+            // 編集でカテゴリを変えたとき
+            await Click(window, Center(window, Category("衣装")));
+            main.EditCommand.Execute(main.VisibleAssets.Single(a => a.Info.Title == "A衣装"));
+            await Save("髪型");
+            Assert.Equal(("A衣装", "髪型"), (main.SelectedAsset!.Info.Title, main.SelectedCategory.Name));
+            Assert.Same(main.SelectedCategory, main.SelectedNode);
+            Assert.True(Category("髪型").IsSelected);
+
+            // 「すべて」を選び、検索で隠れるとき
+            await Click(window, Center(window, Category("すべて")));
+            main.SearchText = "B衣装";
+            main.EditCommand.Execute(main.VisibleAssets.Single());
+            main.Editor!.Title = "C衣装";
+            await Save("衣装");
+            Assert.Equal(("C衣装", "衣装", ""), (main.SelectedAsset!.Info.Title, main.SelectedCategory.Name, main.SearchText));
+            Assert.True(Category("衣装").IsSelected);
+        });
+    }
+
+    [Theory]
+    [InlineData(0, false)] // 一覧の先頭のアセットは、読み直しても選ばれたまま残る
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public Task 左の欄でアセットを選んでいても_保存で切り替わったカテゴリを選ぶ(int index, bool isPinned)
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.SelectedCategory = main.Categories.Single(c => c.Name == "衣装");
+            var title = main.VisibleAssets[index].Info.Title;
+            if (isPinned) main.TogglePin(main.VisibleAssets[index]);
+            main.Categories.Single(c => c.Name == "衣装").IsExpanded = true;
+            await Settle(window);
+            await Click(window, Row(window, d => isPinned ? d is PinnedAsset p && p.Name == title : d is AssetItem a && a.Info.Title == title).TranslatePoint(new Point(60, 10), window)!.Value);
+            Assert.Equal(title, (main.SelectedNode as AssetItem ?? (main.SelectedNode as PinnedAsset)?.Asset)?.Info.Title);
+
+            var folder = Directory.CreateDirectory(Path.Combine(Root, "src", "新しい髪型")).FullName;
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "a");
+            main.StartRegister([folder]);
+            main.Editor!.Category = "髪型";
+            await main.Editor.SaveCommand.ExecuteAsync(null);
+            await Settle(window);
+            Assert.Equal(("新しい髪型", "髪型"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.Equal("髪型", (main.SelectedNode as CategoryItem)?.Name);
+            Assert.True(Row(window, d => d is CategoryItem { Name: "髪型" }).IsSelected);
+        });
+    }
+
+    [Fact]
+    public Task 同じカテゴリの中で検索に隠れるものを保存したら_左の欄でもそのアセットを選ぶ()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.SelectedNode = main.Categories.Single(c => c.Name == "衣装").Assets.Single(a => a.Info.Title == "A衣装");
+            main.SearchText = "A衣装";
+            var folder = Directory.CreateDirectory(Path.Combine(Root, "src", "新規")).FullName;
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "a");
+            main.StartRegister([folder]);
+            main.Editor!.Category = "衣装";
+            await main.Editor.SaveCommand.ExecuteAsync(null);
+            await Settle(window);
+            Assert.Equal("新規", main.SelectedAsset!.Info.Title);
+            Assert.Same(main.SelectedAsset, main.SelectedNode);
+        });
+    }
+
+    [Fact]
     public Task 一覧を読み直しても対応アバターの選択が見えたままになる()
     {
         RegisterAvatars();
