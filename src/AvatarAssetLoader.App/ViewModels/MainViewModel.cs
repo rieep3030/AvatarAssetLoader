@@ -34,6 +34,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _selectedAvatar = All;
     [ObservableProperty] private EditorViewModel? _editor;
     [ObservableProperty] private ManageViewModel? _manage;
+    [ObservableProperty] private CompatibleViewModel? _compatible;
     [ObservableProperty] private StorageViewModel? _storage;
 
     [ObservableProperty] private ResetViewModel? _reset;
@@ -62,13 +63,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Import.Queue.CollectionChanged += (_, _) => UpdateQueued();
         Update = new UpdateViewModel(new Updater(Path.Combine(dataFolder, "updates"), Updater.ReadBaseId(AppContext.BaseDirectory)), Path.Combine(dataFolder, "update.json"), App.Version,
             Updater.IsInstalled(AppContext.BaseDirectory), shell, log, () => HasDialog || Import.IsBusy || _pending.Count > 0, () => Settings is not null);
-        PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Storage) or nameof(Reset) or nameof(Settings) or nameof(DeleteTarget) or nameof(ExitQuestion)) Update.ShowWaiting(); };
+        PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Editor) or nameof(Manage) or nameof(Compatible) or nameof(Storage) or nameof(Reset) or nameof(Settings) or nameof(DeleteTarget) or nameof(ExitQuestion)) Update.ShowWaiting(); };
         Import.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Import.IsOpen) or nameof(Import.IsBusy)) Update.ShowWaiting(); };
         // 終了の確認を出している間に処理が終わったら、説明を今の状態に合わせる
         PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is not (nameof(Editor) or nameof(Storage))) return;
-            if ((e.PropertyName == nameof(Editor) ? (INotifyPropertyChanged?)Editor : Storage) is { } opened) opened.PropertyChanged += RefreshExitQuestion;
+            if (e.PropertyName is not (nameof(Editor) or nameof(Compatible) or nameof(Storage))) return;
+            if ((e.PropertyName == nameof(Editor) ? (INotifyPropertyChanged?)Editor : e.PropertyName == nameof(Compatible) ? Compatible : Storage) is { } opened) opened.PropertyChanged += RefreshExitQuestion;
             UpdateExitQuestion();
         };
         Import.PropertyChanged += RefreshExitQuestion;
@@ -109,7 +110,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // 閉じるときは知らせない。フェードの途中で文が変わるため
     partial void OnDeleteTargetChanged(AssetItem? value) { if (value is not null) OnPropertyChanged(nameof(DeleteExplanation)); }
 
-    private bool HasDialog => Editor is not null || Manage is not null || Storage is not null || Reset is not null || DeleteTarget is not null || Import.IsOpen || ExitQuestion.Length > 0 || _isExiting;
+    private bool HasDialog => Editor is not null || Manage is not null || Compatible is not null || Storage is not null || Reset is not null || DeleteTarget is not null || Import.IsOpen || ExitQuestion.Length > 0 || _isExiting;
 
     /// <summary>画面が出た後に呼ぶ。</summary>
     public Task StartUpdateAsync() => Update.StartAsync(_hadData);
@@ -499,7 +500,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void StartRegister(IEnumerable<string> paths)
     {
         // 保存場所を移している途中に登録すると、新しい場所へ移らない。アップデートでは、登録の途中でアプリが閉じる
-        if (Storage is not null || Reset is not null || Update.IsOpen || ExitQuestion.Length > 0 || _isExiting)
+        if (Compatible is not null || Storage is not null || Reset is not null || Update.IsOpen || ExitQuestion.Length > 0 || _isExiting)
         {
             Status = "開いている画面を閉じてから、もう一度お試しください。";
             return;
@@ -557,14 +558,36 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnEditorClosed(Guid? saved, string message)
     {
+        var avatar = saved is not null && Editor is { ShowAvatarName: true, SearchCompatible: true } editor ? editor.AvatarName.Trim() : null;
         Editor = null;
         if (saved is not null && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } old && _library.Files.Exists(old.Asset)) Import.RemoveMissing(_library.Files.GetRoot(old.Asset)); // 統合時の上書きで削除されたファイルをリストから外す
         if (saved is not null && !Run(() => Reload(saved))) message = Status;
         // 絞り込みで隠れていると、別のアセットを登録したものと取り違える
         else if (saved is not null && SelectedAsset?.Asset.Id != saved && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } hidden) Show(hidden);
+        if (avatar is not null) FindCompatible(avatar, message);
+        else ShowNext(message);
+    }
+
+    // 登録待ちがあれば次の登録画面を出し、終わった操作の結果を知らせる
+    private void ShowNext(string message)
+    {
         Status = "";
         NextPending(); // 次の画面を開くと知らせが消えるため、結果は後から出す
         if (message.Length > 0) Status = Status.Length > 0 ? $"{message}\n{Status}" : message;
+    }
+
+    /// <summary>アバターに対応する衣装と髪型を探す。</summary>
+    /// <param name="message">先に済んだ操作の結果。一緒に知らせる。</param>
+    public void FindCompatible(string avatar, string message = "")
+    {
+        Status = "";
+        var finder = new CompatibleViewModel(_library, _booth, BoothSettings.Load(_boothSettingsPath).Enabled, _log, avatar, result =>
+        {
+            Compatible = null;
+            Run(() => Reload(SelectedAsset?.Asset.Id));
+            ShowNext(message.Length > 0 ? $"{message}\n{result}" : result);
+        });
+        if (!Run(() => Compatible = finder.FindSaved() ? finder : null)) ShowNext($"{message}\n{Status}".Trim());
     }
 
     [RelayCommand] private void AskDelete() => DeleteTarget = SelectedAsset;
@@ -595,6 +618,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_isExiting) return false; // 後始末を待っている
         var reason =
             Editor is { IsBusy: true } ? "アセットの保存中です。終了すると保存を中止します。" :
+            Compatible is { IsBusy: true } ? "BOOTHで対応アセットを確認しています。終了すると確認を中止しますが、見つかった分は残ります。" :
+            Compatible is not null && _pending.Count > 0 ? $"終了すると、待機中の{_pending.Count}件の登録がキャンセルされます。" :
             Storage is { IsAskingDelete: true, IsBusy: true } ? "元のファイルを削除しています。終了すると、一部が残ることがあります。" :
             Storage is { IsAskingDelete: true } ? "保存場所を変更しました。このまま終了すると、元のファイルは残ります。" :
             Storage is { IsBusy: true } ? "ファイルを移動しています。終了すると移動を中止し、元の保存場所を引き続き使用します。" :
@@ -628,10 +653,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _pending.Clear();
         _log.Info("Exit requested while working.");
         if (Editor is { IsBusy: true }) Editor.CancelCommand.Execute(null);
+        if (Compatible is { IsBusy: true }) Compatible.CancelCommand.Execute(null);
         if (Storage is { IsBusy: true }) Storage.CancelCommand.Execute(null);
         if (Import.IsBusy) Import.CloseCommand.Execute(null);
         Status = "処理を中止しています…";
-        for (var i = 0; i < 200 && (Editor is { IsBusy: true } || Storage is { IsBusy: true } || Import.IsBusy); i++) await Task.Delay(50);
+        for (var i = 0; i < 200 && (Editor is { IsBusy: true } || Compatible is { IsBusy: true } || Storage is { IsBusy: true } || Import.IsBusy); i++) await Task.Delay(50);
         _shell.Exit();
     }
 
@@ -648,6 +674,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Storage is not null) return Execute(Storage.IsAskingDelete ? null : Storage.CancelCommand);
         if (Settings is not null) return Execute(Settings.CloseCommand);
         if (Manage is not null) return Execute(Manage.CancelCommand);
+        if (Compatible is not null) return Execute(Compatible.CancelCommand);
         return Editor is not null && Execute(Editor.CancelCommand);
     }
 
@@ -659,6 +686,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Import.IsOpen) return Execute(Import.InstallQuestion.Length > 0 ? null : Import.ImportCommand);
         if (DeleteTarget is not null || Storage is not null || Reset is not null || Settings is not null) return false;
         if (Manage is not null) return Execute(Manage.IsRename ? Manage.RenameCommand : null);
+        if (Compatible is not null) return Execute(Compatible.StartCommand);
         return Editor is not null && Execute(Editor.IsComparing ? Editor.ApplyChangesCommand : Editor.SaveCommand);
     }
 

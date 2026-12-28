@@ -407,6 +407,147 @@ public class RegisterTests : AppTest
         Assert.False(editor.CanSearchInBrowser);
     });
 
+    // ---- アバターに対応するアセット
+
+    private static string Page(int id, string name, string description = "", string category = "3D衣装") =>
+        $$"""{"id":{{id}},"name":"{{name}}","description":"{{description}}","shop":{"name":"店"},"category":{"name":"{{category}}"},"tags":[],"images":[]}""";
+
+    private async Task<Asset> Add(AssetLibrary library, string title, int? boothId = null, string category = "衣装", string? avatar = null) =>
+        (await library.RegisterAsync(Folder(title), StorageMode.Reference, new AssetInfo { Title = title, Category = category, BoothId = boothId, AvatarName = avatar, Avatars = avatar is null ? ["ほか"] : [] })).Asset;
+
+    private static string[] Compatible(AssetLibrary library, string avatar) => library.Store.GetAssets().Where(a => a.Info.Avatars.Contains(avatar)).Select(a => a.Info.Title).Order(StringComparer.Ordinal).ToArray();
+
+    [Fact]
+    public Task アバターに対応する衣装と髪型を_保存済みの情報で探してから残りだけBOOTHで確かめる() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        var requests = new List<string>();
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(request =>
+        {
+            var id = Path.GetFileNameWithoutExtension(request.RequestUri!.AbsolutePath);
+            requests.Add(id);
+            return Task.FromResult(id switch
+            {
+                "1" => Json(Page(1, "保存済み Manuka")),
+                "2" => Json(Page(2, "説明にだけある", "対応アバター: マヌカ、しなの")),
+                "3" => Json(Page(3, "対応なし", "しなの専用")),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+            });
+        }), TimeSpan.Zero);
+        await booth.GetItemAsync(1);
+        await Add(library, "本体", category: "アバター", avatar: "マヌカ");
+        await Add(library, "A", 1);
+        await Add(library, "B マヌカ用", category: "髪型");
+        await Add(library, "C", 2);
+        await Add(library, "D", 2); // 同じ商品は1回だけ確かめる
+        await Add(library, "E", 3);
+        await Add(library, "F", 4);
+        await Add(library, "ワールド", 5, "ワールド");
+        await Add(library, "IDなし");
+        requests.Clear();
+
+        var message = "";
+        var finder = new CompatibleViewModel(library, booth, true, Log, "マヌカ", m => message = m);
+        Assert.True(finder.FindSaved());
+        Assert.Equal(["A", "B マヌカ用"], Compatible(library, "マヌカ"));
+        Assert.Empty(requests); // 確かめるまで通信しない
+        Assert.Equal((2, 3), (finder.Found, finder.Total));
+        await finder.StartCommand.ExecuteAsync(null);
+        Assert.Equal(["2", "3", "4"], requests.Order());
+        Assert.Equal(["A", "B マヌカ用", "C", "D"], Compatible(library, "マヌカ"));
+        Assert.All(library.Store.GetAssets().Where(a => a.Info.Category != "アバター"), a => Assert.Contains("ほか", a.Info.Avatars)); // 元の対応アバターは残る
+        Assert.Contains("4件に「マヌカ」を追加", message);
+        Assert.Contains("1件は、BOOTHの商品ページが見つからない", message);
+        Assert.Null(booth.FindItem(2)); // 保存した内容は変えない
+
+        // 続けて別のアバターを探すときは、取得したものを使い回す
+        requests.Clear();
+        var next = new CompatibleViewModel(library, booth, true, Log, "しなの", _ => { });
+        Assert.True(next.FindSaved());
+        Assert.Equal(["C", "D", "E"], Compatible(library, "しなの"));
+        Assert.Equal(1, next.Total); // 商品ページのないFだけ
+        Assert.Empty(requests);
+    });
+
+    [Fact]
+    public Task 対応アセットの確認を中止しても_見つかった分は残る() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        var count = 0;
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(async request =>
+        {
+            if (++count == 1) return Json(Page(1, "コート", "マヌカ対応"));
+            await Task.Delay(Timeout.Infinite);
+            return null!;
+        }), TimeSpan.Zero);
+        for (var i = 1; i <= 4; i++) await Add(library, $"{i}", i);
+        var message = "";
+        var finder = new CompatibleViewModel(library, booth, true, Log, "マヌカ", m => message = m);
+        Assert.True(finder.FindSaved());
+        var run = finder.StartCommand.ExecuteAsync(null);
+        await WaitUntil(() => count == 2);
+        finder.CancelCommand.Execute(null);
+        await run;
+        Assert.Single(Compatible(library, "マヌカ"));
+        Assert.Contains("残りの3件は確認していません", message);
+        Assert.Contains("中止しました", message);
+    });
+
+    [Fact]
+    public Task 対応アセットの確認がエラーで止まったら_続きから再実行できる() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        var (isFailing, requests) = (true, new List<string>());
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(request =>
+        {
+            requests.Add(Path.GetFileNameWithoutExtension(request.RequestUri!.AbsolutePath));
+            return Task.FromResult(isFailing && requests.Count > 1 ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) : Json(Page(1, "コート", "マヌカ対応")));
+        }), TimeSpan.Zero);
+        for (var i = 1; i <= 3; i++) await Add(library, $"{i}", i);
+        var message = "";
+        var finder = new CompatibleViewModel(library, booth, true, Log, "マヌカ", m => message = m);
+        Assert.True(finder.FindSaved());
+        await finder.StartCommand.ExecuteAsync(null);
+        Assert.Equal(2, requests.Count); // 自動でやり直さない
+        Assert.Contains("一時的に制限", finder.Error);
+        Assert.Equal((true, false, 1, ""), (finder.IsStopped, finder.IsBusy, finder.Checked, message)); // 閉じずに待つ
+        Assert.Single(Compatible(library, "マヌカ"));
+
+        isFailing = false;
+        await finder.StartCommand.ExecuteAsync(null);
+        Assert.Equal(4, requests.Count); // 済んだものは取得し直さない
+        Assert.Equal(requests[1], requests[2]);
+        Assert.Equal(3, Compatible(library, "マヌカ").Length);
+        Assert.StartsWith("対応する衣装・髪型3件に", message);
+    });
+
+    [Fact]
+    public Task アバターを登録すると対応する衣装を探し_チェックを外せば探さない() => OnUi(async () =>
+    {
+        foreach (var title in new[] { "コート マヌカ用", "コート しなの用" })
+        {
+            Main.StartRegister([Folder(title)]);
+            await Save();
+        }
+        foreach (var (name, search) in new[] { ("マヌカ", true), ("しなの", false) })
+        {
+            Main.StartRegister([Folder(name), Folder(name + "の次")]);
+            Assert.True(Main.Editor!.SearchCompatible);
+            Main.Editor.SearchCompatible = search;
+            Main.Editor.AvatarName = name;
+            await Save("アバター");
+            Assert.Equal(name + "の次", Main.Editor!.Title); // 登録待ちは、探し終えてから出る
+            Assert.StartsWith("登録しました", Main.Status);
+            Assert.Equal(search, Main.Status.Contains("衣装・髪型1件に"));
+            Main.Editor.CancelCommand.Execute(null);
+        }
+        Assert.Equal(["マヌカ"], Main.VisibleAssets.Single(a => a.Info.Title == "コート マヌカ用").Info.Avatars);
+        Assert.Empty(Main.VisibleAssets.Single(a => a.Info.Title == "コート しなの用").Info.Avatars);
+        Main.FindCompatible("しなの"); // 後から探す
+        Assert.Equal(["しなの"], Main.VisibleAssets.Single(a => a.Info.Title == "コート しなの用").Info.Avatars);
+        Assert.Null(Main.Compatible);
+    });
+
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler

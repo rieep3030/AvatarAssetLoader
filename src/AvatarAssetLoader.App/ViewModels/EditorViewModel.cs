@@ -141,6 +141,9 @@ public sealed partial class EditorViewModel : ObservableObject
 
     [ObservableProperty] private bool _isSeparate;
 
+    /// <summary>アバターを保存した後に、対応する衣装と髪型を探すか。</summary>
+    [ObservableProperty] private bool _searchCompatible;
+
     /// <summary>上書きの確認画面を表示しているかどうか。</summary>
     [ObservableProperty] private bool _isAskingOverwrite;
     [ObservableProperty] private IReadOnlyList<string> _overwriteFiles = [];
@@ -161,6 +164,7 @@ public sealed partial class EditorViewModel : ObservableObject
         (_library, _shell, _log, _editing, _closed) = (library, shell, log, editing, closed);
         (_booth, _addPending, _clearPending) = (booth, addPending, clearPending);
         UseBooth = BoothSettings.Load(boothSettingsPath).Enabled;
+        SearchCompatible = editing is null;
         _existing = library.Store.GetAssets();
         _names = new AvatarNames(library.Store.GetAvatars().Select(a => (a.Name, _existing.FirstOrDefault(e => e.Id == a.AssetId)?.Info.Title)));
         Categories = [.. library.Store.GetCategories()];
@@ -209,6 +213,7 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool ShowStorage => IsNew && CanReference && !IsMerging;
     public bool IsAvatar => Category == LibraryStore.AvatarCategory;
     public bool ShowAvatarName => IsAvatar && !IsMerging;
+    public string SearchCompatibleLabel => $"{(IsNew ? "登録" : "保存")}後に、対応する衣装・髪型を探す";
     public bool ShowAvatars => IsMerging ? MergeTarget!.Info.Category != LibraryStore.AvatarCategory : !IsAvatar;
 
     public bool CanMerge => MergeTargets.Count > 0;
