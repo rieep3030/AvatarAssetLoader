@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 
 namespace AvatarAssetLoader.ViewModels;
 
-/// <summary>アバターに対応する衣装と髪型を探し、見つかったものの対応アバターに追加する。</summary>
+/// <summary>アバターに対応する衣装と髪型を探し、それぞれの「対応アバター」に対象のアバターを追加する。</summary>
 public sealed partial class CompatibleViewModel : ObservableObject
 {
     private readonly AssetLibrary _library;
@@ -16,17 +16,17 @@ public sealed partial class CompatibleViewModel : ObservableObject
     private readonly string _avatar;
     private readonly Action<string> _closed;
     private readonly AvatarNames _names;
-    private readonly List<(int BoothId, List<Asset> Assets)> _rest = []; // BOOTHで確かめるもの。同じ商品は1回で済ませる
+    private readonly List<(int BoothId, List<Asset> Assets)> _rest = []; // BOOTHで確認するアセットを商品IDごとにまとめる
     private readonly bool _useBooth;
     private CancellationTokenSource? _running;
-    private int _missing; // 商品ページがなくなっていた商品の数
+    private int _missing; // 商品ページが見つからなかった件数
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAsking))]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
     private bool _isBusy;
 
-    /// <summary>エラーで止まった理由。止まっていなければ空。</summary>
+    /// <summary>確認を停止した原因を示すエラーメッセージ。エラーがなければ空文字列。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAsking), nameof(IsStopped), nameof(Progress))]
     private string _error = "";
@@ -39,7 +39,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Progress), nameof(FoundText))]
     private int _found;
 
-    /// <param name="closed">閉じるときに、利用者に伝える文を渡して呼ぶ。</param>
+    /// <param name="closed">画面を閉じるときに検索結果のメッセージを受け取るコールバック。</param>
     public CompatibleViewModel(AssetLibrary library, BoothClient booth, bool useBooth, AppLog log, string avatar, Action<string> closed)
     {
         (_library, _booth, _useBooth, _log, _avatar, _closed) = (library, booth, useBooth, log, avatar, closed);
@@ -47,18 +47,18 @@ public sealed partial class CompatibleViewModel : ObservableObject
         _names = new AvatarNames(library.Store.GetAvatars().Select(a => (a.Name, assets.FirstOrDefault(e => e.Id == a.AssetId)?.Info.Title)));
     }
 
-    public string Heading => $"「{_avatar}」に対応するアセットを探す";
-    public string FoundText => Found > 0 ? $"保存済みの商品情報から{Found}件見つかり、対応アバターに追加しました。" : "保存済みの商品情報からは見つかりませんでした。";
-    public string RestText => $"残りの{Total}件は、BOOTHの商品ページで確認できます。";
-    public string TimeText => $"サーバーに負荷をかけないよう、1秒以上の間隔を空けて1件ずつ確認します（目安: {(Total <= 40 ? "1分以内" : $"約{Math.Ceiling(Total * 1.5 / 60)}分")}）。途中で中止しても、見つかった分は残ります。";
-    public string Progress => $"{(IsStopped ? "確認を停止しました。" : "BOOTHで確認しています…")} {Checked} / {Total}件（見つかったアセット: {Found}件）";
+    public string Heading => $"「{_avatar}」に対応する衣装・髪型を探す";
+    public string FoundText => Found > 0 ? $"登録済みの情報から、対応する衣装・髪型が{Found}件見つかりました。それぞれの「対応アバター」にこのアバターを追加しました。" : "登録済みの情報からは、対応する衣装・髪型が見つかりませんでした。";
+    public string RestText => $"残りの{Total}件は、BOOTHの商品ページで対応状況を確認できます。";
+    public string TimeText => $"サーバーの負荷を抑えるため、1秒以上の間隔を空けて1件ずつ確認します（所要時間の目安：{(Total <= 40 ? "1分以内" : $"約{Math.Ceiling(Total * 1.5 / 60)}分")}）。途中で中止しても、それまでに追加した情報は残ります。";
+    public string Progress => $"{(IsStopped ? "確認を停止しました。" : "BOOTHで確認しています…")} {Checked} / {Total}件（見つかった衣装・髪型：{Found}件）";
     public int Total => _rest.Count;
     public bool IsStopped => Error.Length > 0;
     public bool IsAsking => !IsBusy && !IsStopped;
     private bool CanStart => !IsBusy;
 
-    /// <summary>保存済みの情報だけで探す。BOOTHで確かめるものがなければ、結果を伝えて終わる。</summary>
-    /// <returns>BOOTHで確かめるかどうかを、利用者に聞く必要があるか。</returns>
+    /// <summary>アセット名、タグ、取得済みの商品情報から探す。BOOTHで追加の確認を行わない場合は、結果を通知する。</summary>
+    /// <returns>BOOTHでの確認を利用者に提案する場合はtrue。</returns>
     public bool FindSaved()
     {
         var rest = new Dictionary<int, List<Asset>>();
@@ -69,7 +69,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
             if (asset.Info.Avatars.Contains(_avatar, StringComparer.OrdinalIgnoreCase)) continue;
             // 利用者が付けた名前とタグからも探す
             if (IsCompatible(new BoothItem(0, asset.Info.Title, "", "", asset.Info.Tags, null)) || (saved is not null && IsCompatible(saved))) Add(asset);
-            // このアプリを開いてから取得した商品は、商品説明まで確かめてある
+            // アプリの起動後に取得した商品は、商品説明も確認済み
             else if (asset.Info.BoothId is { } boothId && _booth.FindFetched(boothId) is null)
             {
                 if (!rest.TryGetValue(boothId, out var same)) rest[boothId] = same = [];
@@ -79,7 +79,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
         _rest.AddRange(rest.Select(r => (r.Key, r.Value)));
         _log.Info($"Compatible assets searched. avatar=\"{_avatar}\" found={Found} rest={Total}");
         if (Total > 0 && _useBooth) return true;
-        Close(Total > 0 ? $"BOOTHからの取得がオフのため、{Total}件は商品ページを確認していません。" : null);
+        Close(Total > 0 ? $"「BOOTHから商品情報を取得する」がオフのため、商品ページ{Total}件は未確認です。" : null);
         return false;
     }
 
@@ -93,7 +93,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
         Found++;
     }
 
-    /// <summary>BOOTHで確かめる。エラーで止まった後は、続きから行う。</summary>
+    /// <summary>BOOTHで対応状況を確認する。エラー後に再実行すると、未確認の商品から再開する。</summary>
     [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task Start()
     {
@@ -109,7 +109,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
                 {
                     if (IsCompatible(_booth.FindFetched(id) ?? await _booth.FetchItemAsync(id, cts.Token, isCheck: true)))
                     {
-                        // 途中で保存できなくても、再実行で同じアセットに二度追加しない
+                        // 保存に成功したアセットを順に除外し、再実行時の重複追加を防ぐ
                         for (; assets.Count > 0; assets.RemoveAt(0)) Add(assets[0]);
                     }
                 }
@@ -126,7 +126,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is BoothException or LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
-            // つながらないときに続けると、失敗する通信を繰り返すことになる。続けるかどうかは利用者が決める
+            // 通信に失敗した場合に備え、自動で再試行せずに利用者の操作を待つ
             _log.Error("Compatible asset search stopped.", ex);
             Error = ex.Message;
             IsBusy = false;
@@ -134,7 +134,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
         }
         finally
         {
-            _running = null; // 閉じるまでの間に確認の画面へ戻って見えないよう、IsBusyは戻さない
+            _running = null; // 閉じる直前に確認画面が再表示されないよう、ここではIsBusyを変更しない
         }
         _log.Info($"Compatible assets checked on BOOTH. avatar=\"{_avatar}\" found={Found} checked={Checked} total={Total} missing={_missing}");
         Close(note);
@@ -144,13 +144,13 @@ public sealed partial class CompatibleViewModel : ObservableObject
     private void Cancel()
     {
         if (IsBusy) _running?.Cancel();
-        else Close($"残りの{Total - Checked}件は、BOOTHの商品ページを確認していません。");
+        else Close($"BOOTHで未確認の商品が残り{Total - Checked}件あります。");
     }
 
     private void Close(string? note)
     {
-        var lines = new List<string> { Found > 0 ? $"対応する衣装・髪型{Found}件に「{_avatar}」を追加しました！" : $"「{_avatar}」に対応する衣装・髪型は見つかりませんでした。" };
-        if (_missing > 0) lines.Add($"{_missing}件は、BOOTHの商品ページが見つからないため確認できませんでした。");
+        var lines = new List<string> { Found > 0 ? $"衣装・髪型{Found}件の「対応アバター」に「{_avatar}」を追加しました。" : $"「{_avatar}」に対応する衣装・髪型は見つかりませんでした。" };
+        if (_missing > 0) lines.Add($"{_missing}件は、BOOTHの商品ページが見つからなかったため確認できませんでした。");
         if (note is not null) lines.Add(note);
         _closed(string.Join("\n", lines));
     }

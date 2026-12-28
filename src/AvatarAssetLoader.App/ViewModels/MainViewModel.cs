@@ -568,7 +568,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else ShowNext(message);
     }
 
-    // 登録待ちがあれば次の登録画面を出し、終わった操作の結果を知らせる
+    // 登録待ちのアセットがあれば次の登録画面を開き、直前の操作の結果を表示する
     private void ShowNext(string message)
     {
         Status = "";
@@ -577,7 +577,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>アバターに対応する衣装と髪型を探す。</summary>
-    /// <param name="message">先に済んだ操作の結果。一緒に知らせる。</param>
+    /// <param name="message">検索結果とともに表示する直前の操作の結果。</param>
     public void FindCompatible(string avatar, string message = "")
     {
         Status = "";
@@ -618,7 +618,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_isExiting) return false; // 後始末を待っている
         var reason =
             Editor is { IsBusy: true } ? "アセットの保存中です。終了すると保存を中止します。" :
-            Compatible is { IsBusy: true } ? "BOOTHで対応アセットを確認しています。終了すると確認を中止しますが、見つかった分は残ります。" :
+            Compatible is { IsBusy: true } ? "BOOTHで衣装・髪型の対応状況を確認しています。アプリを終了すると確認は中止されますが、それまでに追加した情報は残ります。" :
             Compatible is not null && _pending.Count > 0 ? $"終了すると、待機中の{_pending.Count}件の登録がキャンセルされます。" :
             Storage is { IsAskingDelete: true, IsBusy: true } ? "元のファイルを削除しています。終了すると、一部が残ることがあります。" :
             Storage is { IsAskingDelete: true } ? "保存場所を変更しました。このまま終了すると、元のファイルは残ります。" :

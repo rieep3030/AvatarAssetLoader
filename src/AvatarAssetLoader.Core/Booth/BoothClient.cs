@@ -44,7 +44,7 @@ public sealed partial class BoothClient : IDisposable
     /// <summary>画像の取得の前に空ける間隔。</summary>
     public static readonly TimeSpan DefaultImageInterval = TimeSpan.FromSeconds(1);
 
-    /// <summary>対応アセットをまとめて確認するときの、商品情報の間隔。</summary>
+    /// <summary>対応状況を確認するときの商品情報の取得間隔。</summary>
     public static readonly TimeSpan DefaultCheckInterval = TimeSpan.FromSeconds(1);
 
     public const int MaxCandidates = 5;
@@ -174,11 +174,11 @@ public sealed partial class BoothClient : IDisposable
     /// <summary>保存済みの商品情報。なければnull。</summary>
     public BoothItem? FindItem(int id) => ReadSaved(id);
 
-    /// <summary>このアプリを開いてからBOOTHで取得した商品情報。商品説明も含む。なければnull。</summary>
+    /// <summary>アプリの起動後にBOOTHから取得した商品情報。商品説明を含む。未取得の場合はnull。</summary>
     public BoothItem? FindFetched(int id) => _fetched.GetValueOrDefault(id);
 
     /// <summary>保存済みでも、BOOTHの今の内容を取得する。保存はしない。</summary>
-    /// <param name="isCheck">対応アセットの確認か。短い間隔で取得する。</param>
+    /// <param name="isCheck">対応状況の確認時はtrueを指定し、通常より短い間隔で商品情報を取得する。</param>
     public async Task<BoothItem> FetchItemAsync(int id, CancellationToken ct = default, bool isCheck = false)
     {
         await _gate.WaitAsync(ct);

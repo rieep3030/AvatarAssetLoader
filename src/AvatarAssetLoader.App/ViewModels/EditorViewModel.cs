@@ -141,7 +141,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
     [ObservableProperty] private bool _isSeparate;
 
-    /// <summary>アバターを保存した後に、対応する衣装と髪型を探すか。</summary>
+    /// <summary>アバターの保存後に対応する衣装と髪型を探すかどうか。</summary>
     [ObservableProperty] private bool _searchCompatible;
 
     /// <summary>上書きの確認画面を表示しているかどうか。</summary>
@@ -213,7 +213,7 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool ShowStorage => IsNew && CanReference && !IsMerging;
     public bool IsAvatar => Category == LibraryStore.AvatarCategory;
     public bool ShowAvatarName => IsAvatar && !IsMerging;
-    public string SearchCompatibleLabel => $"{(IsNew ? "登録" : "保存")}後に、対応する衣装・髪型を探す";
+    public string SearchCompatibleLabel => $"{(IsNew ? "登録" : "保存")}後に対応する衣装・髪型を探す";
     public bool ShowAvatars => IsMerging ? MergeTarget!.Info.Category != LibraryStore.AvatarCategory : !IsAvatar;
 
     public bool CanMerge => MergeTargets.Count > 0;

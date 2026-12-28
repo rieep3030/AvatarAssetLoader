@@ -439,7 +439,7 @@ public class RegisterTests : AppTest
         await Add(library, "A", 1);
         await Add(library, "B マヌカ用", category: "髪型");
         await Add(library, "C", 2);
-        await Add(library, "D", 2); // 同じ商品は1回だけ確かめる
+        await Add(library, "D", 2); // 同じ商品は1回だけ確認する
         await Add(library, "E", 3);
         await Add(library, "F", 4);
         await Add(library, "ワールド", 5, "ワールド");
@@ -450,17 +450,17 @@ public class RegisterTests : AppTest
         var finder = new CompatibleViewModel(library, booth, true, Log, "マヌカ", m => message = m);
         Assert.True(finder.FindSaved());
         Assert.Equal(["A", "B マヌカ用"], Compatible(library, "マヌカ"));
-        Assert.Empty(requests); // 確かめるまで通信しない
+        Assert.Empty(requests); // 利用者が確認を開始するまで通信しない
         Assert.Equal((2, 3), (finder.Found, finder.Total));
         await finder.StartCommand.ExecuteAsync(null);
         Assert.Equal(["2", "3", "4"], requests.Order());
         Assert.Equal(["A", "B マヌカ用", "C", "D"], Compatible(library, "マヌカ"));
         Assert.All(library.Store.GetAssets().Where(a => a.Info.Category != "アバター"), a => Assert.Contains("ほか", a.Info.Avatars)); // 元の対応アバターは残る
-        Assert.Contains("4件に「マヌカ」を追加", message);
-        Assert.Contains("1件は、BOOTHの商品ページが見つからない", message);
+        Assert.Contains("4件の「対応アバター」に「マヌカ」を追加", message);
+        Assert.Contains("1件は、BOOTHの商品ページが見つからなかった", message);
         Assert.Null(booth.FindItem(2)); // 保存した内容は変えない
 
-        // 続けて別のアバターを探すときは、取得したものを使い回す
+        // 別のアバターの対応状況を調べるときは、取得済みの商品情報を再利用する
         requests.Clear();
         var next = new CompatibleViewModel(library, booth, true, Log, "しなの", _ => { });
         Assert.True(next.FindSaved());
@@ -515,10 +515,10 @@ public class RegisterTests : AppTest
 
         isFailing = false;
         await finder.StartCommand.ExecuteAsync(null);
-        Assert.Equal(4, requests.Count); // 済んだものは取得し直さない
+        Assert.Equal(4, requests.Count); // 確認済みの商品情報は再取得しない
         Assert.Equal(requests[1], requests[2]);
         Assert.Equal(3, Compatible(library, "マヌカ").Length);
-        Assert.StartsWith("対応する衣装・髪型3件に", message);
+        Assert.StartsWith("衣装・髪型3件の「対応アバター」に", message);
     });
 
     [Fact]
@@ -536,9 +536,9 @@ public class RegisterTests : AppTest
             Main.Editor.SearchCompatible = search;
             Main.Editor.AvatarName = name;
             await Save("アバター");
-            Assert.Equal(name + "の次", Main.Editor!.Title); // 登録待ちは、探し終えてから出る
+            Assert.Equal(name + "の次", Main.Editor!.Title); // 検索が終わると次の登録画面が開く
             Assert.StartsWith("登録しました", Main.Status);
-            Assert.Equal(search, Main.Status.Contains("衣装・髪型1件に"));
+            Assert.Equal(search, Main.Status.Contains("衣装・髪型1件の「対応アバター」に"));
             Main.Editor.CancelCommand.Execute(null);
         }
         Assert.Equal(["マヌカ"], Main.VisibleAssets.Single(a => a.Info.Title == "コート マヌカ用").Info.Avatars);
