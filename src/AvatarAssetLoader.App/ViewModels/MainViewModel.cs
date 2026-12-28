@@ -191,11 +191,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else if ((value as AssetItem ?? (value as PinnedAsset)?.Asset) is { } asset && (asset != SelectedAsset || SelectedCategory?.Name != asset.Info.Category)) Show(asset);
     }
 
-    /// <summary>左の欄で選んだアセットを、一覧でも選ぶ。検索や対応アバターの条件で隠れていれば、条件を外す。</summary>
+    /// <summary>左の欄で選んだアセットや、保存したアセットを、一覧でも選ぶ。検索や対応アバターの条件で隠れていれば、条件を外す。</summary>
     private void Show(AssetItem asset)
     {
         _reloading = true;
-        SelectedCategory = Categories.First(c => c.Name == asset.Info.Category);
+        var category = Categories.First(c => c.Name == asset.Info.Category);
+        // 保存でカテゴリが切り替わるときは、左の欄に前の選択が残っている
+        if (category != SelectedCategory && (SelectedNode as AssetItem ?? (SelectedNode as PinnedAsset)?.Asset) != asset) SelectedNode = category;
+        SelectedCategory = category;
         if (!IsMatch(asset))
         {
             SearchText = "";
