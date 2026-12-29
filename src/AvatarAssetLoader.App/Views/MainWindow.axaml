@@ -149,10 +149,7 @@
             <TreeView.DataTemplates>
               <TreeDataTemplate DataType="vm:CategoryItem" ItemsSource="{Binding Assets}">
                 <DockPanel Margin="0,0,6,0">
-                  <Panel DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <TextBlock Classes="muted" Text="{Binding Count}" IsVisible="{Binding !IsDragging}" />
-                    <Path Data="{StaticResource Icon.menu}" Fill="{DynamicResource Ink}" Width="14" Height="9" Stretch="Uniform" VerticalAlignment="Center" IsVisible="{Binding IsDragging}" />
-                  </Panel>
+                  <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Count}" VerticalAlignment="Center" />
                   <Path DockPanel.Dock="Left" Classes="pin" IsVisible="{Binding IsPinned}" />
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
