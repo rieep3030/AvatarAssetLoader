@@ -26,14 +26,14 @@
           <SolidColorBrush x:Key="DangerLine">#D98A84</SolidColorBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="Base">#171C1C</SolidColorBrush>
-          <SolidColorBrush x:Key="Surface">#202727</SolidColorBrush>
-          <SolidColorBrush x:Key="Line">#354040</SolidColorBrush>
-          <SolidColorBrush x:Key="Ink">#E8EEEE</SolidColorBrush>
-          <SolidColorBrush x:Key="Muted">#A0AFAF</SolidColorBrush>
-          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#A0AFAF</SolidColorBrush>
-          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#A0AFAF</SolidColorBrush>
-          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#A0AFAF</SolidColorBrush>
+          <SolidColorBrush x:Key="Base">#171717</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#202020</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#383838</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#EDEDED</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#A8A8A8</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#A8A8A8</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#A8A8A8</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#A8A8A8</SolidColorBrush>
           <SolidColorBrush x:Key="Warn">#FFC375</SolidColorBrush>
           <SolidColorBrush x:Key="WarnBack">#3B2C17</SolidColorBrush>
           <SolidColorBrush x:Key="Danger">#FF8A80</SolidColorBrush>
