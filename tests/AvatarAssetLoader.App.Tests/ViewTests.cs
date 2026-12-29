@@ -571,6 +571,39 @@ public class ViewTests : AppTest
         });
     }
 
+    [Theory]
+    [InlineData(MouseButton.Right)]
+    [InlineData(MouseButton.Middle)]
+    [InlineData(MouseButton.XButton1)]
+    public Task 並べ替えでつかんだまま別のボタンを押すと_元の順番に戻す(MouseButton button)
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var row = Row(window, d => d is CategoryItem { Name: "衣装" });
+            var item = (CategoryItem)row.DataContext!;
+            var arrow = Center(window, row.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First());
+            var before = main.Categories.Select(c => c.Name).ToList();
+            foreach (var y in new[] { 40, 0 }) // 動かしたときと、矢印を動かさずに押したとき
+            {
+                var at = arrow + new Point(0, y);
+                window.MouseMove(arrow);
+                window.MouseDown(arrow, MouseButton.Left);
+                await Task.Delay(300);
+                Assert.True(item.IsDragging);
+                window.MouseMove(at);
+                window.MouseDown(at, button, RawInputModifiers.LeftMouseButton);
+                Assert.False(item.IsDragging);
+                window.MouseUp(at, button, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(at, MouseButton.Left);
+                await Settle(window);
+                Assert.Equal(before, main.Categories.Select(c => c.Name));
+                Assert.False(item.IsExpanded);
+                Assert.False(((MenuFlyout)window.Resources["ManageMenu"]!).IsOpen);
+            }
+        });
+    }
+
     [Fact]
     public Task 開閉の矢印は_行の左端から名前の手前まで押せる()
     {

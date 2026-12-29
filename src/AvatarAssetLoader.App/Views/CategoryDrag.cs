@@ -58,7 +58,7 @@ public sealed class CategoryDrag
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (IsDragging) { Cancel(); return; } // つかんだまま別のボタンを押した
+        if (IsDragging) { Cancel(); return; } // 放した知らせが届かないまま、また押された
         Reset();
         if (e.Pointer.Type != PointerType.Mouse || !e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed) return;
         if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is not ITopNode node || node is CategoryItem { Name: LibraryStore.All }) return;
@@ -73,6 +73,13 @@ public sealed class CategoryDrag
     private void OnMoved(object? sender, PointerEventArgs e)
     {
         if (_item is null) return;
+        // 左を押したまま別のボタンを押すと、押した知らせ（PointerPressed）ではなく、動いた知らせとしてここに届く
+        var buttons = e.GetCurrentPoint(_list).Properties;
+        if (buttons.IsRightButtonPressed || buttons.IsMiddleButtonPressed || buttons.IsXButton1Pressed || buttons.IsXButton2Pressed)
+        {
+            if (!Cancel()) Reset();
+            return;
+        }
         _position = e.GetPosition(_list);
         _moved |= Point.Distance(_position, _start) > Slack;
         if (IsDragging) MoveToPointer();
