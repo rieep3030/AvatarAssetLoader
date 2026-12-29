@@ -20,7 +20,7 @@ public sealed class CategoryDrag
     private const double Edge = 16; // 一覧の端からこの距離に入ると、一覧を送る
 
     private readonly TreeView _list;
-    private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _scroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private CategoryItem? _item;
     private IPointer? _pointer;
@@ -125,6 +125,7 @@ public sealed class CategoryDrag
 
     private void ScrollAtEdge()
     {
+        if (Point.Distance(_position, _start) <= Slack) return; // 長めのクリックだけで一覧が動き、順番が変わらないようにする
         if (_list.FindDescendantOfType<ScrollViewer>() is not { } viewer) return;
         var step = _position.Y < Edge ? -8 : _position.Y > _list.Bounds.Height - Edge ? 8 : 0;
         if (step == 0) return;
