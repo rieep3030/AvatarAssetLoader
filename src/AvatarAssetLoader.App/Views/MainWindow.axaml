@@ -52,6 +52,10 @@
       <Setter Property="Stretch" Value="Uniform" />
       <Setter Property="Margin" Value="0,0,6,0" />
     </Style>
+    <!-- アセットの行には開閉の矢印がないため、その場所に置く。名前は、ほかの行とそろう -->
+    <Style Selector="Path.pin.asset">
+      <Setter Property="Margin" Value="-23,0,14,0" />
+    </Style>
     <Style Selector="Path.menuIcon">
       <Setter Property="Fill" Value="{DynamicResource Ink}" />
       <Setter Property="Stretch" Value="Uniform" />
@@ -160,13 +164,13 @@
               <!-- いつも見える行なので、長い名前で欄が横に伸び、件数が隠れないようにする -->
               <DataTemplate DataType="vm:PinnedAsset">
                 <DockPanel HorizontalAlignment="Left" MaxWidth="{Binding $parent[TreeView].Bounds.Width, Converter={x:Static v:MainWindow.TopRowWidth}}">
-                  <Path DockPanel.Dock="Left" Classes="pin" />
+                  <Path DockPanel.Dock="Left" Classes="pin asset" />
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
                 </DockPanel>
               </DataTemplate>
               <DataTemplate DataType="vm:AssetItem">
                 <DockPanel>
-                  <Path DockPanel.Dock="Left" Classes="pin" IsVisible="{Binding IsPinned}" />
+                  <Path DockPanel.Dock="Left" Classes="pin asset" IsVisible="{Binding IsPinned}" />
                   <TextBlock Text="{Binding Info.Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Info.Title}" VerticalAlignment="Center" />
                 </DockPanel>
               </DataTemplate>

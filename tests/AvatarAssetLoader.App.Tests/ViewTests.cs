@@ -535,6 +535,29 @@ public class ViewTests : AppTest
     }
 
     [Fact]
+    public Task ピン止めの印は開閉の矢印とそろい_名前はほかの行とそろう()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "A衣装"));
+            main.Categories.Single(c => c.Name == "衣装").IsExpanded = true;
+            await Settle(window);
+            double Name(TreeViewItem row, string text) => row.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text).TranslatePoint(default, window)!.Value.X;
+            double Middle(Visual v) => Center(window, v).X;
+            Visual Pin(TreeViewItem row) => row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().First(p => p.Classes.Contains("pin"));
+
+            var category = Row(window, d => d is CategoryItem { Name: "衣装" });
+            var arrow = category.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First();
+            var top = Row(window, d => d is PinnedAsset);
+            Assert.Equal(Middle(arrow), Middle(Pin(top)), 1.0);
+            Assert.Equal(Name(category, "衣装"), Name(top, "A衣装"), 0.6);
+            var inside = Row(window, d => d is AssetItem { Info.Title: "A衣装" });
+            Assert.Equal(Name(Row(window, d => d is AssetItem { Info.Title: "B衣装" }), "B衣装"), Name(inside, "A衣装"), 0.6);
+        });
+    }
+
+    [Fact]
     public Task すべてとピン止めと残りの間に横線を引く()
     {
         RegisterAvatars();
