@@ -429,8 +429,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Run(() => Reload(null, category, avatar, expand))) Status = message;
     }
 
-    /// <summary>ピン止めができる項目か。「すべて」はいつも先頭に置く。</summary>
-    public static bool CanPin(object? item) => item is CategoryItem { Name: not All } or AvatarItem { Name: not All } or AssetItem;
+    /// <summary>ピン止めができる項目か。カテゴリは、利用者が追加したものだけ。</summary>
+    public static bool CanPin(object? item) => item switch
+    {
+        CategoryItem c => c.Name != All && LibraryStore.CanPinCategory(c.Name),
+        AvatarItem a => a.Name != All,
+        _ => item is AssetItem,
+    };
 
     public void TogglePin(object item)
     {

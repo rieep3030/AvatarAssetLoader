@@ -284,7 +284,7 @@ public partial class MainWindow : Window, IShell
         if (_categoryDrag.IsDragging || DataContext is not MainViewModel vm) return;
         var item = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem);
         var target = item?.DataContext is PinnedAsset pinned ? pinned.Asset : item?.DataContext;
-        if (item is null ? sender != CategoryTree : !MainViewModel.CanPin(target)) return;
+        if (item is null ? sender != CategoryTree : !MainViewModel.CanPin(target) && !MainViewModel.CanManage(target)) return;
         _menuTarget = target;
         _focusBeforeMenu = FocusManager?.GetFocusedElement() as Control;
         var menu = (MenuFlyout)Resources[item is null ? "NewCategoryMenu" : target is AssetItem ? "AssetMenu" : "ManageMenu"]!;
@@ -300,6 +300,7 @@ public partial class MainWindow : Window, IShell
     {
         var items = menu.Items.OfType<MenuItem>().ToList();
         var isPinned = _menuTarget is CategoryItem { IsPinned: true } or AvatarItem { IsPinned: true } or AssetItem { IsPinned: true };
+        items[0].IsVisible = MainViewModel.CanPin(_menuTarget);
         items[0].Header = isPinned ? "ピン止めを外す" : "ピン止め";
         ((Avalonia.Controls.Shapes.Path)items[0].Icon!).Data = (Geometry)this.FindResource(isPinned ? "Icon.keep_off" : "Icon.keep")!;
         if (_menuTarget is AssetItem asset)
