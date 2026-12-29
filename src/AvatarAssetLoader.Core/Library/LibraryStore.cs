@@ -10,6 +10,9 @@ public sealed class LibraryStore : IDisposable
 
     /// <summary>一覧の先頭に置く、絞り込まないときの項目。カテゴリとアバターの名前には使えない。</summary>
     public const string All = "すべて";
+
+    // 最初からあるカテゴリ
+    private static readonly string[] DefaultCategories = [AvatarCategory, "衣装", "髪型", "アクセサリー", "ギミック", "テクスチャ", "ワールド", "その他"];
     private const int SchemaVersion = 3;
 
     private readonly SqliteConnection _db;
@@ -23,6 +26,7 @@ public sealed class LibraryStore : IDisposable
             _db.Open();
             Prepare(filePath);
             FixReservedNames();
+            UnpinDefaultCategories();
         }
         catch
         {
@@ -65,6 +69,15 @@ public sealed class LibraryStore : IDisposable
         static string FreeName(IReadOnlyList<string> used) => Enumerable.Range(2, used.Count + 1).Select(i => $"{All} ({i})").First(n => !used.Contains(n));
     }
 
+    // v1.2.0-rc.1までは、最初からあるカテゴリもピン止めできた
+    private void UnpinDefaultCategories()
+    {
+        foreach (var name in GetCategoryDetails().Where(c => c.IsPinned && !CanPinCategory(c.Name)).Select(c => c.Name)) PinCategory(name, false);
+    }
+
+    /// <summary>ピン止めできるカテゴリか。最初からあるものは除く。追加したかの記録はないため、名前で見分ける。</summary>
+    public static bool CanPinCategory(string name) => !DefaultCategories.Contains(name);
+
     private static void CheckName(string name)
     {
         if (name.Length == 0) throw new LibraryException("新しい名前を入力してください。");
@@ -94,7 +107,7 @@ public sealed class LibraryStore : IDisposable
             CREATE TABLE asset_tags (
                 asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY (asset_id, tag));
             """, transaction).ExecuteNonQuery();
-        foreach (var name in new[] { AvatarCategory, "衣装", "髪型", "アクセサリー", "ギミック", "テクスチャ", "ワールド", "その他" })
+        foreach (var name in DefaultCategories)
             Command("INSERT INTO categories SELECT $name, COUNT(*) + 1 FROM categories", transaction, ("$name", name)).ExecuteNonQuery();
     }
 
@@ -131,7 +144,7 @@ public sealed class LibraryStore : IDisposable
                 AvatarName = self.GetValueOrDefault(id),
             },
             Enum.Parse<StorageMode>(r.GetString(5)), r.IsDBNull(6) ? null : r.GetString(6),
-            DateTime.Parse(r.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind), r.GetBoolean(9));
+            DateTime.Parse(r.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind), r.GetInt32(9));
         });
     }
 
@@ -161,8 +174,18 @@ public sealed class LibraryStore : IDisposable
     public void PinAvatar(string name, bool pinned) =>
         Command("UPDATE avatars SET pinned = $pinned WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
 
+    // アセットのpinnedには、ピン止めした中での順番を1から入れる（0はピン止めなし）。形式を変えずに済み、v1.2.0-rc.1でも開ける
     public void PinAsset(Guid id, bool pinned) =>
-        Command("UPDATE assets SET pinned = $pinned WHERE id = $id", null, ("$pinned", pinned), ("$id", id.ToString())).ExecuteNonQuery();
+        Command("UPDATE assets SET pinned = CASE WHEN $pinned THEN (SELECT MAX(pinned) + 1 FROM assets) ELSE 0 END WHERE id = $id", null, ("$pinned", pinned), ("$id", id.ToString())).ExecuteNonQuery();
+
+    /// <summary>ピン止めしたアセットを、渡した順番にする。</summary>
+    public void SetPinnedAssetOrder(IReadOnlyList<Guid> ids)
+    {
+        using var transaction = _db.BeginTransaction();
+        foreach (var (index, id) in ids.Index())
+            Command("UPDATE assets SET pinned = $order WHERE id = $id AND pinned > 0", transaction, ("$order", index + 1), ("$id", id.ToString())).ExecuteNonQuery();
+        transaction.Commit();
+    }
 
     public void RenameCategory(string name, string newName)
     {
@@ -172,7 +195,7 @@ public sealed class LibraryStore : IDisposable
         if (GetCategories().Contains(newName)) throw new LibraryException($"カテゴリ「{newName}」はすでにあります。統合するには、「{name}」を削除して、移動先に「{newName}」を選んでください。");
 
         using var transaction = _db.BeginTransaction();
-        Command("INSERT INTO categories (name, sort_order, color, pinned) SELECT $new, sort_order, color, pinned FROM categories WHERE name = $name", transaction, ("$new", newName), ("$name", name)).ExecuteNonQuery();
+        Command("INSERT INTO categories (name, sort_order, color, pinned) SELECT $new, sort_order, color, pinned AND $canPin FROM categories WHERE name = $name", transaction, ("$new", newName), ("$canPin", CanPinCategory(newName)), ("$name", name)).ExecuteNonQuery();
         MoveAndDeleteCategory(name, newName, transaction);
         transaction.Commit();
     }
@@ -237,7 +260,7 @@ public sealed class LibraryStore : IDisposable
         Command("""
             INSERT INTO assets (id, title, shop, category, booth_id, storage_mode, reference_path, memo, created_at, pinned)
             VALUES ($id, $title, $shop, $category, $booth, $mode, $path, $memo, $created, $pinned)
-            """, transaction, [.. InfoParameters(asset.Id, asset.Info), ("$mode", asset.Storage.ToString()), ("$path", asset.ReferencePath), ("$created", asset.CreatedAt.ToString("O", CultureInfo.InvariantCulture)), ("$pinned", asset.IsPinned)]).ExecuteNonQuery();
+            """, transaction, [.. InfoParameters(asset.Id, asset.Info), ("$mode", asset.Storage.ToString()), ("$path", asset.ReferencePath), ("$created", asset.CreatedAt.ToString("O", CultureInfo.InvariantCulture)), ("$pinned", asset.PinOrder)]).ExecuteNonQuery();
         WriteRelations(asset.Id, asset.Info, transaction);
         transaction.Commit();
     }
