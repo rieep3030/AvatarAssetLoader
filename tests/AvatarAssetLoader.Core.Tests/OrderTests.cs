@@ -22,13 +22,15 @@ public sealed class OrderTests : TempFolder
     public void ピン止めは先頭に来て_外すと元の位置に戻る()
     {
         using var store = new LibraryStore(DbPath);
+        store.AddCategory("シェーダー");
+        store.AddCategory("小物");
         var before = store.GetCategories();
-        store.PinCategory("ワールド", true);
-        store.PinCategory("髪型", true);
-        Assert.Equal(["髪型", "ワールド", "アバター", "衣装"], store.GetCategories().Take(4));
+        store.PinCategory("小物", true);
+        store.PinCategory("シェーダー", true);
+        Assert.Equal(["シェーダー", "小物", "アバター", "衣装"], store.GetCategories().Take(4));
 
-        store.PinCategory("ワールド", false);
-        store.PinCategory("髪型", false);
+        store.PinCategory("小物", false);
+        store.PinCategory("シェーダー", false);
         Assert.Equal(before, store.GetCategories());
     }
 
@@ -44,10 +46,36 @@ public sealed class OrderTests : TempFolder
     public void 改名しても順番と色とピン止めが残る()
     {
         using var store = new LibraryStore(DbPath);
-        store.PinCategory("髪型", true);
+        store.AddCategory("シェーダー");
+        store.PinCategory("シェーダー", true);
         var before = store.GetCategoryDetails();
-        store.RenameCategory("髪型", "ヘア");
-        Assert.Equal(before.Select(c => c.Name == "髪型" ? c with { Name = "ヘア" } : c), store.GetCategoryDetails());
+        store.RenameCategory("シェーダー", "質感");
+        Assert.Equal(before.Select(c => c.Name == "シェーダー" ? c with { Name = "質感" } : c), store.GetCategoryDetails());
+
+        // 最初からあるカテゴリの名前にすると、ピン止めは外れる
+        store.DeleteCategory("衣装", null);
+        store.RenameCategory("質感", "衣装");
+        Assert.DoesNotContain(store.GetCategoryDetails(), c => c.IsPinned);
+    }
+
+    [Fact]
+    public void 最初からあるカテゴリのピン止めは_開くと外れて元の位置に戻る()
+    {
+        IReadOnlyList<string> before;
+        using (var store = new LibraryStore(DbPath))
+        {
+            store.AddCategory("シェーダー");
+            store.SetCategoryOrder([.. store.GetCategories().Reverse()]);
+            before = store.GetCategories();
+            store.PinCategory("衣装", true);
+            store.PinCategory("アバター", true);
+            store.PinCategory("シェーダー", true);
+        }
+
+        using var reopened = new LibraryStore(DbPath);
+        Assert.Equal(["シェーダー"], reopened.GetCategoryDetails().Where(c => c.IsPinned).Select(c => c.Name));
+        reopened.PinCategory("シェーダー", false);
+        Assert.Equal(before, reopened.GetCategories());
     }
 
     [Fact]
@@ -104,6 +132,27 @@ public sealed class OrderTests : TempFolder
             Assert.True(store.GetAssets()[0].IsPinned);
             store.PinAsset(id, false);
             Assert.False(store.GetAssets()[0].IsPinned);
+        }
+    }
+
+    [Fact]
+    public void アセットのピン止めは最後に加わり_並べ替えた順番が残る()
+    {
+        Guid[] ids = [.. Enumerable.Range(0, 4).Select(_ => Guid.NewGuid())];
+        Guid[] Pinned(LibraryStore store) => [.. store.GetAssets().Where(a => a.IsPinned).OrderBy(a => a.PinOrder).Select(a => a.Id)];
+        using (var store = new LibraryStore(DbPath))
+        {
+            foreach (var id in ids) store.Add(new Asset(id, new AssetInfo { Title = "衣装", Category = "衣装" }, StorageMode.Reference, Root, DateTime.UtcNow));
+            foreach (var i in new[] { 2, 0, 1 }) store.PinAsset(ids[i], true);
+            Assert.Equal([ids[2], ids[0], ids[1]], Pinned(store));
+            store.SetPinnedAssetOrder([ids[1], ids[2], ids[0], ids[3]]); // ピン止めしていないものは変わらない
+        }
+        using (var store = new LibraryStore(DbPath))
+        {
+            Assert.Equal([ids[1], ids[2], ids[0]], Pinned(store));
+            store.PinAsset(ids[1], false);
+            store.PinAsset(ids[1], true); // 付け直すと最後に入る
+            Assert.Equal([ids[2], ids[0], ids[1]], Pinned(store));
         }
     }
 
