@@ -195,7 +195,7 @@ public class RegisterTests : AppTest
             await Save();
         }
         Sql("ALTER TABLE asset_tags RENAME TO moved");
-        Main.TogglePin(Main.Categories.Single(c => c.Name == "衣装"));
+        Main.TogglePin(Main.VisibleAssets[0]);
         Assert.Contains("asset_tags", Main.Status);
         Main.SearchText = "りんご";
         Assert.Equal("りんご", Assert.Single(Main.VisibleAssets).Info.Title);
