@@ -1,4 +1,5 @@
 using System.Globalization;
+using AvatarAssetLoader.Core.Library;
 using AvatarAssetLoader.ViewModels;
 using Avalonia;
 using Avalonia.Animation;
@@ -57,7 +58,7 @@ public sealed class CategoryDrag
         if (IsDragging) { Cancel(); return; } // つかんだまま別のボタンを押した
         Reset();
         if (e.Pointer.Type != PointerType.Mouse || !e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed) return;
-        if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is not CategoryItem item || !MainViewModel.CanPin(item)) return;
+        if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is not CategoryItem { Name: not LibraryStore.All } item) return;
         _item = item;
         _pointer = e.Pointer;
         _start = _position = e.GetPosition(_list);
