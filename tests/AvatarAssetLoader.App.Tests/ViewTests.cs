@@ -572,6 +572,29 @@ public class ViewTests : AppTest
     }
 
     [Fact]
+    public Task 開閉の矢印は_行の左端から名前の手前まで押せる()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var row = Row(window, d => d is CategoryItem { Name: "衣装" });
+            var item = (CategoryItem)row.DataContext!;
+            var arrow = row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "ChevronPath");
+            Assert.True(Math.Max(arrow.Bounds.Width, arrow.Bounds.Height) <= 12); // 見た目の大きさは変えない
+            foreach (var (x, y) in new[] { (3, 4), (34, 4), (3, 28), (34, 28) })
+            {
+                var was = item.IsExpanded;
+                await Click(window, row.TranslatePoint(new Point(x, y), window)!.Value);
+                Assert.Equal(!was, item.IsExpanded);
+                Assert.Equal("すべて", (main.SelectedNode as CategoryItem)?.Name);
+            }
+            await Click(window, row.TranslatePoint(new Point(45, 16), window)!.Value);
+            Assert.False(item.IsExpanded);
+            Assert.Same(item, main.SelectedNode);
+        });
+    }
+
+    [Fact]
     public Task 最小のウィンドウでも_左の欄を広げて一覧が隠れない() => OnWindow(async (window, main) =>
     {
         var columns = Find<Grid>(window, "Columns");
