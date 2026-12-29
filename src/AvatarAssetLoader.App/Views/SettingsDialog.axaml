@@ -140,10 +140,7 @@
         <Border Classes="row">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
             <Path Data="{StaticResource Icon.contrast}" Fill="{DynamicResource Ink}" Width="18" Height="18" Stretch="Uniform" />
-            <StackPanel Grid.Column="1">
-              <TextBlock Text="テーマ" />
-              <TextBlock Classes="muted" Text="「システム設定を利用」を選ぶと、Windowsの設定に合わせてテーマが切り替わります。" TextWrapping="Wrap" />
-            </StackPanel>
+            <StackPanel Grid.Column="1"><TextBlock Text="テーマ" /></StackPanel>
             <ComboBox Grid.Column="2" SelectedIndex="{Binding ModeIndex}" MinWidth="190" VerticalAlignment="Center" AutomationProperties.Name="テーマ">
               <ComboBoxItem Content="システム設定を利用" />
               <ComboBoxItem Content="ライト" />
