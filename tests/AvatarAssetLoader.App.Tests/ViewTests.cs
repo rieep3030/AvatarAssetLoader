@@ -517,7 +517,7 @@ public class ViewTests : AppTest
 
             // 選ぶと一覧と詳細にも出る。一覧で別のものを選ぶと、行の選択が外れる
             await Click(window, Center(window, Row(window, d => d is PinnedAsset { Name: "B衣装" })));
-            Assert.Equal(("B衣装", "衣装"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.Equal(("B衣装", "すべて", 4), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name, main.VisibleAssets.Count));
             Assert.IsType<PinnedAsset>(main.SelectedNode);
             main.SelectedAsset = main.VisibleAssets.Single(a => a.Info.Title == "A衣装");
             Assert.Same(main.SelectedCategory, main.SelectedNode);
@@ -554,6 +554,33 @@ public class ViewTests : AppTest
             Assert.Equal(Name(category, "衣装"), Name(top, "A衣装"), 0.6);
             var inside = Row(window, d => d is AssetItem { Info.Title: "A衣装" });
             Assert.Equal(Name(Row(window, d => d is AssetItem { Info.Title: "B衣装" }), "B衣装"), Name(inside, "A衣装"), 0.6);
+        });
+    }
+
+    [Fact]
+    public Task カテゴリを開いた後にピン止めしたアセットを押すと_すべての一覧に戻る()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "B衣装"));
+            await Settle(window);
+            // 同じアセットがすでに選ばれていても、検索で隠れていても、同じ
+            main.SelectedNode = main.Categories.Single(c => c.Name == "衣装").Assets.Single(a => a.Info.Title == "B衣装");
+            Assert.Equal("衣装", main.SelectedCategory!.Name);
+            await Click(window, Row(window, d => d is PinnedAsset).TranslatePoint(new Point(60, 10), window)!.Value);
+            Assert.Equal(("B衣装", "すべて", 4), (main.SelectedAsset!.Info.Title, main.SelectedCategory.Name, main.VisibleAssets.Count));
+
+            main.SelectedNode = main.Categories.Single(c => c.Name == "アバター");
+            main.SearchText = "ミナト本体";
+            await Click(window, Row(window, d => d is PinnedAsset).TranslatePoint(new Point(60, 10), window)!.Value);
+            Assert.Equal(("B衣装", "すべて", ""), (main.SelectedAsset!.Info.Title, main.SelectedCategory.Name, main.SearchText));
+
+            // 編集で読み直しても、行の選択と「すべて」が残る
+            main.EditCommand.Execute(main.SelectedAsset);
+            await main.Editor!.SaveCommand.ExecuteAsync(null);
+            await Settle(window);
+            Assert.Equal(("B衣装", "すべて"), ((main.SelectedNode as PinnedAsset)?.Name, main.SelectedCategory!.Name));
         });
     }
 
@@ -656,9 +683,10 @@ public class ViewTests : AppTest
             main.Editor!.Category = "髪型";
             await main.Editor.SaveCommand.ExecuteAsync(null);
             await Settle(window);
-            Assert.Equal(("新しい髪型", "髪型"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
-            Assert.Equal("髪型", (main.SelectedNode as CategoryItem)?.Name);
-            Assert.True(Row(window, d => d is CategoryItem { Name: "髪型" }).IsSelected);
+            var category = isPinned ? "すべて" : "髪型"; // ピン止めした行からは「すべて」の一覧なので、隠れず、カテゴリは切り替わらない
+            Assert.Equal(("新しい髪型", category), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.Equal(category, (main.SelectedNode as CategoryItem)?.Name);
+            Assert.True(Row(window, d => d is CategoryItem c && c.Name == category).IsSelected);
         });
     }
 
