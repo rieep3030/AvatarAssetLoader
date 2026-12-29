@@ -1,4 +1,5 @@
 using System.Globalization;
+using AvatarAssetLoader.Core.Library;
 using AvatarAssetLoader.ViewModels;
 using Avalonia;
 using Avalonia.Animation;
@@ -12,7 +13,7 @@ using Avalonia.VisualTree;
 
 namespace AvatarAssetLoader.Views;
 
-/// <summary>カテゴリを長押しでつかみ、上下に動かして並べ替える。マウスだけが対象（タッチの長押しはメニューが開くため）。</summary>
+/// <summary>カテゴリと、ピン止めしたアセットを長押しでつかみ、上下に動かして並べ替える。マウスだけが対象（タッチの長押しはメニューが開くため）。</summary>
 /// <remarks>動かしている間は見た目の位置だけをずらし、放したときに一度だけ順番を変える。途中で項目の部品が作り直されず、滑らかに動く。</remarks>
 public sealed class CategoryDrag
 {
@@ -22,7 +23,7 @@ public sealed class CategoryDrag
     private readonly TreeView _list;
     private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _scroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
-    private CategoryItem? _item;
+    private ITopNode? _item;
     private IPointer? _pointer;
     private Point _position;
     private Point _start;
@@ -40,7 +41,7 @@ public sealed class CategoryDrag
         list.PointerCaptureLost += (_, _) => { if (IsDragging && _pointer?.Captured != _list) End(commit: false); };
     }
 
-    public bool IsDragging => _item?.IsDragging == true;
+    public bool IsDragging { get; private set; }
 
     private MainViewModel? Main => _list.DataContext as MainViewModel;
 
@@ -57,8 +58,8 @@ public sealed class CategoryDrag
         if (IsDragging) { Cancel(); return; } // つかんだまま別のボタンを押した
         Reset();
         if (e.Pointer.Type != PointerType.Mouse || !e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed) return;
-        if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is not CategoryItem item || !MainViewModel.CanPin(item)) return;
-        _item = item;
+        if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is not ITopNode node || node is CategoryItem { Name: LibraryStore.All }) return;
+        _item = node;
         _pointer = e.Pointer;
         _start = _position = e.GetPosition(_list);
         _hold.Start();
@@ -91,7 +92,8 @@ public sealed class CategoryDrag
         container.Classes.Add("dragging");
         _target = main.Nodes.IndexOf(_item);
         _grab = PointerY() - container.Bounds.Y;
-        _item.IsDragging = true;
+        IsDragging = true;
+        if (_item is CategoryItem category) category.IsDragging = true;
         _pointer?.Capture(_list);
         _scroll.Start();
     }
@@ -136,7 +138,7 @@ public sealed class CategoryDrag
     private void End(bool commit)
     {
         var (item, pointer, target) = (_item, _pointer, _target);
-        if (item is not null) item.IsDragging = false;
+        if (item is CategoryItem category) category.IsDragging = false;
         Reset();
         pointer?.Capture(null);
         if (item is null || Main is not { } main || !main.Nodes.Contains(item)) return;
@@ -149,10 +151,10 @@ public sealed class CategoryDrag
             c.Classes.Remove("dragging");
             Place(c, 0, animate: false);
         }
-        if (commit)
+        if (commit && target != main.Nodes.IndexOf(item))
         {
-            main.MoveCategory(item, target);
-            main.SaveOrder();
+            main.MoveNode(item, target);
+            main.SaveOrder(item);
         }
         _list.UpdateLayout();
         foreach (var c in _list.GetRealizedContainers())
@@ -181,6 +183,7 @@ public sealed class CategoryDrag
         _hold.Stop();
         _scroll.Stop();
         _item = null;
+        IsDragging = false;
         _pointer = null;
     }
 }

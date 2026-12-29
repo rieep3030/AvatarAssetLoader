@@ -150,7 +150,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         Nodes.Clear();
         Nodes.Add(new CategoryItem(All, _assets.Count));
-        foreach (var a in _assets.Where(a => a.IsPinned).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture)) Nodes.Add(new PinnedAsset(a));
+        foreach (var a in _assets.Where(a => a.IsPinned).OrderBy(a => a.Asset.PinOrder).ThenBy(a => a.Info.Title, StringComparer.CurrentCulture)) Nodes.Add(new PinnedAsset(a));
         foreach (var c in categories)
         {
             var assets = _assets.Where(a => a.Info.Category == c.Name).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture).ToList();
@@ -444,15 +444,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    /// <summary>並べ替えで動かせる範囲。ピン止めしたものと、していないものの境目は越えない。</summary>
-    public (int First, int Last) GetMoveRange(CategoryItem item)
+    /// <summary>並べ替えで動かせる範囲。ピン止めしたアセット、ピン止めしたカテゴリ、残りの境目は越えない。</summary>
+    public (int First, int Last) GetMoveRange(ITopNode item)
     {
         var first = 1 + Nodes.OfType<PinnedAsset>().Count();
+        if (item is PinnedAsset) return (1, first - 1);
         var pinned = Categories.Count(c => c.IsPinned);
-        return item.IsPinned ? (first, first + pinned - 1) : (first + pinned, Nodes.Count - 1);
+        return item is CategoryItem { IsPinned: true } ? (first, first + pinned - 1) : (first + pinned, Nodes.Count - 1);
     }
 
-    public void MoveCategory(CategoryItem item, int index)
+    public void MoveNode(ITopNode item, int index)
     {
         var (first, last) = GetMoveRange(item);
         index = Math.Clamp(index, first, last);
@@ -469,13 +470,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>動かした順番を保存する。保存できなかった場合は、元の順番に戻す。</summary>
-    public void SaveOrder()
+    public void SaveOrder(ITopNode moved)
     {
         var saved = false;
         Run(() =>
         {
             // 分けて保存しないと、ピン止めを外したときに元の位置へ戻れない
-            foreach (var group in Categories.Skip(1).GroupBy(c => c.IsPinned)) _library.Store.SetCategoryOrder(group.Select(c => c.Name).ToList());
+            if (moved is PinnedAsset) _library.Store.SetPinnedAssetOrder(Nodes.OfType<PinnedAsset>().Select(p => p.Asset.Asset.Id).ToList());
+            else foreach (var group in Categories.Skip(1).GroupBy(c => c.IsPinned)) _library.Store.SetCategoryOrder(group.Select(c => c.Name).ToList());
             saved = true;
         });
         if (!saved) Run(() => Reload(null));

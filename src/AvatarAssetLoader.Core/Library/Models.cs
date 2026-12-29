@@ -32,7 +32,10 @@ public sealed record AssetInfo
 }
 
 /// <param name="ReferencePath">参照方式の場所。コピー方式ではnull。</param>
-public sealed record Asset(Guid Id, AssetInfo Info, StorageMode Storage, string? ReferencePath, DateTime CreatedAt, bool IsPinned = false);
+public sealed record Asset(Guid Id, AssetInfo Info, StorageMode Storage, string? ReferencePath, DateTime CreatedAt, int PinOrder = 0)
+{
+    public bool IsPinned => PinOrder > 0;
+}
 
 public sealed record AssetFile(string FullPath, string RelativePath, long Length)
 {

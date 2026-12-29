@@ -108,6 +108,27 @@ public sealed class OrderTests : TempFolder
     }
 
     [Fact]
+    public void アセットのピン止めは最後に加わり_並べ替えた順番が残る()
+    {
+        Guid[] ids = [.. Enumerable.Range(0, 4).Select(_ => Guid.NewGuid())];
+        Guid[] Pinned(LibraryStore store) => [.. store.GetAssets().Where(a => a.IsPinned).OrderBy(a => a.PinOrder).Select(a => a.Id)];
+        using (var store = new LibraryStore(DbPath))
+        {
+            foreach (var id in ids) store.Add(new Asset(id, new AssetInfo { Title = "衣装", Category = "衣装" }, StorageMode.Reference, Root, DateTime.UtcNow));
+            foreach (var i in new[] { 2, 0, 1 }) store.PinAsset(ids[i], true);
+            Assert.Equal([ids[2], ids[0], ids[1]], Pinned(store));
+            store.SetPinnedAssetOrder([ids[1], ids[2], ids[0], ids[3]]); // ピン止めしていないものは変わらない
+        }
+        using (var store = new LibraryStore(DbPath))
+        {
+            Assert.Equal([ids[1], ids[2], ids[0]], Pinned(store));
+            store.PinAsset(ids[1], false);
+            store.PinAsset(ids[1], true); // 付け直すと最後に入る
+            Assert.Equal([ids[2], ids[0], ids[1]], Pinned(store));
+        }
+    }
+
+    [Fact]
     public void 新しく作ったときは控えを作らない()
     {
         using (new LibraryStore(DbPath)) { }

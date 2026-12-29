@@ -131,7 +131,7 @@ public sealed class LibraryStore : IDisposable
                 AvatarName = self.GetValueOrDefault(id),
             },
             Enum.Parse<StorageMode>(r.GetString(5)), r.IsDBNull(6) ? null : r.GetString(6),
-            DateTime.Parse(r.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind), r.GetBoolean(9));
+            DateTime.Parse(r.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind), r.GetInt32(9));
         });
     }
 
@@ -161,8 +161,18 @@ public sealed class LibraryStore : IDisposable
     public void PinAvatar(string name, bool pinned) =>
         Command("UPDATE avatars SET pinned = $pinned WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
 
+    // アセットのpinnedには、ピン止めした中での順番を1から入れる（0はピン止めなし）。形式を変えずに済み、v1.2.0-rc.1でも開ける
     public void PinAsset(Guid id, bool pinned) =>
-        Command("UPDATE assets SET pinned = $pinned WHERE id = $id", null, ("$pinned", pinned), ("$id", id.ToString())).ExecuteNonQuery();
+        Command("UPDATE assets SET pinned = CASE WHEN $pinned THEN (SELECT MAX(pinned) + 1 FROM assets) ELSE 0 END WHERE id = $id", null, ("$pinned", pinned), ("$id", id.ToString())).ExecuteNonQuery();
+
+    /// <summary>ピン止めしたアセットを、渡した順番にする。</summary>
+    public void SetPinnedAssetOrder(IReadOnlyList<Guid> ids)
+    {
+        using var transaction = _db.BeginTransaction();
+        foreach (var (index, id) in ids.Index())
+            Command("UPDATE assets SET pinned = $order WHERE id = $id AND pinned > 0", transaction, ("$order", index + 1), ("$id", id.ToString())).ExecuteNonQuery();
+        transaction.Commit();
+    }
 
     public void RenameCategory(string name, string newName)
     {
@@ -237,7 +247,7 @@ public sealed class LibraryStore : IDisposable
         Command("""
             INSERT INTO assets (id, title, shop, category, booth_id, storage_mode, reference_path, memo, created_at, pinned)
             VALUES ($id, $title, $shop, $category, $booth, $mode, $path, $memo, $created, $pinned)
-            """, transaction, [.. InfoParameters(asset.Id, asset.Info), ("$mode", asset.Storage.ToString()), ("$path", asset.ReferencePath), ("$created", asset.CreatedAt.ToString("O", CultureInfo.InvariantCulture)), ("$pinned", asset.IsPinned)]).ExecuteNonQuery();
+            """, transaction, [.. InfoParameters(asset.Id, asset.Info), ("$mode", asset.Storage.ToString()), ("$path", asset.ReferencePath), ("$created", asset.CreatedAt.ToString("O", CultureInfo.InvariantCulture)), ("$pinned", asset.PinOrder)]).ExecuteNonQuery();
         WriteRelations(asset.Id, asset.Info, transaction);
         transaction.Commit();
     }
