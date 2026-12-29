@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Transformation;
@@ -28,6 +29,8 @@ public sealed class CategoryDrag
     private Point _start;
     private double _grab; // つかんだ項目の上端から、つかんだ位置までの距離
     private int _target;
+    private bool _onArrow; // 開閉の矢印を押して始めた
+    private bool _moved; // 手ぶれとして許す距離より動かした
 
     public CategoryDrag(TreeView list)
     {
@@ -61,6 +64,8 @@ public sealed class CategoryDrag
         _item = item;
         _pointer = e.Pointer;
         _start = _position = e.GetPosition(_list);
+        _onArrow = (e.Source as Visual)?.FindAncestorOfType<ToggleButton>(includeSelf: true) is not null;
+        _moved = false;
         _hold.Start();
     }
 
@@ -68,14 +73,18 @@ public sealed class CategoryDrag
     {
         if (_item is null) return;
         _position = e.GetPosition(_list);
+        _moved |= Point.Distance(_position, _start) > Slack;
         if (IsDragging) MoveToPointer();
-        else if (Point.Distance(_position, _start) > Slack) Reset();
+        else if (_moved) Reset();
     }
 
     private void OnReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (IsDragging) End(commit: true);
-        else Reset();
+        if (!IsDragging) { Reset(); return; }
+        // つかむとボタンのクリックにならないため、動かさずに放した矢印は、ここで開閉する
+        var arrow = _onArrow && !_moved ? _item : null;
+        End(commit: _moved);
+        if (arrow is not null) arrow.IsExpanded = !arrow.IsExpanded;
     }
 
     private void Begin()
@@ -125,7 +134,7 @@ public sealed class CategoryDrag
 
     private void ScrollAtEdge()
     {
-        if (Point.Distance(_position, _start) <= Slack) return; // 長めのクリックだけで一覧が動き、順番が変わらないようにする
+        if (!_moved) return; // 長めのクリックだけで一覧が動き、順番が変わらないようにする
         if (_list.FindDescendantOfType<ScrollViewer>() is not { } viewer) return;
         var step = _position.Y < Edge ? -8 : _position.Y > _list.Bounds.Height - Edge ? 8 : 0;
         if (step == 0) return;

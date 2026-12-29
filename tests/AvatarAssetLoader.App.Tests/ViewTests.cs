@@ -498,6 +498,40 @@ public class ViewTests : AppTest
     }
 
     [Fact]
+    public Task 開閉の矢印は_長めに押しても動かさなければ開閉し_動かせば並べ替える()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var row = Row(window, d => d is CategoryItem { Name: "衣装" });
+            var item = (CategoryItem)row.DataContext!;
+            var arrow = Center(window, row.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First());
+            async Task Hold(params double[] moves)
+            {
+                window.MouseMove(arrow);
+                window.MouseDown(arrow, MouseButton.Left);
+                await Task.Delay(300);
+                Assert.True(item.IsDragging);
+                foreach (var y in moves) window.MouseMove(arrow + new Point(0, y));
+                window.MouseUp(arrow + new Point(0, moves.LastOrDefault()), MouseButton.Left);
+                await Settle(window);
+            }
+            string[] Order() => [.. main.Categories.Take(4).Select(c => c.Name)];
+
+            await Hold();
+            Assert.True(item.IsExpanded);
+            await Hold(3); // 手ぶれ
+            Assert.False(item.IsExpanded);
+            await Hold(40, 0); // 動かしてから元の位置へ戻す
+            Assert.False(item.IsExpanded);
+            Assert.Equal(["すべて", "アバター", "衣装", "髪型"], Order());
+            await Hold(40);
+            Assert.False(item.IsExpanded);
+            Assert.Equal(["すべて", "アバター", "髪型", "衣装"], Order());
+        });
+    }
+
+    [Fact]
     public Task 最小のウィンドウでも_左の欄を広げて一覧が隠れない() => OnWindow(async (window, main) =>
     {
         var columns = Find<Grid>(window, "Columns");
