@@ -450,6 +450,88 @@ public class ViewTests : AppTest
     });
 
     [Fact]
+    public Task カテゴリは短い長押しでつかめて_動かしている間も件数が出ている()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var row = Row(window, d => d is CategoryItem { Name: "衣装" });
+            var from = row.TranslatePoint(new Point(70, 16), window)!.Value;
+            window.MouseMove(from);
+            window.MouseDown(from, MouseButton.Left);
+            await Task.Delay(250); // つかむまでの0.15秒より長く、前の版の0.4秒より短い
+            var item = (CategoryItem)row.DataContext!;
+            Assert.True(item.IsDragging);
+            window.MouseMove(from + new Point(0, 40));
+            await Settle(window);
+            Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == item.Count.ToString() && t.IsEffectivelyVisible);
+            window.MouseUp(from + new Point(0, 40), MouseButton.Left);
+            await Settle(window);
+            Assert.Equal(["すべて", "アバター", "髪型", "衣装"], main.Categories.Take(4).Select(c => c.Name));
+        });
+    }
+
+    [Fact]
+    public Task 一覧の端のカテゴリを長めにクリックしても_一覧も順番も動かない()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.Categories.Single(c => c.Name == "衣装").IsExpanded = true;
+            await Settle(window);
+            var tree = Find<TreeView>(window, "CategoryTree");
+            var viewer = tree.GetVisualDescendants().OfType<ScrollViewer>().First();
+            Assert.True(viewer.Extent.Height > viewer.Viewport.Height + 40);
+            viewer.Offset = new Vector(0, 40);
+            await Settle(window);
+            var before = main.Categories.Select(c => c.Name).ToList();
+            var edge = tree.TranslatePoint(new Point(70, 8), window)!.Value;
+            window.MouseMove(edge);
+            window.MouseDown(edge, MouseButton.Left);
+            await Task.Delay(400);
+            Assert.Contains(main.Categories, c => c.IsDragging);
+            window.MouseUp(edge, MouseButton.Left);
+            await Settle(window);
+            Assert.Equal(40, viewer.Offset.Y);
+            Assert.Equal(before, main.Categories.Select(c => c.Name));
+        }, 980, 520);
+    }
+
+    [Fact]
+    public Task 開閉の矢印は_長めに押しても動かさなければ開閉し_動かせば並べ替える()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var row = Row(window, d => d is CategoryItem { Name: "衣装" });
+            var item = (CategoryItem)row.DataContext!;
+            var arrow = Center(window, row.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First());
+            async Task Hold(params double[] moves)
+            {
+                window.MouseMove(arrow);
+                window.MouseDown(arrow, MouseButton.Left);
+                await Task.Delay(300);
+                Assert.True(item.IsDragging);
+                foreach (var y in moves) window.MouseMove(arrow + new Point(0, y));
+                window.MouseUp(arrow + new Point(0, moves.LastOrDefault()), MouseButton.Left);
+                await Settle(window);
+            }
+            string[] Order() => [.. main.Categories.Take(4).Select(c => c.Name)];
+
+            await Hold();
+            Assert.True(item.IsExpanded);
+            await Hold(3); // 手ぶれ
+            Assert.False(item.IsExpanded);
+            await Hold(40, 0); // 動かしてから元の位置へ戻す
+            Assert.False(item.IsExpanded);
+            Assert.Equal(["すべて", "アバター", "衣装", "髪型"], Order());
+            await Hold(40);
+            Assert.False(item.IsExpanded);
+            Assert.Equal(["すべて", "アバター", "髪型", "衣装"], Order());
+        });
+    }
+
+    [Fact]
     public Task 最小のウィンドウでも_左の欄を広げて一覧が隠れない() => OnWindow(async (window, main) =>
     {
         var columns = Find<Grid>(window, "Columns");
