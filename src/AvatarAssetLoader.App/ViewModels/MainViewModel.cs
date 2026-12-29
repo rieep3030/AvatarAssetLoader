@@ -150,7 +150,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         Nodes.Clear();
         Nodes.Add(new CategoryItem(All, _assets.Count));
-        foreach (var a in _assets.Where(a => a.IsPinned).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture)) Nodes.Add(new PinnedAsset(a));
+        foreach (var a in _assets.Where(a => a.IsPinned).OrderBy(a => a.Asset.PinOrder).ThenBy(a => a.Info.Title, StringComparer.CurrentCulture)) Nodes.Add(new PinnedAsset(a));
         foreach (var c in categories)
         {
             var assets = _assets.Where(a => a.Info.Category == c.Name).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture).ToList();
@@ -169,7 +169,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _reloading = false;
         Filter(select ?? SelectedAsset?.Asset.Id, isDeselected);
         if (node is not null && SelectedAsset?.Asset.Id == node && SelectedAsset.Info.Category == SelectedCategory.Name) SelectedNode = SelectedAsset;
-        if (pinned is not null && SelectedAsset?.Asset.Id == pinned && Nodes.OfType<PinnedAsset>().FirstOrDefault(p => p.Asset == SelectedAsset) is { } row) SelectedNode = row;
+        if (pinned is not null && SelectedAsset?.Asset.Id == pinned && SelectedCategory.Name == All && Nodes.OfType<PinnedAsset>().FirstOrDefault(p => p.Asset == SelectedAsset) is { } row) SelectedNode = row;
     }
 
     // 「すべて」、ピン止めしたもの、残りの境目に横線を引く
@@ -188,14 +188,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_reloading) return;
         if (value is CategoryItem category) SelectedCategory = category;
-        else if ((value as AssetItem ?? (value as PinnedAsset)?.Asset) is { } asset && (asset != SelectedAsset || SelectedCategory?.Name != asset.Info.Category)) Show(asset);
+        else if (value is PinnedAsset pinned && (pinned.Asset != SelectedAsset || SelectedCategory?.Name != All)) Show(pinned.Asset, All);
+        else if (value is AssetItem asset && (asset != SelectedAsset || SelectedCategory?.Name != asset.Info.Category)) Show(asset, asset.Info.Category);
     }
 
     /// <summary>左の欄で選んだアセットや、保存したアセットを、一覧でも選ぶ。検索や対応アバターの条件で隠れていれば、条件を外す。</summary>
-    private void Show(AssetItem asset)
+    /// <param name="categoryName">一覧に出すカテゴリ。ピン止めした行からは「すべて」にする。</param>
+    private void Show(AssetItem asset, string categoryName)
     {
         _reloading = true;
-        var category = Categories.First(c => c.Name == asset.Info.Category);
+        var category = Categories.First(c => c.Name == categoryName);
         // 保存でカテゴリが切り替わるときは、左の欄に前の選択が残っている
         if (category != SelectedCategory && (SelectedNode as AssetItem ?? (SelectedNode as PinnedAsset)?.Asset) != asset) SelectedNode = category;
         SelectedCategory = category;
@@ -447,15 +449,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    /// <summary>並べ替えで動かせる範囲。ピン止めしたものと、していないものの境目は越えない。</summary>
-    public (int First, int Last) GetMoveRange(CategoryItem item)
+    /// <summary>並べ替えで動かせる範囲。ピン止めしたアセット、ピン止めしたカテゴリ、残りの境目は越えない。</summary>
+    public (int First, int Last) GetMoveRange(ITopNode item)
     {
         var first = 1 + Nodes.OfType<PinnedAsset>().Count();
+        if (item is PinnedAsset) return (1, first - 1);
         var pinned = Categories.Count(c => c.IsPinned);
-        return item.IsPinned ? (first, first + pinned - 1) : (first + pinned, Nodes.Count - 1);
+        return item is CategoryItem { IsPinned: true } ? (first, first + pinned - 1) : (first + pinned, Nodes.Count - 1);
     }
 
-    public void MoveCategory(CategoryItem item, int index)
+    public void MoveNode(ITopNode item, int index)
     {
         var (first, last) = GetMoveRange(item);
         index = Math.Clamp(index, first, last);
@@ -472,13 +475,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>動かした順番を保存する。保存できなかった場合は、元の順番に戻す。</summary>
-    public void SaveOrder()
+    public void SaveOrder(ITopNode moved)
     {
         var saved = false;
         Run(() =>
         {
             // 分けて保存しないと、ピン止めを外したときに元の位置へ戻れない
-            foreach (var group in Categories.Skip(1).GroupBy(c => c.IsPinned)) _library.Store.SetCategoryOrder(group.Select(c => c.Name).ToList());
+            if (moved is PinnedAsset) _library.Store.SetPinnedAssetOrder(Nodes.OfType<PinnedAsset>().Select(p => p.Asset.Asset.Id).ToList());
+            else foreach (var group in Categories.Skip(1).GroupBy(c => c.IsPinned)) _library.Store.SetCategoryOrder(group.Select(c => c.Name).ToList());
             saved = true;
         });
         if (!saved) Run(() => Reload(null));
@@ -600,7 +604,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (saved is not null && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } old && _library.Files.Exists(old.Asset)) Import.RemoveMissing(_library.Files.GetRoot(old.Asset)); // 統合時の上書きで削除されたファイルをリストから外す
         if (saved is not null && !Run(() => Reload(saved))) message = Status;
         // 絞り込みで隠れていると、別のアセットを登録したものと取り違える
-        else if (saved is not null && SelectedAsset?.Asset.Id != saved && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } hidden) Show(hidden);
+        else if (saved is not null && SelectedAsset?.Asset.Id != saved && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } hidden) Show(hidden, hidden.Info.Category);
         if (avatar is not null) FindCompatible(avatar, message);
         else ShowNext(message);
     }

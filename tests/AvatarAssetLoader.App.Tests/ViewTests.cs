@@ -633,13 +633,13 @@ public class ViewTests : AppTest
             main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "B衣装"));
             main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "A衣装"));
             await Settle(window);
-            Assert.Equal(["すべて", "A衣装", "B衣装", "小物", "アバター"], main.Nodes.Take(5).Select(n => n.Name));
+            Assert.Equal(["すべて", "B衣装", "A衣装", "小物", "アバター"], main.Nodes.Take(5).Select(n => n.Name));
             Assert.Equal(3, main.Categories.Single(c => c.Name == "衣装").Assets.Count);
             Assert.Equal((3, 3), main.GetMoveRange(main.Categories.Single(c => c.Name == "小物")));
 
             // 選ぶと一覧と詳細にも出る。一覧で別のものを選ぶと、行の選択が外れる
             await Click(window, Center(window, Row(window, d => d is PinnedAsset { Name: "B衣装" })));
-            Assert.Equal(("B衣装", "衣装"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.Equal(("B衣装", "すべて", 4), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name, main.VisibleAssets.Count));
             Assert.IsType<PinnedAsset>(main.SelectedNode);
             main.SelectedAsset = main.VisibleAssets.Single(a => a.Info.Title == "A衣装");
             Assert.Same(main.SelectedCategory, main.SelectedNode);
@@ -651,8 +651,123 @@ public class ViewTests : AppTest
             Assert.Equal(["A衣装"], main.Nodes.OfType<PinnedAsset>().Select(p => p.Name));
 
             var moved = main.Categories.Single(c => c.Name == "その他");
-            main.MoveCategory(moved, 0);
+            main.MoveNode(moved, 0);
             Assert.Equal(["すべて", "A衣装", "小物", "その他"], main.Nodes.Take(4).Select(n => n.Name));
+        });
+    }
+
+    [Fact]
+    public Task カテゴリを開いた後にピン止めしたアセットを押すと_すべての一覧に戻る()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "B衣装"));
+            await Settle(window);
+            // 同じアセットがすでに選ばれていても、検索で隠れていても、同じ
+            main.SelectedNode = main.Categories.Single(c => c.Name == "衣装").Assets.Single(a => a.Info.Title == "B衣装");
+            Assert.Equal("衣装", main.SelectedCategory!.Name);
+            await Click(window, Row(window, d => d is PinnedAsset).TranslatePoint(new Point(60, 10), window)!.Value);
+            Assert.Equal(("B衣装", "すべて", 4), (main.SelectedAsset!.Info.Title, main.SelectedCategory.Name, main.VisibleAssets.Count));
+
+            main.SelectedNode = main.Categories.Single(c => c.Name == "アバター");
+            main.SearchText = "ミナト本体";
+            await Click(window, Row(window, d => d is PinnedAsset).TranslatePoint(new Point(60, 10), window)!.Value);
+            Assert.Equal(("B衣装", "すべて", ""), (main.SelectedAsset!.Info.Title, main.SelectedCategory.Name, main.SearchText));
+
+            // 編集で読み直しても、行の選択と「すべて」が残る
+            main.EditCommand.Execute(main.SelectedAsset);
+            await main.Editor!.SaveCommand.ExecuteAsync(null);
+            await Settle(window);
+            Assert.Equal(("B衣装", "すべて"), ((main.SelectedNode as PinnedAsset)?.Name, main.SelectedCategory!.Name));
+        });
+    }
+
+    [Fact]
+    public Task ピン止めしたアセットを長押しで並べ替える()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            string[] Pinned() => [.. main.Nodes.OfType<PinnedAsset>().Select(p => p.Name)];
+            Point At(string name, double y) => Row(window, d => d is ITopNode n && n.Name == name).TranslatePoint(new Point(60, y), window)!.Value;
+            async Task Drag(string name, Point to, bool cancel = false)
+            {
+                window.MouseMove(At(name, 16));
+                window.MouseDown(At(name, 16), MouseButton.Left);
+                await WaitUntil(() => Row(window, d => d is ITopNode n && n.Name == name).Classes.Contains("dragging"));
+                window.MouseMove(to);
+                if (cancel) await Press(window, Key.Escape);
+                window.MouseUp(to, MouseButton.Left);
+                await Task.Delay(250); // 滑る動きが終わるまで
+                await Settle(window);
+            }
+
+            foreach (var title in new[] { "A衣装", "B衣装", "ミナト本体" }) main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == title));
+            main.TogglePin(main.Categories.Single(c => c.Name == "小物"));
+            await Settle(window);
+            await Drag("ミナト本体", At("A衣装", 2));
+            Assert.Equal(["ミナト本体", "A衣装", "B衣装"], Pinned());
+            Assert.Equal("ミナト本体", (main.SelectedNode as PinnedAsset)?.Name);
+
+            await Drag("ミナト本体", At("ワールド", 16)); // ピン止めしたカテゴリより下へは動かない
+            Assert.Equal(["すべて", "A衣装", "B衣装", "ミナト本体", "小物", "アバター"], main.Nodes.Take(6).Select(n => n.Name));
+            await Drag("ミナト本体", At("A衣装", 2), cancel: true);
+            Assert.Equal(["A衣装", "B衣装", "ミナト本体"], Pinned());
+
+            await Drag("B衣装", At("A衣装", 2));
+            main.TogglePin(main.Categories.Single(c => c.Name == "小物")); // 読み直しても、保存した順番のまま
+            Assert.Equal(["B衣装", "A衣装", "ミナト本体"], Pinned());
+        });
+    }
+
+    [Fact]
+    public Task 前の版のピン止めは並べ替えるまで名前順で_新しいものは最後に入る()
+    {
+        RegisterAvatars();
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(DataFolder, "library.db")};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE assets SET pinned = 1 WHERE title IN ('A衣装', 'B衣装')"; // v1.2.0-rc.1は、どれも1を入れていた
+            command.ExecuteNonQuery();
+        }
+        return OnWindow((window, main) =>
+        {
+            string[] Pinned() => [.. main.Nodes.OfType<PinnedAsset>().Select(p => p.Name)];
+            int[] Orders() => [.. main.Nodes.OfType<PinnedAsset>().Select(p => p.Asset.Asset.PinOrder)];
+            Assert.Equal(["A衣装", "B衣装"], Pinned());
+
+            var category = main.Categories.Single(c => c.Name == "その他");
+            main.MoveNode(category, 0);
+            main.SaveOrder(category); // カテゴリを動かしても、アセットの順番は決めない
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "ミナト本体"));
+            Assert.Equal(["A衣装", "B衣装", "ミナト本体"], Pinned());
+            Assert.Equal([1, 1, 2], Orders());
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task ピン止めの印は開閉の矢印とそろい_名前はほかの行とそろう()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            main.TogglePin(main.VisibleAssets.Single(a => a.Info.Title == "A衣装"));
+            main.Categories.Single(c => c.Name == "衣装").IsExpanded = true;
+            await Settle(window);
+            double Name(TreeViewItem row, string text) => row.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text).TranslatePoint(default, window)!.Value.X;
+            double Middle(Visual v) => Center(window, v).X;
+            Visual Pin(TreeViewItem row) => row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().First(p => p.Classes.Contains("pin"));
+
+            var category = Row(window, d => d is CategoryItem { Name: "衣装" });
+            var arrow = category.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First();
+            var top = Row(window, d => d is PinnedAsset);
+            Assert.Equal(Middle(arrow), Middle(Pin(top)), 1.0);
+            Assert.Equal(Name(category, "衣装"), Name(top, "A衣装"), 0.6);
+            var inside = Row(window, d => d is AssetItem { Info.Title: "A衣装" });
+            Assert.Equal(Name(Row(window, d => d is AssetItem { Info.Title: "B衣装" }), "B衣装"), Name(inside, "A衣装"), 0.6);
         });
     }
 
@@ -678,7 +793,7 @@ public class ViewTests : AppTest
             Assert.All(Lines().Zip(Starts()), x => Assert.InRange(x.First, 1, Row(window, d => d is ITopNode n && n.Name == x.Second).Bounds.Top - 1));
 
             // 並べ替えても、線は境目に残る
-            main.MoveCategory(main.Categories.Single(c => c.Name == "その他"), 0);
+            main.MoveNode(main.Categories.Single(c => c.Name == "その他"), 0);
             Assert.Equal(["A衣装", "その他"], Starts());
         });
     }
@@ -755,9 +870,10 @@ public class ViewTests : AppTest
             main.Editor!.Category = "髪型";
             await main.Editor.SaveCommand.ExecuteAsync(null);
             await Settle(window);
-            Assert.Equal(("新しい髪型", "髪型"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
-            Assert.Equal("髪型", (main.SelectedNode as CategoryItem)?.Name);
-            Assert.True(Row(window, d => d is CategoryItem { Name: "髪型" }).IsSelected);
+            var category = isPinned ? "すべて" : "髪型"; // ピン止めした行からは「すべて」の一覧なので、隠れず、カテゴリは切り替わらない
+            Assert.Equal(("新しい髪型", category), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.Equal(category, (main.SelectedNode as CategoryItem)?.Name);
+            Assert.True(Row(window, d => d is CategoryItem c && c.Name == category).IsSelected);
         });
     }
 
