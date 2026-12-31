@@ -1,5 +1,4 @@
 using System.Globalization;
-using AvatarAssetLoader.Core.Library;
 using AvatarAssetLoader.ViewModels;
 using Avalonia;
 using Avalonia.Animation;
@@ -14,17 +13,17 @@ using Avalonia.VisualTree;
 
 namespace AvatarAssetLoader.Views;
 
-/// <summary>カテゴリと、ピン止めしたアセットを長押しでつかみ、上下に動かして並べ替える。マウスだけが対象（タッチの長押しはメニューが開くため）。</summary>
+/// <summary>カテゴリと、ピン止めしたアセットと対応アバターを長押しでつかみ、上下に動かして並べ替える。マウスだけが対象（タッチの長押しはメニューが開くため）。</summary>
 /// <remarks>動かしている間は見た目の位置だけをずらし、放したときに一度だけ順番を変える。途中で項目の部品が作り直されず、滑らかに動く。</remarks>
 public sealed class CategoryDrag
 {
     private const double Slack = 6; // 長押し中の手ぶれとして許す距離
     private const double Edge = 16; // 一覧の端からこの距離に入ると、一覧を送る
 
-    private readonly TreeView _list;
+    private readonly ItemsControl _list;
     private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _scroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
-    private ITopNode? _item;
+    private IGroupItem? _item;
     private IPointer? _pointer;
     private Point _position;
     private Point _start;
@@ -33,7 +32,7 @@ public sealed class CategoryDrag
     private bool _onArrow; // 開閉の矢印を押して始めた
     private bool _moved; // 手ぶれとして許す距離より動かした
 
-    public CategoryDrag(TreeView list)
+    public CategoryDrag(ItemsControl list)
     {
         _list = list;
         _hold.Tick += (_, _) => Begin();
@@ -61,7 +60,8 @@ public sealed class CategoryDrag
         if (IsDragging) { Cancel(); return; } // 放した知らせが届かないまま、また押された
         Reset();
         if (e.Pointer.Type != PointerType.Mouse || !e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed) return;
-        if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is not ITopNode node || node is CategoryItem { Name: LibraryStore.All }) return;
+        var row = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is TreeViewItem or ListBoxItem);
+        if (row?.DataContext is not IGroupItem node || !MainViewModel.CanMove(node)) return;
         _item = node;
         _pointer = e.Pointer;
         _start = _position = e.GetPosition(_list);
@@ -90,7 +90,7 @@ public sealed class CategoryDrag
     {
         if (!IsDragging) { Reset(); return; }
         // つかむとボタンのクリックにならないため、動かさずに放した矢印は、ここで開閉する
-        var arrow = _onArrow && !_moved ? _item : null;
+        var arrow = _onArrow && !_moved ? _item as ITopNode : null;
         End(commit: _moved);
         if (arrow is not null) arrow.IsExpanded = !arrow.IsExpanded;
     }
@@ -98,7 +98,7 @@ public sealed class CategoryDrag
     private void Begin()
     {
         _hold.Stop();
-        if (_item is null || Main is not { } main || _list.ContainerFromItem(_item) is not { } container) { Reset(); return; }
+        if (_item is null || _list.ContainerFromItem(_item) is not { } container) { Reset(); return; }
         foreach (var c in _list.GetRealizedContainers())
         {
             Place(c, 0, animate: false);
@@ -106,7 +106,7 @@ public sealed class CategoryDrag
         }
         container.ZIndex = 1;
         container.Classes.Add("dragging");
-        _target = main.Nodes.IndexOf(_item);
+        _target = _list.Items.IndexOf(_item);
         _grab = PointerY() - container.Bounds.Y;
         IsDragging = true;
         if (_item is CategoryItem category) category.IsDragging = true;
@@ -121,7 +121,7 @@ public sealed class CategoryDrag
     private void MoveToPointer()
     {
         if (_item is null || Main is not { } main) return;
-        var from = main.Nodes.IndexOf(_item);
+        var from = _list.Items.IndexOf(_item);
         if (from < 0 || _list.ContainerFromIndex(from) is not { } dragged) { End(commit: false); return; } // 一覧が作り直された
 
         var (first, last) = main.GetMoveRange(_item);
@@ -158,7 +158,7 @@ public sealed class CategoryDrag
         if (item is CategoryItem category) category.IsDragging = false;
         Reset();
         pointer?.Capture(null);
-        if (item is null || Main is not { } main || !main.Nodes.Contains(item)) return;
+        if (item is null || Main is not { } main || !_list.Items.Contains(item)) return;
 
         // 今見えている位置を覚え、順番を変えた後に、そこから本来の位置へ滑らせる
         var before = new Dictionary<object, double>();
@@ -168,7 +168,7 @@ public sealed class CategoryDrag
             c.Classes.Remove("dragging");
             Place(c, 0, animate: false);
         }
-        if (commit && target != main.Nodes.IndexOf(item))
+        if (commit && target != _list.Items.IndexOf(item))
         {
             main.MoveNode(item, target);
             main.SaveOrder(item);
