@@ -100,6 +100,25 @@ public sealed class OrderTests : TempFolder
         Assert.True(store.GetAvatars().Single(a => a.Name == "ミナト").IsPinned);
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    public void 対応アバターのピン止めは_編集で1つにまとめても残る(bool own, bool target, bool expected)
+    {
+        using var store = new LibraryStore(DbPath);
+        var id = Guid.NewGuid();
+        store.Add(new Asset(id, new AssetInfo { Title = "本体", Category = "アバター", AvatarName = "みなと" }, StorageMode.Reference, Root, DateTime.UtcNow));
+        store.Add(new Asset(Guid.NewGuid(), new AssetInfo { Title = "衣装", Category = "衣装", Avatars = ["ミナト"] }, StorageMode.Reference, Root, DateTime.UtcNow));
+        store.PinAvatar("みなと", own);
+        store.PinAvatar("ミナト", target);
+
+        store.Update(id, store.GetAssets().Single(a => a.Id == id).Info with { AvatarName = "ミナト" });
+        var avatar = Assert.Single(store.GetAvatars());
+        Assert.Equal((id, expected), (avatar.AssetId, avatar.IsPinned));
+    }
+
     [Fact]
     public void 前の形式のデータは_控えを作ってから更新する()
     {
