@@ -156,13 +156,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var assets = _assets.Where(a => a.Info.Category == c.Name).OrderBy(a => a.Info.Title, StringComparer.CurrentCulture).ToList();
             Nodes.Add(new CategoryItem(c.Name, assets.Count, c.IsPinned, assets) { IsExpanded = expanded.Contains(c.Name) });
         }
-        UpdateGroups();
         SelectedCategory = Categories.FirstOrDefault(c => c.Name == category) ?? Categories.First();
         SelectedNode = SelectedCategory;
 
         AvatarFilters.Clear();
         AvatarFilters.Add(new AvatarItem(All));
-        foreach (var a in avatars) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned) { StartsGroup = AvatarFilters is [.., var last] && (last.Name == All || last.IsPinned != a.IsPinned) });
+        foreach (var a in avatars) AvatarFilters.Add(new AvatarItem(a.Name, a.IsPinned));
+        UpdateGroups();
         SelectedAvatar = null; // 同じ名前を入れ直すだけでは画面に伝わらず、作り直した一覧で選択の色が消える
         SelectedAvatar = AvatarFilters.FirstOrDefault(a => a.Name == avatar)?.Name ?? All;
 
@@ -176,6 +176,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void UpdateGroups()
     {
         for (var i = 1; i < Nodes.Count; i++) Nodes[i].StartsGroup = i == 1 || IsPinned(Nodes[i]) != IsPinned(Nodes[i - 1]);
+        for (var i = 1; i < AvatarFilters.Count; i++) AvatarFilters[i].StartsGroup = i == 1 || AvatarFilters[i].IsPinned != AvatarFilters[i - 1].IsPinned;
 
         static bool IsPinned(ITopNode node) => node is PinnedAsset or CategoryItem { IsPinned: true };
     }
@@ -456,39 +457,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    /// <summary>並べ替えで動かせる範囲。ピン止めしたアセット、ピン止めしたカテゴリ、残りの境目は越えない。</summary>
-    public (int First, int Last) GetMoveRange(ITopNode item)
+    /// <summary>長押しで並べ替えられる項目か。対応アバターは、ピン止めしたものだけ。</summary>
+    public static bool CanMove(IGroupItem item) => item is PinnedAsset or AvatarItem { IsPinned: true } or CategoryItem { Name: not All };
+
+    /// <summary>並べ替えで動かせる範囲。ピン止めしたアセット、ピン止めしたカテゴリ、残りの境目は越えない。対応アバターは、ピン止めしたものの中だけ。</summary>
+    public (int First, int Last) GetMoveRange(IGroupItem item)
     {
+        if (item is AvatarItem) return (1, AvatarFilters.Count(a => a.IsPinned));
         var first = 1 + Nodes.OfType<PinnedAsset>().Count();
         if (item is PinnedAsset) return (1, first - 1);
         var pinned = Categories.Count(c => c.IsPinned);
         return item is CategoryItem { IsPinned: true } ? (first, first + pinned - 1) : (first + pinned, Nodes.Count - 1);
     }
 
-    public void MoveNode(ITopNode item, int index)
+    public void MoveNode(IGroupItem item, int index)
     {
         var (first, last) = GetMoveRange(item);
         index = Math.Clamp(index, first, last);
-        var from = Nodes.IndexOf(item);
+        var from = item is AvatarItem a ? AvatarFilters.IndexOf(a) : Nodes.IndexOf((ITopNode)item);
         if (from < 0 || from == index) return;
 
         // 項目を動かすと一覧の選択が外れるため、戻す
         _reloading = true;
-        var selected = SelectedNode;
-        Nodes.Move(from, index);
+        var (node, avatar) = (SelectedNode, SelectedAvatar);
+        if (item is AvatarItem) AvatarFilters.Move(from, index);
+        else Nodes.Move(from, index);
         UpdateGroups();
-        SelectedNode = selected;
+        SelectedNode = node;
+        SelectedAvatar = avatar;
         _reloading = false;
     }
 
     /// <summary>動かした順番を保存する。保存できなかった場合は、元の順番に戻す。</summary>
-    public void SaveOrder(ITopNode moved)
+    public void SaveOrder(IGroupItem moved)
     {
         var saved = false;
         Run(() =>
         {
             // 分けて保存しないと、ピン止めを外したときに元の位置へ戻れない
             if (moved is PinnedAsset) _library.Store.SetPinnedAssetOrder(Nodes.OfType<PinnedAsset>().Select(p => p.Asset.Asset.Id).ToList());
+            else if (moved is AvatarItem) _library.Store.SetPinnedAvatarOrder(AvatarFilters.Where(a => a.IsPinned).Select(a => a.Name).ToList());
             else foreach (var group in Categories.Skip(1).GroupBy(c => c.IsPinned)) _library.Store.SetCategoryOrder(group.Select(c => c.Name).ToList());
             saved = true;
         });

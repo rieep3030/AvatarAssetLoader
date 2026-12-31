@@ -100,6 +100,25 @@ public sealed class OrderTests : TempFolder
         Assert.True(store.GetAvatars().Single(a => a.Name == "ミナト").IsPinned);
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    public void 対応アバターのピン止めは_編集で1つにまとめても残る(bool own, bool target, bool expected)
+    {
+        using var store = new LibraryStore(DbPath);
+        var id = Guid.NewGuid();
+        store.Add(new Asset(id, new AssetInfo { Title = "本体", Category = "アバター", AvatarName = "みなと" }, StorageMode.Reference, Root, DateTime.UtcNow));
+        store.Add(new Asset(Guid.NewGuid(), new AssetInfo { Title = "衣装", Category = "衣装", Avatars = ["ミナト"] }, StorageMode.Reference, Root, DateTime.UtcNow));
+        store.PinAvatar("みなと", own);
+        store.PinAvatar("ミナト", target);
+
+        store.Update(id, store.GetAssets().Single(a => a.Id == id).Info with { AvatarName = "ミナト" });
+        var avatar = Assert.Single(store.GetAvatars());
+        Assert.Equal((id, expected), (avatar.AssetId, avatar.IsPinned));
+    }
+
     [Fact]
     public void 前の形式のデータは_控えを作ってから更新する()
     {
@@ -153,6 +172,33 @@ public sealed class OrderTests : TempFolder
             store.PinAsset(ids[1], false);
             store.PinAsset(ids[1], true); // 付け直すと最後に入る
             Assert.Equal([ids[2], ids[0], ids[1]], Pinned(store));
+        }
+    }
+
+    [Fact]
+    public void 対応アバターのピン止めは最後に加わり_並べ替えた順番が残る()
+    {
+        string[] Names(LibraryStore store) => [.. store.GetAvatars().Select(a => a.Name)];
+        using (var store = new LibraryStore(DbPath))
+        {
+            store.Add(new Asset(Guid.NewGuid(), new AssetInfo { Title = "衣装", Category = "衣装", Avatars = ["A", "B", "C", "D"] }, StorageMode.Reference, Root, DateTime.UtcNow));
+            foreach (var name in new[] { "C", "A", "B" }) store.PinAvatar(name, true);
+            Assert.Equal(["C", "A", "B", "D"], Names(store));
+            store.SetPinnedAvatarOrder(["B", "C", "A", "D"]); // ピン止めしていないものは変わらない
+            Assert.Equal([true, true, true, false], store.GetAvatars().Select(a => a.IsPinned));
+        }
+        using (var store = new LibraryStore(DbPath))
+        {
+            Assert.Equal(["B", "C", "A", "D"], Names(store));
+            store.PinAvatar("B", false);
+            store.PinAvatar("B", true); // 付け直すと最後に入る
+            Assert.Equal(["C", "A", "B", "D"], Names(store));
+        }
+        Execute(DbPath, "UPDATE avatars SET pinned = 1 WHERE pinned > 0"); // v1.2.0までは、どれも1を入れていた
+        using (var store = new LibraryStore(DbPath))
+        {
+            store.PinAvatar("D", true);
+            Assert.Equal(["A", "B", "C", "D"], Names(store));
         }
     }
 
