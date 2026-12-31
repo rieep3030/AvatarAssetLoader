@@ -10,7 +10,7 @@ public sealed class WindowSettingsTests : TempFolder
     public void 保存した内容を読み戻せる()
     {
         var path = Path.Combine(Root, "data", "window.json");
-        var saved = new WindowSettings { X = -8, Y = 40, Width = 1100.5, Height = 700, Maximized = true };
+        var saved = new WindowSettings { X = -8, Y = 40, Width = 1100.5, Height = 700, Maximized = true, AvatarHeight = 320.5 };
         saved.Save(path);
         Assert.Equal(saved, WindowSettings.Load(path));
     }
@@ -27,6 +27,17 @@ public sealed class WindowSettingsTests : TempFolder
         Assert.Null(WindowSettings.Load(path));
         File.WriteAllText(path, json);
         Assert.Null(WindowSettings.Load(path));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(""","AvatarHeight":-1""")]
+    [InlineData(""","AvatarHeight":999999""")]
+    public void 対応アバターの欄の高さがないか使えなくても_位置と大きさは使う(string avatarHeight)
+    {
+        var path = Path.Combine(Root, "window.json");
+        File.WriteAllText(path, $$"""{"X":100,"Y":80,"Width":1240,"Height":780{{avatarHeight}}}""");
+        Assert.Equal(Saved, WindowSettings.Load(path));
     }
 
     [Theory]

@@ -28,6 +28,8 @@ public partial class MainWindow : Window, IShell
     /// <summary>左の欄の幅から、いちばん上の階層の行で、名前に使える幅を求める。開閉の印と左右の余白を除く。</summary>
     public static readonly IValueConverter TopRowWidth = new FuncValueConverter<double, double>(width => Math.Max(0, width - 48));
 
+    private RowDefinition AvatarRow => Filters.RowDefinitions[2];
+
     private bool _draggingOut;
     private object? _menuTarget;
     private bool _enterDown;
@@ -54,6 +56,15 @@ public partial class MainWindow : Window, IShell
             var sidebar = Columns.ColumnDefinitions[0];
             sidebar.MaxWidth = Math.Clamp(e.NewSize.Width - Columns.ColumnDefinitions[2].Width.Value - MinListWidth, sidebar.MinWidth, MaxSidebarWidth);
         };
+        // 高さを変えるまでは中身に合わせ、230で止める。変えた後は、その高さにする
+        var defaultMaxHeight = AvatarPanel.MaxHeight;
+        AvatarRow.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == RowDefinition.HeightProperty) AvatarPanel.MaxHeight = AvatarRow.Height.IsAuto ? defaultMaxHeight : double.PositiveInfinity;
+        };
+        // ウィンドウが小さいときも、カテゴリの欄を残す。決めた高さは変えないので、広げると戻る
+        Filters.SizeChanged += (_, e) =>
+            AvatarRow.MaxHeight = Math.Max(AvatarRow.MinHeight, e.NewSize.Height - Filters.RowDefinitions[0].ActualHeight - Filters.RowDefinitions[1].MinHeight);
         _statusTimer.Tick += (_, _) => { if (DataContext is MainViewModel vm) vm.Status = ""; };
         AddHandler(KeyDownEvent, IgnoreRepeatedEnter, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel);
@@ -70,15 +81,17 @@ public partial class MainWindow : Window, IShell
         DragDrop.AddDropHandler(this, OnDrop);
     }
 
-    /// <summary>前に閉じたときの位置と大きさで開き、閉じるときに保存する。表示する前に呼ぶ。</summary>
+    /// <summary>前に閉じたときの位置と大きさ、対応アバターの欄の高さで開き、閉じるときに保存する。表示する前に呼ぶ。</summary>
     public void KeepPlacement(string filePath, AppLog log)
     {
+        var saved = WindowSettings.Load(filePath);
+        if (saved?.AvatarHeight is { } avatarHeight) AvatarRow.Height = new GridLength(avatarHeight);
         if (Screens.All is { Count: > 0 } screens)
         {
             var areas = screens.Select(Area).ToArray();
             var main = Area(Screens.Primary ?? screens[0]);
             // 記録がなくても、最初の大きさが画面に収まらなければ縮める
-            _placement = WindowSettings.Load(filePath)?.Fit(areas, main) ?? WindowSettings.Shrink(Width, Height, main);
+            _placement = saved?.Fit(areas, main) ?? WindowSettings.Shrink(Width, Height, main);
             if (_placement is not null)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual;
@@ -98,7 +111,7 @@ public partial class MainWindow : Window, IShell
             if (_placement is null) return;
             try
             {
-                (_placement with { Maximized = LastState == WindowState.Maximized }).Save(filePath);
+                (_placement with { Maximized = LastState == WindowState.Maximized, AvatarHeight = AvatarRow.Height is { IsAbsolute: true } height ? height.Value : null }).Save(filePath);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -277,6 +290,12 @@ public partial class MainWindow : Window, IShell
     }
 
     private void OnSidebarEdgeDoubleTapped(object? sender, TappedEventArgs e) => Columns.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
+
+    private void OnAvatarEdgeDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        e.Pointer.Capture(null); // 2回目に押した時点で届く。放すまでに少し動いても、ドラッグにしない
+        AvatarRow.Height = GridLength.Auto;
+    }
 
     /// <summary>右クリックしたカテゴリ、対応アバター、アセットのメニューを開く。カテゴリの欄の何もない所では、カテゴリを作るメニューを開く。</summary>
     private void OnManageRequested(object? sender, ContextRequestedEventArgs e)

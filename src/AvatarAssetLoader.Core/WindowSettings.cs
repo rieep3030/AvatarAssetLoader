@@ -21,13 +21,17 @@ public sealed record WindowSettings
     public double Height { get; init; }
     public bool Maximized { get; init; }
 
+    /// <summary>左の欄の、対応アバターの欄の高さ。変えていなければnull。</summary>
+    public double? AvatarHeight { get; init; }
+
     /// <summary>記録がないか、読めない場合はnull。最初の位置で開けばよく、起動を止めないため。</summary>
     public static WindowSettings? Load(string filePath)
     {
         try
         {
             var settings = File.Exists(filePath) ? JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(filePath)) : null;
-            return settings is { Width: > 0 and < 30000, Height: > 0 and < 30000 } ? settings : null;
+            if (settings is not { Width: > 0 and < 30000, Height: > 0 and < 30000 }) return null;
+            return settings.AvatarHeight is null or (> 0 and < 30000) ? settings : settings with { AvatarHeight = null };
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
