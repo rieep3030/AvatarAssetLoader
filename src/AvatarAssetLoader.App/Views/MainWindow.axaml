@@ -100,7 +100,7 @@
         <DockPanel>
           <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
-            <ListBox ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
+            <ListBox x:Name="AvatarList" ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
               <ListBox.ItemsPanel>
                 <ItemsPanelTemplate><v:GroupPanel Line="{DynamicResource Line}" /></ItemsPanelTemplate>
               </ListBox.ItemsPanel>

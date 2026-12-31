@@ -489,6 +489,38 @@ public class ViewTests : AppTest
         Assert.Equal(220, columns.ColumnDefinitions[0].ActualWidth, 1);
     });
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, -2)] // 文字の左端をまたいで、手がぶれたとき
+    [InlineData(false, 0)]
+    [InlineData(false, -2)]
+    public Task すべてをダブルクリックすると_カテゴリと対応アバターの両方がすべてになる(bool onCategory, int shift)
+    {
+        Register(3);
+        return OnWindow(async (window, main) =>
+        {
+            main.SearchText = "衣装";
+            main.SelectedNode = main.Categories.Single(c => c.Name == "衣装");
+            main.SelectedAvatar = "ミナト";
+            await Settle(window);
+            Control row = onCategory ? Row(window, d => d is CategoryItem { Name: "すべて" })
+                : window.GetVisualDescendants().OfType<ListBoxItem>().Single(i => i.DataContext is AvatarItem { Name: "すべて" });
+            var text = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "すべて");
+            var point = text.TranslatePoint(new Point(1, text.Bounds.Height / 2), window)!.Value;
+
+            // 1回目のクリックでは、押した側だけが変わる
+            await Click(window, point);
+            Assert.Equal(onCategory ? "すべて" : "衣装", main.SelectedCategory!.Name);
+            Assert.Equal(onCategory ? "ミナト" : "すべて", main.SelectedAvatar);
+
+            await Click(window, point + new Point(shift, 0));
+            Assert.Equal("すべて", main.SelectedCategory!.Name);
+            Assert.Same(main.SelectedCategory, main.SelectedNode);
+            Assert.Equal("すべて", main.SelectedAvatar);
+            Assert.Equal("衣装", main.SearchText);
+        });
+    }
+
     [Fact]
     public Task カテゴリは短い長押しでつかめて_動かしている間も件数が出ている()
     {
