@@ -97,8 +97,13 @@
 
       <!-- 左: 絞り込み -->
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,16">
-        <DockPanel>
-          <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
+        <Grid x:Name="Filters">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="80" />
+            <RowDefinition Height="Auto" MinHeight="72" />
+          </Grid.RowDefinitions>
+          <DockPanel x:Name="AvatarPanel" Grid.Row="2" MaxHeight="230">
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
             <ListBox x:Name="AvatarList" ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
               <ListBox.ItemsPanel>
@@ -133,13 +138,13 @@
               </ListBox.ItemTemplate>
             </ListBox>
           </DockPanel>
-          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="4,0,0,6">
+          <Grid ColumnDefinitions="*,Auto" Margin="4,0,0,6">
             <TextBlock Classes="section" Text="カテゴリ" Margin="0" VerticalAlignment="Center" />
             <Button Grid.Column="1" Background="Transparent" Padding="7" ToolTip.Tip="カテゴリを新規作成" AutomationProperties.Name="カテゴリを新規作成" Command="{Binding AddCategoryCommand}">
               <Path Data="{StaticResource Icon.add}" Fill="{DynamicResource Ink}" Width="12" Height="12" Stretch="Uniform" />
             </Button>
           </Grid>
-          <TreeView x:Name="CategoryTree" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}" Background="Transparent" ContextRequested="OnManageRequested">
+          <TreeView x:Name="CategoryTree" Grid.Row="1" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}" Background="Transparent" ContextRequested="OnManageRequested">
             <TreeView.ItemsPanel>
               <ItemsPanelTemplate><v:GroupPanel Line="{DynamicResource Line}" /></ItemsPanelTemplate>
             </TreeView.ItemsPanel>
@@ -194,7 +199,23 @@
               </DataTemplate>
             </TreeView.DataTemplates>
           </TreeView>
-        </DockPanel>
+
+          <!-- 対応アバターの欄の高さを変える境界線。ダブルクリックで元の高さに戻す -->
+          <GridSplitter x:Name="AvatarEdge" Grid.Row="2" VerticalAlignment="Top" Height="8" MinHeight="0" Margin="-12,0" Background="Transparent" Focusable="False" ResizeDirection="Rows" ResizeBehavior="PreviousAndCurrent" Cursor="SizeNorthSouth" DoubleTapped="OnAvatarEdgeDoubleTapped">
+            <GridSplitter.Template>
+              <ControlTemplate TargetType="GridSplitter">
+                <Border Background="{TemplateBinding Background}">
+                  <Border x:Name="Line" VerticalAlignment="Top" Height="3" IsHitTestVisible="False" />
+                </Border>
+              </ControlTemplate>
+            </GridSplitter.Template>
+            <GridSplitter.Styles>
+              <Style Selector="GridSplitter:pointerover /template/ Border#Line, GridSplitter:pressed /template/ Border#Line">
+                <Setter Property="Background" Value="{DynamicResource SystemAccentColor}" />
+              </Style>
+            </GridSplitter.Styles>
+          </GridSplitter>
+        </Grid>
       </Border>
 
       <!-- 左の欄の幅を変える境界線。ダブルクリックで元の幅に戻す -->

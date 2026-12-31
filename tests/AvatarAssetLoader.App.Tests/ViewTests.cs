@@ -1300,4 +1300,131 @@ public class ViewTests : AppTest
         Assert.True(window.TryFindResource("ContentControlThemeFontFamily", out var tip)); // 説明の吹き出しが使う指定
         Assert.Equal(window.FontFamily, tip);
     });
+
+    // ---- 対応アバターの欄の高さ
+
+    private void RegisterAvatars(int count)
+    {
+        Directory.CreateDirectory(DataFolder);
+        using var store = new LibraryStore(Path.Combine(DataFolder, "library.db"));
+        for (var i = 1; i <= count; i++)
+            store.Add(new Asset(new Guid(i, 0, 0, new byte[8]), new AssetInfo { Title = $"見本{i}", Category = "衣装", Avatars = [$"アバター{i:00}"] }, StorageMode.Reference, Root, new DateTime(2026, 1, 1)));
+    }
+
+    private static async Task DragAvatarEdge(MainWindow window, double by)
+    {
+        var from = Center(window, Find<GridSplitter>(window, "AvatarEdge"));
+        window.MouseMove(from);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(0, by / 2));
+        window.MouseMove(from + new Point(0, by));
+        window.MouseUp(from + new Point(0, by), MouseButton.Left);
+        await Settle(window);
+    }
+
+    // 2回目は、手ぶれで少し動いてから放す
+    private static async Task DoubleClickAvatarEdge(MainWindow window)
+    {
+        await Task.Delay(600); // 前の操作と合わせてダブルクリックにならないようにする
+        var edge = Center(window, Find<GridSplitter>(window, "AvatarEdge"));
+        await Click(window, edge - new Point(0, 2)); // 1回目は、線の上の少しずれた所を押す
+        window.MouseDown(edge, MouseButton.Left);
+        window.MouseMove(edge + new Point(0, 3));
+        window.MouseUp(edge + new Point(0, 3), MouseButton.Left);
+        await Settle(window);
+        await Task.Delay(600);
+    }
+
+    private static double AvatarHeight(Window window) => Find<DockPanel>(window, "AvatarPanel").Bounds.Height;
+
+    [Fact]
+    public Task 境界線のドラッグで対応アバターの欄の高さを変えダブルクリックで戻す()
+    {
+        RegisterAvatars(20);
+        return OnWindow(async (window, _) =>
+        {
+            Assert.Equal(230, AvatarHeight(window));
+            await DragAvatarEdge(window, -100);
+            Assert.Equal(330, AvatarHeight(window), 1.0);
+            await DragAvatarEdge(window, 150);
+            Assert.Equal(180, AvatarHeight(window), 1.0);
+
+            // どちらの欄も、なくなるまでは縮まない
+            await DragAvatarEdge(window, -1000);
+            Assert.Equal(80, Find<TreeView>(window, "CategoryTree").Bounds.Height, 1.0);
+            await DragAvatarEdge(window, 1000);
+            Assert.Equal(72, AvatarHeight(window), 1.0);
+
+            await DoubleClickAvatarEdge(window);
+            Assert.Equal(230, AvatarHeight(window));
+            await DragAvatarEdge(window, -50); // 戻した後も、またドラッグできる
+            Assert.Equal(280, AvatarHeight(window), 1.0);
+        });
+    }
+
+    [Fact]
+    public Task 対応アバターの欄の高さを指のダブルタップで戻しても_下の項目を選ばない()
+    {
+        RegisterAvatars(20);
+        return OnWindow(async (window, main) =>
+        {
+            await DragAvatarEdge(window, 100); // 戻すと、境界線のあった所に対応アバターの行が来る
+            var edge = Center(window, Find<GridSplitter>(window, "AvatarEdge"));
+            var (node, avatar) = (main.SelectedNode, main.SelectedAvatar);
+            for (var i = 0; i < 2; i++)
+            {
+                var finger = window.TouchBegin(edge);
+                window.TouchEnd(finger, edge);
+            }
+            await Settle(window);
+            Assert.Equal(230, AvatarHeight(window));
+            Assert.Same(node, main.SelectedNode);
+            Assert.Equal(avatar, main.SelectedAvatar);
+        });
+    }
+
+    [Fact]
+    public Task 小さいウィンドウではカテゴリの欄を残し広げると決めた高さに戻る()
+    {
+        RegisterAvatars(20);
+        return OnWindow(async (window, _) =>
+        {
+            await DragAvatarEdge(window, -270);
+            Assert.Equal(500, AvatarHeight(window), 1.0);
+            window.Height = 520;
+            await Settle(window);
+            Assert.Equal(80, Find<TreeView>(window, "CategoryTree").Bounds.Height, 1.0);
+            window.Height = 780;
+            await Settle(window);
+            Assert.Equal(500, AvatarHeight(window), 1.0);
+        });
+    }
+
+    [Fact]
+    public Task 対応アバターの欄の高さは次の起動でも使い戻せば最初の高さで開く()
+    {
+        RegisterAvatars(20);
+        var path = Path.Combine(DataFolder, "window.json");
+        return OnUi(async () =>
+        {
+            new BoothSettings { Enabled = false }.Save(Path.Combine(DataFolder, "booth.json"));
+            Assert.Equal(330, await Open(230, window => DragAvatarEdge(window, -100)), 1.0);
+            Assert.Equal(230, await Open(330, DoubleClickAvatarEdge), 1.0);
+            await Open(230, _ => Task.CompletedTask);
+        });
+
+        async Task<double> Open(double expected, Func<MainWindow, Task> action)
+        {
+            using var main = new MainViewModel(Shell, DataFolder, Log);
+            var window = new MainWindow { DataContext = main };
+            window.KeepPlacement(path, Log);
+            window.Show();
+            await Settle(window);
+            Assert.Equal(expected, AvatarHeight(window), 1.0);
+            await action(window);
+            var height = AvatarHeight(window);
+            window.Close();
+            return height;
+        }
+    }
 }
