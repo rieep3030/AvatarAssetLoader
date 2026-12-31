@@ -34,6 +34,7 @@ public partial class MainWindow : Window, IShell
     private bool _exiting;
     private WindowSettings? _placement;
     private readonly CategoryDrag _categoryDrag;
+    private readonly CategoryDrag _avatarDrag;
     private readonly AutoScroll _autoScroll;
     private readonly List<Fade> _dialogs; // 後ろから手前の順
     private readonly Dictionary<Fade, (Control Control, object? Data)?> _focusBefore = [];
@@ -45,6 +46,7 @@ public partial class MainWindow : Window, IShell
     {
         InitializeComponent();
         _categoryDrag = new CategoryDrag(CategoryTree);
+        _avatarDrag = new CategoryDrag(AvatarList);
         _autoScroll = new AutoScroll(this, AssetList, ScrollMark);
         _dialogs = this.GetLogicalDescendants().OfType<Fade>().Where(f => f.IsModal).ToList();
         foreach (var dialog in _dialogs) dialog.ShownChanged += (_, _) => OnDialogChanged(dialog);
@@ -248,7 +250,7 @@ public partial class MainWindow : Window, IShell
     {
         base.OnKeyDown(e);
         if (e.Handled || DataContext is not MainViewModel vm) return;
-        if (e.Key == Key.Escape) e.Handled = _categoryDrag.Cancel() || vm.CancelTop();
+        if (e.Key == Key.Escape) e.Handled = _categoryDrag.Cancel() || _avatarDrag.Cancel() || vm.CancelTop();
         if (e.Key != Key.Enter) return;
         // Enterに専用の動作がある欄では、それができないときも画面全体は確定しない
         e.Handled = e.Source is InputElement { KeyBindings.Count: > 0 } || vm.ConfirmTop();
@@ -284,7 +286,7 @@ public partial class MainWindow : Window, IShell
     /// <summary>右クリックしたカテゴリ、対応アバター、アセットのメニューを開く。カテゴリの欄の何もない所では、カテゴリを作るメニューを開く。中央の一覧の何もない所では開かない。</summary>
     private void OnManageRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (_categoryDrag.IsDragging || DataContext is not MainViewModel vm) return;
+        if (_categoryDrag.IsDragging || _avatarDrag.IsDragging || DataContext is not MainViewModel vm) return;
         var item = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem);
         var target = item?.DataContext is PinnedAsset pinned ? pinned.Asset : item?.DataContext;
         if (item is null ? sender != CategoryTree : !MainViewModel.CanPin(target) && !MainViewModel.CanManage(target)) return;
