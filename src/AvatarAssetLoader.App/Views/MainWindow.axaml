@@ -100,7 +100,7 @@
         <DockPanel>
           <DockPanel DockPanel.Dock="Bottom" MaxHeight="230">
             <TextBlock DockPanel.Dock="Top" Classes="section" Text="対応アバター" Margin="4,12,0,6" />
-            <ListBox ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
+            <ListBox x:Name="AvatarList" ItemsSource="{Binding AvatarFilters}" SelectedValue="{Binding SelectedAvatar}" SelectedValueBinding="{Binding Name, DataType=vm:AvatarItem}" Background="Transparent" ContextRequested="OnManageRequested">
               <ListBox.ItemsPanel>
                 <ItemsPanelTemplate><v:GroupPanel Line="{DynamicResource Line}" /></ItemsPanelTemplate>
               </ListBox.ItemsPanel>
@@ -110,6 +110,17 @@
                   <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
                   <Setter Property="Padding" Value="10,7,18,7" />
                   <Setter Property="CornerRadius" Value="5" />
+                  <!-- 選択の色は半透明なので、並べ替えで重なった項目が透けないように、下地を敷けるようにする -->
+                  <Setter Property="Template">
+                    <ControlTemplate TargetType="ListBoxItem">
+                      <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" CornerRadius="{TemplateBinding CornerRadius}" />
+                      </Border>
+                    </ControlTemplate>
+                  </Setter>
+                </Style>
+                <Style Selector="ListBoxItem.dragging">
+                  <Setter Property="Background" Value="{DynamicResource Surface}" />
                 </Style>
               </ListBox.Styles>
               <ListBox.ItemTemplate>
@@ -224,7 +235,7 @@
           </Button>
         </Grid>
         <Panel>
-          <ListBox x:Name="AssetList" ItemsSource="{Binding VisibleAssets}" SelectedItem="{Binding SelectedAsset}" Background="Transparent" Padding="0,0,0,76"
+          <ListBox x:Name="AssetList" ItemsSource="{Binding VisibleAssets}" SelectedItem="{Binding SelectedAsset}" Background="Transparent" Padding="0,0,0,76" ContextRequested="OnManageRequested"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate><v:UniformWrapPanel /></ItemsPanelTemplate>
@@ -252,6 +263,11 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <!-- ホイールクリックで一覧を送っている間、押した場所に出す印 -->
+          <Border x:Name="ScrollMark" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Width="32" Height="32" CornerRadius="16"
+                  Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Muted}" BorderThickness="1">
+            <Path Data="{StaticResource Icon.unfold_more}" Fill="{DynamicResource Ink}" Width="10" Height="20" Stretch="Uniform" />
+          </Border>
           <StackPanel IsVisible="{Binding IsNoMatch}" Margin="0,0,18,0" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="条件に合うアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
             <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してください。" TextWrapping="Wrap" TextAlignment="Center" />

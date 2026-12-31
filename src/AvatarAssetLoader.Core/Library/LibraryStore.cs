@@ -119,8 +119,9 @@ public sealed class LibraryStore : IDisposable
     public IReadOnlyList<Category> GetCategoryDetails() =>
         Read("SELECT name, color, pinned FROM categories ORDER BY pinned DESC, sort_order", r => new Category(r.GetString(0), r.GetInt32(1), r.GetBoolean(2)));
 
+    /// <summary>ピン止めしたものを並べ替えた順番で、残りを名前順で返す。</summary>
     public IReadOnlyList<Avatar> GetAvatars() =>
-        Read("SELECT id, name, asset_id, pinned FROM avatars ORDER BY pinned DESC, name", r => new Avatar(Guid.Parse(r.GetString(0)), r.GetString(1), r.IsDBNull(2) ? null : Guid.Parse(r.GetString(2)), r.GetBoolean(3)));
+        Read("SELECT id, name, asset_id, pinned FROM avatars ORDER BY pinned = 0, pinned, name", r => new Avatar(Guid.Parse(r.GetString(0)), r.GetString(1), r.IsDBNull(2) ? null : Guid.Parse(r.GetString(2)), r.GetBoolean(3)));
 
     /// <summary>新しく登録した順に返す。</summary>
     public IReadOnlyList<Asset> GetAssets()
@@ -171,10 +172,19 @@ public sealed class LibraryStore : IDisposable
     public void PinCategory(string name, bool pinned) =>
         Command("UPDATE categories SET pinned = $pinned WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
 
+    // 対応アバターとアセットのpinnedには、ピン止めした中での順番を1から入れる（0はピン止めなし）。形式を変えずに済み、前の版でも開ける
     public void PinAvatar(string name, bool pinned) =>
-        Command("UPDATE avatars SET pinned = $pinned WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
+        Command("UPDATE avatars SET pinned = CASE WHEN $pinned THEN (SELECT MAX(pinned) + 1 FROM avatars) ELSE 0 END WHERE name = $name", null, ("$pinned", pinned), ("$name", name)).ExecuteNonQuery();
 
-    // アセットのpinnedには、ピン止めした中での順番を1から入れる（0はピン止めなし）。形式を変えずに済み、v1.2.0-rc.1でも開ける
+    /// <summary>ピン止めした対応アバターを、渡した順番にする。</summary>
+    public void SetPinnedAvatarOrder(IReadOnlyList<string> names)
+    {
+        using var transaction = _db.BeginTransaction();
+        foreach (var (index, name) in names.Index())
+            Command("UPDATE avatars SET pinned = $order WHERE name = $name AND pinned > 0", transaction, ("$order", index + 1), ("$name", name)).ExecuteNonQuery();
+        transaction.Commit();
+    }
+
     public void PinAsset(Guid id, bool pinned) =>
         Command("UPDATE assets SET pinned = CASE WHEN $pinned THEN (SELECT MAX(pinned) + 1 FROM assets) ELSE 0 END WHERE id = $id", null, ("$pinned", pinned), ("$id", id.ToString())).ExecuteNonQuery();
 
@@ -238,7 +248,7 @@ public sealed class LibraryStore : IDisposable
             INSERT OR IGNORE INTO asset_avatars
                 SELECT x.asset_id, $id FROM asset_avatars x JOIN avatars a ON a.id = x.avatar_id WHERE a.name = $name AND a.id <> $id;
             UPDATE avatars SET asset_id = COALESCE(asset_id, (SELECT asset_id FROM avatars WHERE name = $name AND id <> $id)),
-                pinned = MAX(pinned, COALESCE((SELECT pinned FROM avatars WHERE name = $name AND id <> $id), 0)) WHERE id = $id;
+                pinned = CASE WHEN pinned > 0 THEN pinned ELSE COALESCE((SELECT pinned FROM avatars WHERE name = $name AND id <> $id), 0) END WHERE id = $id;
             DELETE FROM avatars WHERE name = $name AND id <> $id;
             UPDATE avatars SET name = $name WHERE id = $id;
             """, transaction, parameters).ExecuteNonQuery();
