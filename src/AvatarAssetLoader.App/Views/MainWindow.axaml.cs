@@ -289,7 +289,7 @@ public partial class MainWindow : Window, IShell
         if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is AssetItem or PinnedAsset) e.Handled = true;
     }
 
-    private void OnSidebarEdgeDoubleTapped(object? sender, TappedEventArgs e) => Columns.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
+    private void OnSidebarEdgeDoubleTapped(object? sender, TappedEventArgs e) => ResetOnRelease(sender, () => Columns.ColumnDefinitions[0].Width = new GridLength(SidebarWidth));
 
     private void OnAvatarEdgeDoubleTapped(object? sender, TappedEventArgs e) => ResetOnRelease(sender, () => AvatarRow.Height = GridLength.Auto);
 

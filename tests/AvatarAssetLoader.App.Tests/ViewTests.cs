@@ -485,9 +485,38 @@ public class ViewTests : AppTest
 
         await Task.Delay(600); // 前の操作と合わせてダブルクリックにならないようにする
         await Click(window, new Point(157, 300));
-        await Click(window, new Point(157, 300));
-        Assert.Equal(220, columns.ColumnDefinitions[0].ActualWidth, 1);
+        window.MouseDown(new Point(156, 300), MouseButton.Left); // 1回目と少しずれた所を押し、手ぶれで少し動いてから放す
+        window.MouseMove(new Point(160, 300));
+        window.MouseUp(new Point(160, 300), MouseButton.Left);
+        await Settle(window);
+        Assert.Equal(220, columns.ColumnDefinitions[0].ActualWidth);
+        await Task.Delay(600);
+        await Drag(217, 267); // 戻した後も、またドラッグできる
+        Assert.Equal(270, columns.ColumnDefinitions[0].ActualWidth, 1);
     });
+
+    [Fact]
+    public Task 左の欄の幅を指のダブルタップで戻しても_下のカテゴリを選ばない() => OnWindow(async (window, main) =>
+    {
+        var sidebar = Find<Grid>(window, "Columns").ColumnDefinitions[0];
+        sidebar.Width = new GridLength(160);
+        await Settle(window);
+        var selected = main.SelectedNode;
+        var row = Center(window, Row(window, d => d is CategoryItem { Name: "衣装" }));
+        await DoubleTap(window, new Point(157, row.Y));
+        Assert.Equal(220, sidebar.ActualWidth);
+        Assert.Same(selected, main.SelectedNode);
+    });
+
+    private static async Task DoubleTap(Window window, Point point)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            var finger = window.TouchBegin(point);
+            window.TouchEnd(finger, point);
+        }
+        await Settle(window);
+    }
 
     [Fact]
     public Task カテゴリは短い長押しでつかめて_動かしている間も件数が出ている()
