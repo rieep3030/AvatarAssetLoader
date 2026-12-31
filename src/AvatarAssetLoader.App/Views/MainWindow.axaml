@@ -222,7 +222,7 @@
       <GridSplitter x:Name="SidebarEdge" HorizontalAlignment="Right" Width="6" MinWidth="0" Background="Transparent" Focusable="False" ResizeDirection="Columns" ResizeBehavior="CurrentAndNext" Cursor="SizeWestEast" DoubleTapped="OnSidebarEdgeDoubleTapped">
         <GridSplitter.Template>
           <ControlTemplate TargetType="GridSplitter">
-            <Border Background="{TemplateBinding Background}"><Border x:Name="Line" HorizontalAlignment="Right" Width="3" /></Border>
+            <Border Background="{TemplateBinding Background}"><Border x:Name="Line" HorizontalAlignment="Right" Width="3" IsHitTestVisible="False" /></Border>
           </ControlTemplate>
         </GridSplitter.Template>
         <GridSplitter.Styles>
