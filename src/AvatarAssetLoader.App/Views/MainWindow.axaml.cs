@@ -35,6 +35,7 @@ public partial class MainWindow : Window, IShell
     private WindowSettings? _placement;
     private readonly CategoryDrag _categoryDrag;
     private readonly CategoryDrag _avatarDrag;
+    private readonly AutoScroll _autoScroll;
     private readonly List<Fade> _dialogs; // 後ろから手前の順
     private readonly Dictionary<Fade, (Control Control, object? Data)?> _focusBefore = [];
     private (Control Control, object? Data)? _focusToRestore; // 閉じた直後に、次の画面が開くことがある
@@ -46,6 +47,7 @@ public partial class MainWindow : Window, IShell
         InitializeComponent();
         _categoryDrag = new CategoryDrag(CategoryTree);
         _avatarDrag = new CategoryDrag(AvatarList);
+        _autoScroll = new AutoScroll(this, AssetList, ScrollMark);
         _dialogs = this.GetLogicalDescendants().OfType<Fade>().Where(f => f.IsModal).ToList();
         foreach (var dialog in _dialogs) dialog.ShownChanged += (_, _) => OnDialogChanged(dialog);
         AddHandler(KeyDownEvent, KeepFocusInDialog, RoutingStrategies.Tunnel);
@@ -193,6 +195,7 @@ public partial class MainWindow : Window, IShell
     {
         if (dialog.IsShown)
         {
+            _autoScroll.Stop();
             var focused = FocusManager?.GetFocusedElement() as Control;
             if (focused is MenuItem) focused = _focusBeforeMenu; // 右クリックメニューから開いた
             _focusBefore[dialog] = focused is null or Window ? _focusToRestore : (focused, focused.DataContext);
@@ -264,7 +267,7 @@ public partial class MainWindow : Window, IShell
     /// <summary>何もない所をクリックしたら、入力先と、一覧の選択を外す。右の詳細と下のバーでは、見ている内容が消えないように、入力先だけを外す。</summary>
     private void OnBlankTapped(object? sender, TappedEventArgs e)
     {
-        if (TopDialog is not null || e.Source is not Visual source) return;
+        if (TopDialog is not null || _autoScroll.IsIgnoringClick || e.Source is not Visual source) return;
         if (!Columns.IsVisualAncestorOf(source) && source != Columns) return; // メニューと、メニューを閉じるだけのクリックは、別の部品に届く
         if (source.GetSelfAndVisualAncestors().Any(v => v is ListBoxItem or TreeViewItem or Button or TextBox or Thumb or ScrollBar)) return;
         FocusManager?.Focus(null);
@@ -280,13 +283,14 @@ public partial class MainWindow : Window, IShell
 
     private void OnSidebarEdgeDoubleTapped(object? sender, TappedEventArgs e) => Columns.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
 
-    /// <summary>右クリックしたカテゴリ、対応アバター、アセットのメニューを開く。カテゴリの欄の何もない所では、カテゴリを作るメニューを開く。</summary>
+    /// <summary>右クリックしたカテゴリ、対応アバター、アセットのメニューを開く。カテゴリの欄の何もない所では、カテゴリを作るメニューを開く。中央の一覧の何もない所では開かない。</summary>
     private void OnManageRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (_categoryDrag.IsDragging || _avatarDrag.IsDragging || DataContext is not MainViewModel vm) return;
         var item = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem);
         var target = item?.DataContext is PinnedAsset pinned ? pinned.Asset : item?.DataContext;
         if (item is null ? sender != CategoryTree : !MainViewModel.CanPin(target) && !MainViewModel.CanManage(target)) return;
+        if (sender == AssetList) vm.SelectedAsset = target as AssetItem; // キーで開いたときは、まだ選ばれていないことがある
         _menuTarget = target;
         _focusBeforeMenu = FocusManager?.GetFocusedElement() as Control;
         var menu = (MenuFlyout)Resources[item is null ? "NewCategoryMenu" : target is AssetItem ? "AssetMenu" : "ManageMenu"]!;

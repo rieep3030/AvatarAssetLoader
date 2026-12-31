@@ -235,7 +235,7 @@
           </Button>
         </Grid>
         <Panel>
-          <ListBox x:Name="AssetList" ItemsSource="{Binding VisibleAssets}" SelectedItem="{Binding SelectedAsset}" Background="Transparent" Padding="0,0,0,76"
+          <ListBox x:Name="AssetList" ItemsSource="{Binding VisibleAssets}" SelectedItem="{Binding SelectedAsset}" Background="Transparent" Padding="0,0,0,76" ContextRequested="OnManageRequested"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate><v:UniformWrapPanel /></ItemsPanelTemplate>
@@ -263,6 +263,11 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <!-- ホイールクリックで一覧を送っている間、押した場所に出す印 -->
+          <Border x:Name="ScrollMark" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Width="32" Height="32" CornerRadius="16"
+                  Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Muted}" BorderThickness="1">
+            <Path Data="{StaticResource Icon.unfold_more}" Fill="{DynamicResource Ink}" Width="10" Height="20" Stretch="Uniform" />
+          </Border>
           <StackPanel IsVisible="{Binding IsNoMatch}" Margin="0,0,18,0" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
             <TextBlock Text="条件に合うアセットがありません" FontWeight="SemiBold" HorizontalAlignment="Center" />
             <TextBlock Classes="muted" Text="キーワードを減らすか、カテゴリと対応アバターを「すべて」に戻してください。" TextWrapping="Wrap" TextAlignment="Center" />
