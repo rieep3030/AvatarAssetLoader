@@ -4,7 +4,7 @@ AvatarAssetLoaderは、VRChatのアバターや衣装などのUnityアセット�
 
 > このアプリは個人が開発した非公式のツールです。BOOTHおよびピクシブ株式会社が提供・公認するものではありません。
 
-### **[⬇ AvatarAssetLoader v1.2.0をダウンロード](https://github.com/rieep3030/AvatarAssetLoader/releases/download/v1.2.0/AvatarAssetLoader-v1.2.0-setup.exe)**　Windows 11（64ビット）対応・無料
+### **[⬇ AvatarAssetLoader v1.2.1をダウンロード](https://github.com/rieep3030/AvatarAssetLoader/releases/download/v1.2.1/AvatarAssetLoader-v1.2.1-setup.exe)**　Windows 11（64ビット）対応・無料
 
 ![メイン画面](docs/images/main.png)
 
