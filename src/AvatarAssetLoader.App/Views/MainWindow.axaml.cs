@@ -53,6 +53,8 @@ public partial class MainWindow : Window, IShell
         AddHandler(KeyDownEvent, KeepFocusInDialog, RoutingStrategies.Tunnel);
         AddHandler(TappedEvent, OnBlankTapped); // 押した時点で働くと、余白から指で送ったときも選択が外れる
         CategoryTree.AddHandler(PointerPressedEvent, KeepSelectionOnRightClick, RoutingStrategies.Tunnel);
+        // 行を選ぶと処理済みになるため、処理済みのものも受け取る
+        foreach (var list in new Control[] { CategoryTree, AvatarList }) list.AddHandler(PointerPressedEvent, ShowAllOnDoubleClick, RoutingStrategies.Bubble, handledEventsToo: true);
         Columns.SizeChanged += (_, e) =>
         {
             var sidebar = Columns.ColumnDefinitions[0];
@@ -282,6 +284,15 @@ public partial class MainWindow : Window, IShell
     }
 
     private void OnSidebarEdgeDoubleTapped(object? sender, TappedEventArgs e) => Columns.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
+
+    /// <summary>カテゴリか対応アバターの「すべて」をダブルクリックしたら、もう一方も「すべて」にする。</summary>
+    /// <remarks>DoubleTappedは、2回のクリックが行の中の別の部品（文字と余白など）に当たると届かないため、押した回数で見分ける。</remarks>
+    private void ShowAllOnDoubleClick(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.ClickCount != 2 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var row = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c is ListBoxItem or TreeViewItem);
+        if (row?.DataContext is CategoryItem { Name: MainViewModel.All } or AvatarItem { Name: MainViewModel.All }) (DataContext as MainViewModel)?.ShowAll();
+    }
 
     /// <summary>右クリックしたカテゴリ、対応アバター、アセットのメニューを開く。カテゴリの欄の何もない所では、カテゴリを作るメニューを開く。中央の一覧の何もない所では開かない。</summary>
     private void OnManageRequested(object? sender, ContextRequestedEventArgs e)

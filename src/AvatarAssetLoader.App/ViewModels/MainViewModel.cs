@@ -211,6 +211,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Filter(asset.Asset.Id);
     }
 
+    /// <summary>カテゴリと対応アバターの両方を「すべて」にする。検索語は変えない。</summary>
+    public void ShowAll()
+    {
+        SelectedNode = Categories.First();
+        SelectedAvatar = All;
+    }
+
     /// <summary>検索語と対応アバターの条件に合うか。</summary>
     private bool IsMatch(AssetItem asset) =>
         (SelectedAvatar is not { } a || a == All || asset.IsFor(a)) && asset.Matches(SearchText.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries));
