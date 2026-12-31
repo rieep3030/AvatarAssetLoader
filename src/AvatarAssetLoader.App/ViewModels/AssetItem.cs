@@ -49,9 +49,12 @@ public sealed partial class CategoryItem(string name, int count, bool isPinned =
 }
 
 /// <summary>左の欄に出す対応アバター。</summary>
-public sealed record AvatarItem(string Name, bool IsPinned = false) : IGroupItem
+public sealed partial class AvatarItem(string name, bool isPinned = false) : ObservableObject, IGroupItem
 {
-    public bool StartsGroup { get; set; }
+    public string Name { get; } = name;
+    public bool IsPinned { get; } = isPinned;
+
+    [ObservableProperty] private bool _startsGroup; // 並べ替えで変わる
 }
 
 /// <summary>一覧と詳細に表示するアセット。</summary>
