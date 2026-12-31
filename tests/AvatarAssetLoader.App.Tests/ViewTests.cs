@@ -649,6 +649,136 @@ public class ViewTests : AppTest
     });
 
     [Fact]
+    public Task ホイールクリックすると_離した向きへ一覧を送り続け_次のクリックで止まる()
+    {
+        Register(200);
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            var viewer = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+            var mark = Find<Border>(window, "ScrollMark");
+            var start = list.TranslatePoint(new Point(80, 200), window)!.Value;
+            var selected = main.SelectedAsset;
+
+            await Click(window, start, MouseButton.Middle);
+            Assert.True(mark.IsVisible);
+            Assert.Equal(start, Center(window, mark));
+            await Task.Delay(100);
+            Assert.Equal(0, viewer.Offset.Y); // 離すまでは動かない
+            window.MouseMove(start + new Point(0, 200));
+            await WaitUntil(() => viewer.Offset.Y > 100);
+            window.MouseMove(start - new Point(0, 100));
+            var far = viewer.Offset.Y;
+            await WaitUntil(() => viewer.Offset.Y < far - 20);
+
+            // 止めるクリックは、押した場所のものに働かない
+            foreach (var (button, x) in new[] { (MouseButton.Left, 80), (MouseButton.Right, 80), (MouseButton.Middle, 80), (MouseButton.Left, -100) })
+            {
+                if (!mark.IsVisible) await Click(window, start, MouseButton.Middle);
+                await Click(window, list.TranslatePoint(new Point(x, 330), window)!.Value, button);
+                Assert.False(mark.IsVisible);
+                Assert.False(((MenuFlyout)window.Resources["AssetMenu"]!).IsOpen);
+                Assert.Same(selected, main.SelectedAsset);
+                Assert.Equal("すべて", main.SelectedCategory!.Name);
+            }
+            var stopped = viewer.Offset.Y;
+            await Task.Delay(60);
+            Assert.Equal(stopped, viewer.Offset.Y);
+
+            // 止めた後のクリックは、普段どおり働く
+            await Click(window, start);
+            Assert.NotSame(selected, main.SelectedAsset);
+        });
+    }
+
+    [Fact]
+    public Task ホイールを押したまま動かしたときは_放すと止まる()
+    {
+        Register(200);
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            var viewer = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+            var mark = Find<Border>(window, "ScrollMark");
+            var start = list.TranslatePoint(new Point(80, 200), window)!.Value;
+            window.MouseMove(start);
+            window.MouseDown(start, MouseButton.Middle);
+            window.MouseMove(start + new Point(0, 150), RawInputModifiers.MiddleMouseButton);
+            await WaitUntil(() => viewer.Offset.Y > 20);
+            window.MouseUp(start + new Point(0, 150), MouseButton.Middle);
+            Assert.False(mark.IsVisible);
+
+            await Click(window, start, MouseButton.Middle);
+            Assert.True(mark.IsVisible);
+            await Press(window, Key.Escape);
+            Assert.False(mark.IsVisible);
+
+            await Click(window, start, MouseButton.Middle);
+            window.MouseWheel(start, new Vector(0, -1));
+            Assert.False(mark.IsVisible);
+
+            // ホイールを押したまま別のボタンを押したとき
+            var selected = main.SelectedAsset;
+            window.MouseDown(start, MouseButton.Middle);
+            Assert.True(mark.IsVisible);
+            window.MouseDown(start, MouseButton.Right, RawInputModifiers.MiddleMouseButton);
+            Assert.False(mark.IsVisible);
+            window.MouseUp(start, MouseButton.Right, RawInputModifiers.MiddleMouseButton);
+            window.MouseUp(start, MouseButton.Middle);
+            await Settle(window);
+            Assert.False(((MenuFlyout)window.Resources["AssetMenu"]!).IsOpen);
+            Assert.Same(selected, main.SelectedAsset);
+
+            await Click(window, start, MouseButton.Middle);
+            main.AskDeleteCommand.Execute(null); // 別の画面が重なったとき
+            await Settle(window);
+            Assert.False(mark.IsVisible);
+        });
+    }
+
+    [Fact]
+    public Task 一覧が画面に収まっていれば_ホイールクリックしても何も起きない()
+    {
+        Register(2);
+        return OnWindow(async (window, _) =>
+        {
+            await Click(window, Find<ListBox>(window, "AssetList").TranslatePoint(new Point(80, 100), window)!.Value, MouseButton.Middle);
+            Assert.False(Find<Border>(window, "ScrollMark").IsVisible);
+        });
+    }
+
+    [Fact]
+    public Task 中央のアセットを右クリックすると_選んでから左の欄と同じメニューが出る()
+    {
+        RegisterAvatars();
+        return OnWindow(async (window, main) =>
+        {
+            var list = Find<ListBox>(window, "AssetList");
+            var flyout = (MenuFlyout)window.Resources["AssetMenu"]!;
+            Control Tile(string title) => list.GetVisualDescendants().OfType<ListBoxItem>().Single(i => i.DataContext is AssetItem a && a.Info.Title == title);
+            await Click(window, list.TranslatePoint(new Point(80, list.Bounds.Height - 10), window)!.Value, MouseButton.Right);
+            Assert.False(flyout.IsOpen); // 何もない所
+
+            Assert.NotEqual("A衣装", main.SelectedAsset!.Info.Title);
+            await Click(window, Center(window, Tile("A衣装")), MouseButton.Right);
+            Assert.True(flyout.IsOpen);
+            Assert.Equal(("A衣装", "すべて"), (main.SelectedAsset!.Info.Title, main.SelectedCategory!.Name));
+            Assert.Equal(["ピン止め", "編集", "フォルダを開く", "BOOTH", "削除"], Menu(window, "AssetMenu").Where(i => i.IsVisible).Select(i => (string)i.Header!));
+            Menu(window, "AssetMenu")[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            await Settle(window);
+            Assert.Equal("A衣装", Assert.Single(main.Nodes.OfType<PinnedAsset>()).Name);
+            Assert.Equal("A衣装", main.SelectedAsset!.Info.Title);
+            Menu(window, "AssetMenu")[4].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("A衣装", main.DeleteTarget!.Info.Title);
+            main.DeleteTarget = null;
+            await Settle(window);
+
+            Tile("B衣装").RaiseEvent(new ContextRequestedEventArgs()); // キーで開いたとき
+            Assert.Equal("B衣装", main.SelectedAsset!.Info.Title);
+        });
+    }
+
+    [Fact]
     public Task 左の欄のアセットの右クリックは_選択を変えずに押した行に働く()
     {
         RegisterAvatars();
