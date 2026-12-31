@@ -1110,7 +1110,7 @@ public class ViewTests : AppTest
     {
         await Task.Delay(600); // 前の操作と合わせてダブルクリックにならないようにする
         var edge = Center(window, Find<GridSplitter>(window, "AvatarEdge"));
-        await Click(window, edge);
+        await Click(window, edge - new Point(0, 2)); // 1回目は、線の上の少しずれた所を押す
         window.MouseDown(edge, MouseButton.Left);
         window.MouseMove(edge + new Point(0, 3));
         window.MouseUp(edge + new Point(0, 3), MouseButton.Left);
@@ -1142,6 +1142,27 @@ public class ViewTests : AppTest
             Assert.Equal(230, AvatarHeight(window));
             await DragAvatarEdge(window, -50); // 戻した後も、またドラッグできる
             Assert.Equal(280, AvatarHeight(window), 1.0);
+        });
+    }
+
+    [Fact]
+    public Task 対応アバターの欄の高さを指のダブルタップで戻しても_下の項目を選ばない()
+    {
+        RegisterAvatars(20);
+        return OnWindow(async (window, main) =>
+        {
+            await DragAvatarEdge(window, 100); // 戻すと、境界線のあった所に対応アバターの行が来る
+            var edge = Center(window, Find<GridSplitter>(window, "AvatarEdge"));
+            var (node, avatar) = (main.SelectedNode, main.SelectedAvatar);
+            for (var i = 0; i < 2; i++)
+            {
+                var finger = window.TouchBegin(edge);
+                window.TouchEnd(finger, edge);
+            }
+            await Settle(window);
+            Assert.Equal(230, AvatarHeight(window));
+            Assert.Same(node, main.SelectedNode);
+            Assert.Equal(avatar, main.SelectedAvatar);
         });
     }
 

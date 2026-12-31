@@ -291,10 +291,21 @@ public partial class MainWindow : Window, IShell
 
     private void OnSidebarEdgeDoubleTapped(object? sender, TappedEventArgs e) => Columns.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
 
-    private void OnAvatarEdgeDoubleTapped(object? sender, TappedEventArgs e)
+    private void OnAvatarEdgeDoubleTapped(object? sender, TappedEventArgs e) => ResetOnRelease(sender, () => AvatarRow.Height = GridLength.Auto);
+
+    /// <summary>
+    /// 境界線をダブルクリックした後、ボタンを放してから戻す。ダブルクリックは2回目に押した時点で届き、放すまでに少し動くと、ドラッグで上書きされるため。
+    /// </summary>
+    private static void ResetOnRelease(object? edge, Action reset)
     {
-        e.Pointer.Capture(null); // 2回目に押した時点で届く。放すまでに少し動いても、ドラッグにしない
-        AvatarRow.Height = GridLength.Auto;
+        if (edge is not Thumb thumb) return;
+        thumb.DragCompleted += OnReleased;
+
+        void OnReleased(object? sender, VectorEventArgs e)
+        {
+            thumb.DragCompleted -= OnReleased;
+            reset();
+        }
     }
 
     /// <summary>右クリックしたカテゴリ、対応アバター、アセットのメニューを開く。カテゴリの欄の何もない所では、カテゴリを作るメニューを開く。</summary>

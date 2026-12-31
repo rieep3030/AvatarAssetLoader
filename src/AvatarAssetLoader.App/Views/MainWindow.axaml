@@ -194,7 +194,7 @@
             <GridSplitter.Template>
               <ControlTemplate TargetType="GridSplitter">
                 <Border Background="{TemplateBinding Background}">
-                  <Border x:Name="Line" VerticalAlignment="Top" Height="3" />
+                  <Border x:Name="Line" VerticalAlignment="Top" Height="3" IsHitTestVisible="False" />
                 </Border>
               </ControlTemplate>
             </GridSplitter.Template>
