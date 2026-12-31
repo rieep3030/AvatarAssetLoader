@@ -323,12 +323,13 @@ public sealed class LibraryStore : IDisposable
         if (existing is null && Command("UPDATE avatars SET name = $name WHERE asset_id = $id", transaction, idParameter, ("$name", name)).ExecuteNonQuery() > 0) return;
 
         EnsureAvatar(name, transaction);
-        // 改名先が既にある場合は、今のアバターを選んでいる衣装も改名先へ移してから1つにまとめる
+        // 改名先が既にある場合は、今のアバターを選んでいる衣装とピン止めも改名先へ移してから1つにまとめる
         Command("""
             INSERT OR IGNORE INTO asset_avatars
                 SELECT x.asset_id, target.id FROM asset_avatars x
                 JOIN avatars own ON own.id = x.avatar_id AND own.asset_id = $id AND own.name <> $name
                 JOIN avatars target ON target.name = $name;
+            UPDATE avatars SET pinned = COALESCE(NULLIF((SELECT pinned FROM avatars WHERE asset_id = $id AND name <> $name), 0), pinned) WHERE name = $name;
             DELETE FROM avatars WHERE asset_id = $id AND name <> $name COLLATE NOCASE;
             """, transaction, idParameter, ("$name", name)).ExecuteNonQuery();
         Command("UPDATE avatars SET asset_id = $id, name = $name WHERE name = $name", transaction, idParameter, ("$name", name)).ExecuteNonQuery();
