@@ -778,6 +778,61 @@ public class ViewTests : AppTest
     }
 
     [Fact]
+    public Task ピン止めした対応アバターを長押しで並べ替える()
+    {
+        RegisterAvatars();
+        using (var store = new LibraryStore(Path.Combine(DataFolder, "library.db")))
+            store.Add(new Asset(Guid.NewGuid(), new AssetInfo { Title = "C衣装", Category = "衣装", Avatars = ["アオ", "カエデ", "ユキ"] }, StorageMode.Reference, Root, DateTime.UtcNow));
+        return OnWindow(async (window, main) =>
+        {
+            string[] Names() => [.. main.AvatarFilters.Select(a => a.Name)];
+            ListBoxItem Item(string name) => window.GetVisualDescendants().OfType<ListBoxItem>().Single(i => i.DataContext is AvatarItem a && a.Name == name);
+            Point At(string name, double y) => Item(name).TranslatePoint(new Point(60, y), window)!.Value;
+            async Task Drag(string name, Point to, bool cancel = false)
+            {
+                window.MouseMove(At(name, 16));
+                window.MouseDown(At(name, 16), MouseButton.Left);
+                await WaitUntil(() => Item(name).Classes.Contains("dragging"));
+                window.MouseMove(to);
+                Assert.True(Item(name).Background is ISolidColorBrush { Color.A: 255 }); // 重なった行が透けない
+                if (cancel) await Press(window, Key.Escape);
+                window.MouseUp(to, MouseButton.Left);
+                await Task.Delay(250); // 滑る動きが終わるまで
+                await Settle(window);
+            }
+
+            foreach (var name in new[] { "ユキ", "ミナト", "アオ" }) main.TogglePin(main.AvatarFilters.Single(a => a.Name == name));
+            await Settle(window);
+            Assert.Equal(["すべて", "ユキ", "ミナト", "アオ", "カエデ"], Names()); // 新しいものは最後に入る
+
+            await Drag("アオ", At("ユキ", 2));
+            Assert.Equal(["すべて", "アオ", "ユキ", "ミナト", "カエデ"], Names());
+            Assert.Equal(["アオ", "カエデ"], main.AvatarFilters.Where(a => a.StartsGroup).Select(a => a.Name));
+            Assert.Equal("アオ", main.SelectedAvatar);
+            Assert.True(Item("アオ").IsSelected);
+            Assert.Equal(["C衣装"], main.VisibleAssets.Select(a => a.Info.Title));
+
+            await Drag("アオ", At("カエデ", 30)); // ピン止めしていないものより下へは動かない
+            Assert.Equal(["すべて", "ユキ", "ミナト", "アオ", "カエデ"], Names());
+            await Drag("アオ", At("ユキ", 2), cancel: true);
+            Assert.Equal(["すべて", "ユキ", "ミナト", "アオ", "カエデ"], Names());
+
+            // ピン止めしていないものと「すべて」は、つかめない
+            foreach (var name in new[] { "カエデ", "すべて" })
+            {
+                window.MouseMove(At(name, 16));
+                window.MouseDown(At(name, 16), MouseButton.Left);
+                await Task.Delay(250);
+                Assert.DoesNotContain("dragging", Item(name).Classes);
+                window.MouseUp(At(name, 16), MouseButton.Left);
+            }
+
+            main.TogglePin(main.AvatarFilters.Single(a => a.Name == "ミナト")); // 読み直しても、保存した順番のまま
+            Assert.Equal(["すべて", "ユキ", "アオ", "カエデ", "ミナト"], Names());
+        });
+    }
+
+    [Fact]
     public Task 前の版のピン止めは並べ替えるまで名前順で_新しいものは最後に入る()
     {
         RegisterAvatars();
