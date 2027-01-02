@@ -385,9 +385,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Run(() =>
         {
             _library.SetReferencePath(item.Asset.Id, path);
-            Reload(item.Asset.Id);
             _log.Info($"Reference path changed. title=\"{item.Info.Title}\" path=\"{path}\"");
-            Status = "参照先を変更しました！";
+            ReloadAndReport("参照先を変更しました！", () => Reload(item.Asset.Id));
         });
     }
 
@@ -406,19 +405,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!CanManage(item)) return;
         Status = "";
         var name = (item as CategoryItem)?.Name ?? ((AvatarItem)item).Name;
-        Run(() => Manage = new ManageViewModel(_library.Store, name, item is AvatarItem, isDelete, (message, next) => OnManageClosed(item, isDelete, message, next)));
+        Run(() => Manage = new ManageViewModel(_library.Store, _log, name, item is AvatarItem, isDelete, (message, next) => OnManageClosed(item, isDelete, message, next)));
     }
 
     [RelayCommand]
     private void AddCategory()
     {
         Status = "";
-        Run(() => Manage = new ManageViewModel(_library.Store, "", false, false, (message, added) =>
+        Run(() => Manage = new ManageViewModel(_library.Store, _log, "", false, false, (message, added) =>
         {
             Manage = null;
             if (message is null) return;
             _log.Info($"Category added. name=\"{added}\"");
-            if (Run(() => Reload(null, added))) Status = message;
+            ReloadAndReport(message, () => Reload(null, added));
         }));
     }
 
@@ -434,7 +433,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var avatar = item is AvatarItem a && SelectedAvatar == a.Name ? next : null;
         // 開いていたカテゴリは、改名しても開いたままにする
         var expand = !isDelete && item is CategoryItem { IsExpanded: true } ? next : null;
-        if (Run(() => Reload(null, category, avatar, expand))) Status = message;
+        ReloadAndReport(message, () => Reload(null, category, avatar, expand));
     }
 
     /// <summary>ピン止めができる項目か。カテゴリは、利用者が追加したものだけ。</summary>
@@ -511,7 +510,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OpenSettings()
     {
         Status = "";
-        Settings = new SettingsViewModel(Theme, Import, new StatsViewModel(_library), new LogViewModel(_log, _shell), Update, _shell, _boothSettingsPath, _library.Files.Folder, OpenStorageCommand, OpenResetCommand, () => Settings = null);
+        Settings = new SettingsViewModel(Theme, Import, new StatsViewModel(_library, _log), new LogViewModel(_log, _shell), Update, _shell, _log, _boothSettingsPath, _library.Files.Folder, OpenStorageCommand, OpenResetCommand, () => Settings = null);
     }
 
     [RelayCommand]
@@ -524,12 +523,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Status = "先にインポートリストを空にしてください。";
             return;
         }
+        if (Import.IsBusy) // 追加の途中なら、この後でリストに入る
+        {
+            _log.Warning("Storage change blocked. Packages are being added to the import list.");
+            Status = "インポートリストへの追加が終わってから、もう一度お試しください。";
+            return;
+        }
         Status = "";
         Storage = new StorageViewModel(_library, _shell, _log, message =>
         {
             Storage = null;
             if (Settings is not null) Settings.StorageFolder = _library.Files.Folder;
-            if (Run(() => Reload(null))) Status = message;
+            ReloadAndReport(message, () => Reload(null));
         });
     }
 
@@ -617,7 +622,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var avatar = saved is not null && Editor is { ShowAvatarName: true, SearchCompatible: true } editor ? editor.AvatarName.Trim() : null;
         Editor = null;
         if (saved is not null && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } old && _library.Files.Exists(old.Asset)) Import.RemoveMissing(_library.Files.GetRoot(old.Asset)); // 統合時の上書きで削除されたファイルをリストから外す
-        if (saved is not null && !Run(() => Reload(saved))) message = Status;
+        if (saved is not null && !Run(() => Reload(saved))) message = $"{message}\n{Status}".Trim();
         // 絞り込みで隠れていると、別のアセットを登録したものと取り違える
         else if (saved is not null && SelectedAsset?.Asset.Id != saved && _assets.FirstOrDefault(a => a.Asset.Id == saved) is { } hidden) Show(hidden, hidden.Info.Category);
         if (avatar is not null) FindCompatible(avatar, message);
@@ -637,13 +642,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void FindCompatible(string avatar, string message = "")
     {
         Status = "";
-        var finder = new CompatibleViewModel(_library, _booth, BoothSettings.Load(_boothSettingsPath).Enabled, _log, avatar, result =>
+        CompatibleViewModel? finder = null;
+        if (Run(() =>
         {
-            Compatible = null;
-            Run(() => Reload(SelectedAsset?.Asset.Id));
-            ShowNext(message.Length > 0 ? $"{message}\n{result}" : result);
-        });
-        if (!Run(() => Compatible = finder.FindSaved() ? finder : null)) ShowNext($"{message}\n{Status}".Trim());
+            // 一覧が古いと、改名や削除の前の名前が届く。そのまま使うと、古い名前が新しく登録される
+            if (!_library.Store.GetAvatars().Any(a => a.Name.Equals(avatar, StringComparison.OrdinalIgnoreCase))) throw NotFound(avatar);
+            finder = new CompatibleViewModel(_library, _booth, BoothSettings.Load(_boothSettingsPath).Enabled, _log, avatar, result =>
+            {
+                Compatible = null;
+                if (!Run(() => Reload(SelectedAsset?.Asset.Id))) result += $"\n{Status}";
+                ShowNext(message.Length > 0 ? $"{message}\n{result}" : result);
+            });
+            Compatible = finder.FindSaved() ? finder : null;
+        })) return;
+        var error = finder is { Found: > 0 }
+            ? $"衣装・髪型{finder.Found}件の「対応アバター」に「{avatar}」を追加しましたが、途中で停止しました。（{Status}）"
+            : $"対応する衣装・髪型を探せませんでした。（{Status}）";
+        Run(() => Reload(SelectedAsset?.Asset.Id)); // 失敗する前に追加した分を反映する
+        ShowNext($"{message}\n{error}".Trim());
     }
 
     [RelayCommand] private void AskDelete(AssetItem? target) => DeleteTarget = target ?? SelectedAsset;
@@ -661,8 +677,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             // コピー方式ではファイルも消えるため、リストに残すと読み込めない
             var removed = item.Asset.Storage == StorageMode.Copy ? Import.RemoveUnder(folder) : 0;
             _log.Info($"Asset deleted. title=\"{item.Info.Title}\" storage={item.Asset.Storage}");
-            Reload(null);
-            Status = $"「{item.Info.Title}」を削除しました。" + (removed > 0 ? $"インポートリストからも{removed}件を外しました。" : "");
+            ReloadAndReport($"「{item.Info.Title}」を削除しました。" + (removed > 0 ? $"インポートリストからも{removed}件を外しました。" : ""), () => Reload(null));
         });
     }
 
@@ -752,6 +767,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         command.Execute(parameter);
         return true;
     }
+
+    /// <summary>一覧が古く、もうないものを操作したときに知らせる。</summary>
+    internal static LibraryException NotFound(string name) => new($"「{name}」が見つかりません。すでに変更または削除されています。アプリを再起動してください。");
+
+    // 読み直しに失敗しても、操作が成功したことは知らせる
+    private void ReloadAndReport(string message, Action reload) => Status = Run(reload) ? message : $"{message}\n{Status}".Trim();
 
     /// <returns>成功したか。失敗した場合は、理由をStatusに出す。</returns>
     private bool Run(Action action)

@@ -64,6 +64,7 @@ public sealed partial class CompatibleViewModel : ObservableObject
         var rest = new Dictionary<int, List<Asset>>();
         foreach (var asset in _library.Store.GetAssets())
         {
+            if (asset.Info.Category == LibraryStore.AvatarCategory) continue; // 編集と統合と同じく、アバターには対応アバターを付けない
             var saved = asset.Info.BoothId is { } id ? _booth.FindFetched(id) ?? _booth.FindItem(id) : null;
             if (!IsTarget(asset.Info.Category) && !IsTarget(BoothCategory.ToLibrary(saved?.Category ?? ""))) continue;
             if (asset.Info.Avatars.Contains(_avatar, StringComparer.OrdinalIgnoreCase)) continue;

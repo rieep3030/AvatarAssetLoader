@@ -1,4 +1,5 @@
 using AvatarAssetLoader.Core;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -244,19 +245,39 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
 
     // ---- 設定
 
-    partial void OnCheckOnStartupChanged(bool value) => Save(s => s.CheckOnStartup = value);
+    /// <summary>「起動時にアップデートを確認する」を保存した結果。保存できなければ理由、できれば空文字列を渡す。</summary>
+    public event Action<string>? CheckOnStartupSaved;
+    private bool _isReverting;
 
-    private void Save(Action<UpdateSettings> change)
+    partial void OnCheckOnStartupChanged(bool value)
+    {
+        if (_isReverting) return;
+        var error = Save(s => s.CheckOnStartup = value);
+        CheckOnStartupSaved?.Invoke(error is null ? "" : $"設定を保存できませんでした。{error}");
+        if (error is null) return;
+        // 切り替えの途中で戻しても、画面には反映されない
+        Dispatcher.UIThread.Post(() =>
+        {
+            _isReverting = true;
+            CheckOnStartup = !value;
+            _isReverting = false;
+        });
+    }
+
+    /// <returns>保存できなかった理由。保存できればnull。</returns>
+    private string? Save(Action<UpdateSettings> change)
     {
         try
         {
             var settings = UpdateSettings.Load(_settingsPath);
             change(settings);
             settings.Save(_settingsPath);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log.Warning("Failed to save the update settings.", ex); // 次に開いたときに同じお知らせが出るだけなので、続ける
+            return ex.Message;
         }
     }
 

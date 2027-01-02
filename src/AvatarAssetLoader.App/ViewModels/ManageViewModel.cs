@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Library;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,6 +11,7 @@ namespace AvatarAssetLoader.ViewModels;
 public sealed partial class ManageViewModel : ObservableObject
 {
     private readonly LibraryStore _store;
+    private readonly AppLog _log;
     private readonly string _name;
     private readonly Avatar? _avatar; // カテゴリならnull
     private readonly IReadOnlyList<Avatar> _avatars;
@@ -28,11 +30,12 @@ public sealed partial class ManageViewModel : ObservableObject
 
     /// <param name="name">改名・削除するものの名前。空なら、カテゴリを追加する。</param>
     /// <param name="closed">閉じるときに呼ぶ。変更した場合は結果の文と、続けて選んでおく名前を渡す。取り消した場合はnull。</param>
-    public ManageViewModel(LibraryStore store, string name, bool isAvatar, bool isDelete, Action<string?, string?> closed)
+    public ManageViewModel(LibraryStore store, AppLog log, string name, bool isAvatar, bool isDelete, Action<string?, string?> closed)
     {
-        (_store, _name, _newName, IsDelete, _closed) = (store, name, name, isDelete, closed);
+        (_store, _log, _name, _newName, IsDelete, _closed) = (store, log, name, name, isDelete, closed);
         _avatars = store.GetAvatars();
-        _avatar = isAvatar ? _avatars.First(a => a.Name == name) : null;
+        _avatar = isAvatar ? _avatars.FirstOrDefault(a => a.Name == name) ?? throw MainViewModel.NotFound(name) : null;
+        if (!isAvatar && !IsAdd && !store.GetCategories().Contains(name)) throw MainViewModel.NotFound(name);
         _count = store.GetAssets().Count(a => isAvatar ? a.Info.Avatars.Contains(name) : a.Info.Category == name);
         // アバターへ移すにはアバター名が必要なため、移動先に出さない
         Destinations = [.. store.GetCategories().Where(c => c != name && c != LibraryStore.AvatarCategory)];
@@ -97,8 +100,11 @@ public sealed partial class ManageViewModel : ObservableObject
     private void Add(string name)
     {
         if (name.Length == 0) Error = "名前を入力してください。";
-        else if (name == MainViewModel.All || _store.GetCategories().Contains(name)) Error = $"「{name}」はすでに使われています。別の名前を入力してください。";
-        else Run($"カテゴリ「{name}」を追加しました！", name, () => _store.AddCategory(name));
+        else Run($"カテゴリ「{name}」を追加しました！", name, () =>
+        {
+            if (name == MainViewModel.All || _store.GetCategories().Contains(name)) throw new LibraryException($"「{name}」はすでに使われています。別の名前を入力してください。");
+            _store.AddCategory(name);
+        });
     }
 
     private bool CanDelete => CanConfirmDelete && (!NeedsDestination || Destination is not null);
@@ -120,6 +126,7 @@ public sealed partial class ManageViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is LibraryException or SqliteException)
         {
+            if (ex is SqliteException) _log.Error("Failed to change the category or avatar.", ex);
             Error = ex.Message;
             return;
         }

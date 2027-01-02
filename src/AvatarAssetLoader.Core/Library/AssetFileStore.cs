@@ -411,18 +411,25 @@ public sealed class AssetFileStore(string assetsFolder)
     /// <summary>削除しきれなかったフォルダと、強制終了などで残った、1日以上前の取り込み途中のフォルダを消す。</summary>
     public void DeleteAbandoned()
     {
-        if (!Directory.Exists(assetsFolder)) return;
-        foreach (var folder in Directory.EnumerateDirectories(assetsFolder, DeletingPrefix + "*").Where(f => !_keep.Contains(f))) TryDelete(folder);
-        foreach (var folder in Directory.EnumerateDirectories(assetsFolder, StagingPrefix + "*"))
+        try
         {
-            try
+            if (!Directory.Exists(assetsFolder)) return;
+            foreach (var folder in Directory.EnumerateDirectories(assetsFolder, DeletingPrefix + "*").Where(f => !_keep.Contains(f))) TryDelete(folder);
+            foreach (var folder in Directory.EnumerateDirectories(assetsFolder, StagingPrefix + "*"))
             {
-                if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddDays(-1)) FolderTree.Delete(folder);
+                try
+                {
+                    if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddDays(-1)) FolderTree.Delete(folder);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // 次回に回す
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // 次回に回す
-            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 調べている間にドライブが外れたときなど。次の起動でやり直す
         }
     }
 

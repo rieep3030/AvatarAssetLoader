@@ -373,6 +373,23 @@ public class StorageTests : TempFolder
     }
 
     [Fact]
+    public async Task 残りを消している間に保存場所が消えても_失敗にしない()
+    {
+        await _library.Cleanup;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var unplug = Task.Run(() => // 外付けドライブを外したときなど。失敗が残ると、起動し直すまで保存場所を変更できない
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                try { Directory.CreateDirectory(Old); Directory.Delete(Old); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // Windowsでは、調べている間は消せないことがある
+            }
+        });
+        while (!stop.IsCancellationRequested) _library.Files.DeleteAbandoned();
+        await unplug;
+    }
+
+    [Fact]
     public async Task 登録を消す前に終わった削除は_次の起動で取り消す()
     {
         var (a, b) = (await Register("A"), await Register("B"));

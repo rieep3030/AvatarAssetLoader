@@ -2,6 +2,7 @@ using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Library;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Data.Sqlite;
 
 namespace AvatarAssetLoader.ViewModels;
 
@@ -60,8 +61,9 @@ public sealed partial class StorageViewModel : ObservableObject
             Size += $"（うち、登録されていないフォルダ {unregistered.Count}件: {FileSize.Format(extra)}）";
             _log.Warning($"Unregistered folders found. count={unregistered.Count} paths=\"{string.Join("|", unregistered)}\"");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
+            _log.Warning("Failed to check the storage size.", ex);
             Size = "確認できませんでした";
         }
     }
@@ -92,22 +94,22 @@ public sealed partial class StorageViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanMove))]
     private async Task Move()
     {
-        if (!_allowMissing && _library.CountMissing() is > 0 and var missing && _library.Files.IsDriveReady)
-        {
-            _allowMissing = true;
-            _log.Warning($"Some assets are missing. count={missing}");
-            Error = !Directory.Exists(Current)
-                ? $"現在の保存先フォルダが見つかりません。フォルダを移動した場合や名前を変更した場合は、元に戻してからやり直してください。このまま保存場所を変更するには、もう一度「移動する」を押してください。アセット{missing}件の登録情報は残りますが、ファイルは移動されません。"
-                : $"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどに保存している場合は、接続されているか確認してください。見つからないファイルを除いて移動するには、もう一度「移動する」を押してください。";
-            return;
-        }
         using var cts = _running = new CancellationTokenSource();
         IsBusy = true;
         Error = "";
         Percent = 0;
-        _log.Info($"Moving the storage folder. from=\"{Current}\" to=\"{Target}\"");
         try
         {
+            if (!_allowMissing && _library.CountMissing() is > 0 and var missing && _library.Files.IsDriveReady)
+            {
+                _allowMissing = true;
+                _log.Warning($"Some assets are missing. count={missing}");
+                Error = !Directory.Exists(Current)
+                    ? $"現在の保存先フォルダが見つかりません。フォルダを移動した場合や名前を変更した場合は、元に戻してからやり直してください。このまま保存場所を変更するには、もう一度「移動する」を押してください。アセット{missing}件の登録情報は残りますが、ファイルは移動されません。"
+                    : $"ファイルが見つからないアセットが{missing}件あります。外付けドライブなどに保存している場合は、接続されているか確認してください。見つからないファイルを除いて移動するには、もう一度「移動する」を押してください。";
+                return;
+            }
+            _log.Info($"Moving the storage folder. from=\"{Current}\" to=\"{Target}\"");
             _oldFolder = Current;
             _moved = await _library.MoveFilesAsync(Target, new Progress<MoveProgress>(p => (Percent, Progress) = (p.Percent, $"ファイルをコピーしています… {p.FileName}")), cts.Token, _allowMissing);
             Current = _library.Files.Folder;
@@ -121,7 +123,7 @@ public sealed partial class StorageViewModel : ObservableObject
             _log.Info("Storage move canceled.");
             Error = "キャンセルしました。保存場所は変わっていません。";
         }
-        catch (Exception ex) when (ex is LibraryException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is LibraryException or SqliteException or IOException or UnauthorizedAccessException)
         {
             _log.Error("Failed to move the storage folder.", ex);
             Error = ex.Message;

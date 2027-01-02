@@ -1,5 +1,7 @@
 using System.Windows.Input;
+using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Booth;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -12,7 +14,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     private readonly string _boothSettingsPath;
     private readonly IShell _shell;
+    private readonly AppLog _log;
     private readonly Action _closed;
+    private bool _isReverting;
 
     /// <summary>左の欄で選んでいる項目。0は設定、1は統計情報、2はデバッグログ、3はアプリの詳細。</summary>
     [ObservableProperty]
@@ -25,9 +29,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _linkError = "";
 
-    public SettingsViewModel(ThemeViewModel theme, ImportViewModel import, StatsViewModel stats, LogViewModel log, UpdateViewModel update, IShell shell, string boothSettingsPath, string storageFolder, ICommand openStorage, ICommand openReset, Action closed)
+    public SettingsViewModel(ThemeViewModel theme, ImportViewModel import, StatsViewModel stats, LogViewModel log, UpdateViewModel update, IShell shell, AppLog appLog, string boothSettingsPath, string storageFolder, ICommand openStorage, ICommand openReset, Action closed)
     {
-        (Theme, Import, Stats, Log, Update, _shell, _boothSettingsPath, _storageFolder, OpenStorageCommand, OpenResetCommand, _closed) = (theme, import, stats, log, update, shell, boothSettingsPath, storageFolder, openStorage, openReset, closed);
+        (Theme, Import, Stats, Log, Update, _shell, _log, _boothSettingsPath, _storageFolder, OpenStorageCommand, OpenResetCommand, _closed) = (theme, import, stats, log, update, shell, appLog, boothSettingsPath, storageFolder, openStorage, openReset, closed);
         try
         {
             var booth = BoothSettings.Load(boothSettingsPath);
@@ -35,8 +39,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _log.Error("Failed to read the BOOTH settings.", ex);
             _error = $"BOOTHの設定を読み取れませんでした。{ex.Message}"; // ほかの設定は使えるため、画面は開く
         }
+        Update.CheckOnStartupSaved += ShowError;
     }
 
     public ThemeViewModel Theme { get; }
@@ -66,7 +72,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         Stats.Cancel();
+        Update.CheckOnStartupSaved -= ShowError;
     }
+
+    private void ShowError(string error) => Error = error;
 
     partial void OnSelectedPageChanged(int value)
     {
@@ -74,21 +83,34 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         else Stats.Cancel();
     }
 
-    partial void OnUseBoothChanged(bool value) => SaveBooth(s => s.Enabled = value);
-    partial void OnCompressImagesChanged(bool value) => SaveBooth(s => s.CompressImages = value);
+    partial void OnUseBoothChanged(bool value) => SaveBooth(s => s.Enabled = value, () => UseBooth = !value);
+    partial void OnCompressImagesChanged(bool value) => SaveBooth(s => s.CompressImages = value, () => CompressImages = !value);
 
-    private void SaveBooth(Action<BoothSettings> change)
+    private void SaveBooth(Action<BoothSettings> change, Action revert)
     {
+        if (_isReverting) return;
         Error = "";
         try
         {
             var settings = BoothSettings.Load(_boothSettingsPath);
             change(settings);
             settings.Save(_boothSettingsPath);
+            // 画面を開いたときに読み取れていなければ、もう片方の表示が実際の値と違う
+            _isReverting = true;
+            (UseBooth, CompressImages) = (settings.Enabled, settings.CompressImages);
+            _isReverting = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _log.Error("Failed to save the BOOTH settings.", ex);
             Error = $"設定を保存できませんでした。{ex.Message}";
+            // 切り替えの途中で戻しても、画面には反映されない
+            Dispatcher.UIThread.Post(() =>
+            {
+                _isReverting = true;
+                revert();
+                _isReverting = false;
+            });
         }
     }
 
