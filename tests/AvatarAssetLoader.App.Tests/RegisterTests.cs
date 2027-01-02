@@ -470,6 +470,19 @@ public class RegisterTests : AppTest
     });
 
     [Fact]
+    public Task アバターとして登録したものには_BOOTHのカテゴリが衣装でも対応アバターを付けない() => OnUi(async () =>
+    {
+        using var library = new AssetLibrary(DataFolder);
+        using var booth = new BoothClient(Path.Combine(DataFolder, "booth"), new Handler(_ => Task.FromResult(Json(Page(1, "マヌカ対応")))), TimeSpan.Zero);
+        Assert.Equal("衣装", BoothCategory.ToLibrary((await booth.GetItemAsync(1)).Category));
+        await Add(library, "しなの", 1, "アバター", "しなの");
+        await Add(library, "素材", 1, "ワールド"); // ほかのカテゴリは、BOOTHのカテゴリで探す
+        var finder = new CompatibleViewModel(library, booth, false, Log, "マヌカ", _ => { });
+        Assert.False(finder.FindSaved());
+        Assert.Equal(["素材"], Compatible(library, "マヌカ"));
+    });
+
+    [Fact]
     public Task 非対応と書かれた衣装には_対応アバターを付けない() => OnUi(async () =>
     {
         using var library = new AssetLibrary(DataFolder);
