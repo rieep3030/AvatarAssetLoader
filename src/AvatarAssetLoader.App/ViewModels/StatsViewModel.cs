@@ -1,3 +1,4 @@
+using AvatarAssetLoader.Core;
 using AvatarAssetLoader.Core.Library;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Data.Sqlite;
@@ -12,7 +13,7 @@ public sealed record StatsTotal(string Name, int Count);
 public sealed record StatsRow(string Name, string Label, double Value, double Max);
 
 /// <summary>設定画面の統計情報。容量を計算する間も操作できるよう、登録数を先に出す。</summary>
-public sealed partial class StatsViewModel(AssetLibrary library) : ObservableObject
+public sealed partial class StatsViewModel(AssetLibrary library, AppLog log) : ObservableObject
 {
     private const int MaxShops = 10;
     private const string Other = "その他";
@@ -53,6 +54,7 @@ public sealed partial class StatsViewModel(AssetLibrary library) : ObservableObj
         }
         catch (Exception ex) when (ex is SqliteException or LibraryException)
         {
+            log.Error("Failed to read the library for the statistics.", ex);
             Note = $"登録データを読み取れませんでした。{ex.Message}";
             return;
         }

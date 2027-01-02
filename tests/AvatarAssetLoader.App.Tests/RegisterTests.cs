@@ -572,6 +572,121 @@ public class RegisterTests : AppTest
         Assert.Null(Main.Compatible);
     });
 
+    [Fact]
+    public Task 対応する衣装を探せないときは_理由を知らせる() => OnUi(async () =>
+    {
+        var settings = Path.Combine(DataFolder, "booth.json");
+        Main.StartRegister([Folder("本体")]);
+        Main.Editor!.AvatarName = "マヌカ";
+        Sql("INSERT INTO avatars (id, name) VALUES ('00000000-0000-0000-0000-000000000001', 'マヌカ')");
+        using (new FileStream(settings, FileMode.Open, FileAccess.Read, FileShare.None)) // ほかのアプリが使用中
+        {
+            Main.FindCompatible("マヌカ");
+            Assert.Contains("booth.json", Main.Status);
+            await Save("アバター");
+            Assert.StartsWith("登録しました", Main.Status);
+            Assert.Contains("booth.json", Main.Status);
+        }
+
+        Sql("ALTER TABLE avatars RENAME TO hidden");
+        Main.FindCompatible("マヌカ");
+        Assert.Contains("avatars", Main.Status);
+        Assert.Null(Main.Compatible);
+    });
+
+    [Fact]
+    public Task 対応する衣装を探す途中で失敗しても_追加した分を一覧に反映する() => OnUi(async () =>
+    {
+        Main.StartRegister([Folder("A マヌカ用"), Folder("B マヌカ用")]);
+        await Save();
+        await Save();
+        Sql("INSERT INTO avatars (id, name) VALUES ('00000000-0000-0000-0000-000000000001', 'マヌカ')");
+        Sql("CREATE TRIGGER stop BEFORE UPDATE ON assets WHEN old.title = 'A マヌカ用' BEGIN SELECT RAISE(ABORT, '書き込めない'); END");
+        Main.FindCompatible("マヌカ");
+        Assert.Contains("書き込めない", Main.Status);
+        Assert.Contains("衣装・髪型1件の「対応アバター」に", Main.Status);
+        using var library = new AssetLibrary(DataFolder);
+        var saved = library.Store.GetAssets().ToDictionary(a => a.Info.Title, a => a.Info.Avatars.Count);
+        Assert.Equal(1, saved.Values.Sum());
+        Assert.All(Main.VisibleAssets, a => Assert.Equal(saved[a.Info.Title], a.Info.Avatars.Count));
+    });
+
+    [Fact]
+    public Task 一覧を読み直せなかった後に編集しても_保存済みの内容は消えない() => OnUi(async () =>
+    {
+        Main.StartRegister([Folder("A マヌカ用")]);
+        await Save();
+        Sql("INSERT INTO avatars (id, name) VALUES ('00000000-0000-0000-0000-000000000001', 'マヌカ')");
+        Main.EditCommand.Execute(null);
+        Main.Editor!.Memo = "メモ";
+        Sql("ALTER TABLE categories RENAME COLUMN pinned TO hidden"); // 保存はできるが、一覧は読み直せない
+        await Main.Editor.SaveCommand.ExecuteAsync(null);
+        Assert.Contains("pinned", Main.Status);
+        Main.FindCompatible("マヌカ");
+        Assert.Contains("1件の「対応アバター」に", Main.Status);
+        Assert.Contains("pinned", Main.Status);
+        Sql("ALTER TABLE categories RENAME COLUMN hidden TO pinned");
+
+        Main.EditCommand.Execute(null);
+        Assert.Equal("メモ", Main.Editor!.Memo);
+        Main.Editor.Title = "B";
+        await Save();
+        var info = Assert.Single(Main.VisibleAssets).Info;
+        Assert.Equal(("B", "メモ", "マヌカ"), (info.Title, info.Memo, Assert.Single(info.Avatars)));
+    });
+
+    [Fact]
+    public Task 一覧を読み直せず古いままでも_もうないものは操作できない() => OnUi(async () =>
+    {
+        Main.StartRegister([Folder("本体")]);
+        Main.Editor!.AvatarName = "マヌカ";
+        await Save("アバター");
+        var (asset, avatar) = (Main.VisibleAssets.Single(), Main.AvatarFilters.Single(a => a.Name == "マヌカ"));
+        Sql("ALTER TABLE categories RENAME COLUMN pinned TO hidden"); // 変更はできるが、一覧は読み直せない
+        Main.OpenManage(avatar, false);
+        Assert.Null(Main.Manage); // カテゴリも読むため開けない
+        Sql("ALTER TABLE categories RENAME COLUMN hidden TO pinned");
+        Main.OpenManage(avatar, false);
+        Main.Manage!.NewName = "Manuka";
+        Sql("ALTER TABLE categories RENAME COLUMN pinned TO hidden");
+        Main.Manage.RenameCommand.Execute(null);
+        Assert.Contains("変更しました", Main.Status); // 成功したことも知らせる
+        Assert.Contains("pinned", Main.Status);
+        Main.DeleteTarget = asset;
+        Main.DeleteCommand.Execute(null);
+        Assert.Contains("「本体」を削除しました", Main.Status);
+        Sql("ALTER TABLE categories RENAME COLUMN hidden TO pinned");
+
+        foreach (var action in new Action[] { () => Main.OpenManage(avatar, true), () => Main.FindCompatible("マヌカ"), () => Main.EditCommand.Execute(asset) })
+        {
+            Main.Status = "";
+            action();
+            Assert.Contains("見つかりません", Main.Status);
+        }
+        Assert.Equal((null, null, null), (Main.Manage, Main.Compatible, Main.Editor));
+        using var library = new AssetLibrary(DataFolder);
+        Assert.Equal("Manuka", Assert.Single(library.Store.GetAvatars()).Name);
+    });
+
+    [Fact]
+    public Task データを読めないときも_画面を開いたまま理由を出す() => OnUi(async () =>
+    {
+        Main.AddCategoryCommand.Execute(null);
+        Main.OpenStorageCommand.Execute(null);
+        var (manage, storage) = (Main.Manage!, Main.Storage!);
+        manage.NewName = "新しい";
+        storage.Target = Path.Combine(Root, "drive", "assets");
+
+        Sql("ALTER TABLE categories RENAME TO hidden_categories");
+        manage.RenameCommand.Execute(null);
+        Assert.Contains("categories", manage.Error);
+
+        Sql("ALTER TABLE assets RENAME TO hidden_assets");
+        await storage.MoveCommand.ExecuteAsync(null);
+        Assert.Contains("assets", storage.Error);
+        Assert.False(storage.IsBusy);
+    });
+
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler

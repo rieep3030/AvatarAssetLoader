@@ -161,11 +161,13 @@ public sealed partial class EditorViewModel : ObservableObject
     /// <param name="clearPending">この後に登録するものを、すべてやめる。</param>
     public EditorViewModel(AssetLibrary library, BoothClient booth, string boothSettingsPath, IShell shell, AppLog log, Asset? editing, Action<Guid?, string> closed, Action<string>? addPending = null, Action? clearPending = null)
     {
-        (_library, _shell, _log, _editing, _closed) = (library, shell, log, editing, closed);
+        (_library, _shell, _log, _closed) = (library, shell, log, closed);
         (_booth, _addPending, _clearPending) = (booth, addPending, clearPending);
         UseBooth = BoothSettings.Load(boothSettingsPath).Enabled;
         SearchCompatible = editing is null;
         _existing = library.Store.GetAssets();
+        // 一覧の内容は、読み直しに失敗すると古いままになる。それを元に保存すると、後から加わった内容が消える
+        _editing = editing = editing is null ? null : _existing.FirstOrDefault(a => a.Id == editing.Id) ?? throw MainViewModel.NotFound(editing.Info.Title);
         _names = new AvatarNames(library.Store.GetAvatars().Select(a => (a.Name, _existing.FirstOrDefault(e => e.Id == a.AssetId)?.Info.Title)));
         Categories = [.. library.Store.GetCategories()];
         var info = editing?.Info;
